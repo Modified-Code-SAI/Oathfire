@@ -995,7 +995,7 @@ class MobActor {
         if (armRight) armRight.rotation.x = attacking ? -1.35 + Math.sin(this.clock * 8) * 0.18 : -0.28;
         if (armLeft) armLeft.rotation.x = attacking ? -1.15 : -0.15 + stride * 0.35;
         for (const mat of this.rig.parts.emissiveMaterials) {
-          mat.emissiveIntensity = attacking ? 3.2 + 0.8 * Math.sin(this.clock * 16) : 1.85;
+          mat.emissiveIntensity = attacking ? 2.0 + 0.45 * Math.sin(this.clock * 16) : 1.28;
         }
       }
     }
@@ -1120,9 +1120,11 @@ class ShrineActor {
     }
 
     tmpColorA.setHex(colorHex);
-    for (const mat of this.rig.parts.emissiveMaterials) {
+    for (let i = 0; i < this.rig.parts.emissiveMaterials.length; i++) {
+      const mat = this.rig.parts.emissiveMaterials[i]!;
       mat.emissive.copy(tmpColorA);
-      mat.emissiveIntensity = active ? 1.6 + progress * 2.0 + 0.3 * Math.sin(this.clock * 5) : 0.35;
+      const scale = i === 0 ? 1.0 : 0.72;
+      mat.emissiveIntensity = active ? (1.1 + progress * 0.9 + 0.16 * Math.sin(this.clock * 5)) * scale : 0.32;
     }
 
     const ringRadius = state.radius ?? 3.0;
@@ -1202,13 +1204,18 @@ class SealActor {
       this.group.add(prong);
     }
 
-    // Floating Seal sigil core + twin counter-rotating gilded astrolabe rings
-    const coreGeo = new THREE.OctahedronGeometry(0.42, 0);
-    const orbitGeoA = new THREE.TorusGeometry(0.68, 0.035, 8, 28);
-    const orbitGeoB = new THREE.TorusGeometry(0.86, 0.028, 8, 28);
-    this.ownedGeometries.push(coreGeo, orbitGeoA, orbitGeoB);
+    // Floating Seal sigil core + obsidian equatorial cage band + twin counter-rotating gilded astrolabe rings
+    const coreGeo = new THREE.OctahedronGeometry(0.36, 0);
+    const cageGeo = new THREE.TorusGeometry(0.42, 0.032, 8, 22);
+    const orbitGeoA = new THREE.TorusGeometry(0.68, 0.034, 8, 28);
+    const orbitGeoB = new THREE.TorusGeometry(0.86, 0.02, 8, 28);
+    this.ownedGeometries.push(coreGeo, cageGeo, orbitGeoA, orbitGeoB);
     this.coreCrystal = new THREE.Mesh(coreGeo, this.runeMat);
     this.coreCrystal.position.y = 1.72;
+    const coreCageA = new THREE.Mesh(cageGeo, stoneMat);
+    const coreCageB = new THREE.Mesh(cageGeo, bronzeMat);
+    coreCageB.rotation.y = Math.PI / 2;
+    this.coreCrystal.add(coreCageA, coreCageB);
     this.orbitRingA = new THREE.Mesh(orbitGeoA, bronzeMat);
     this.orbitRingA.position.y = 1.72;
     this.orbitRingB = new THREE.Mesh(orbitGeoB, this.runeMat);
@@ -1372,7 +1379,7 @@ class SealActor {
     this.orbitRingB.rotation.z = this.clock * (1.3 + progress * 2.4);
 
     this.runeMat.emissive.setHex(colorHex);
-    this.runeMat.emissiveIntensity = broken ? 0.4 : 1.7 + progress * 2.2 + (state.contested ? 0.9 * Math.sin(this.clock * 14) : 0);
+    this.runeMat.emissiveIntensity = broken ? 0.35 : 1.15 + progress * 0.92 + (state.contested ? 0.38 * Math.sin(this.clock * 14) : 0);
 
     this.outerRing.scale.setScalar(radius);
     this.ringMat.uniforms.uTime!.value = this.clock;

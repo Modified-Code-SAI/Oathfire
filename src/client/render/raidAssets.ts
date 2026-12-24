@@ -360,8 +360,8 @@ const createOathfirePalette = (ctx: RigBuilderCtx): Palette => {
     bronze: make({ color: 0xd0a04e, metalness: 0.88, roughness: 0.24, flatShading: false }),
     darkBronze: make({ color: 0x86622f, metalness: 0.8, roughness: 0.34, flatShading: false }),
     cloth: make({ color: 0x561d1c, metalness: 0.08, roughness: 0.8 }),
-    emberCore: make({ color: 0xff9434, emissive: 0xff6216, emissiveIntensity: 2.35, metalness: 0.12, roughness: 0.2 }, true),
-    emberRune: make({ color: 0xffad44, emissive: 0xff701c, emissiveIntensity: 1.65, metalness: 0.25, roughness: 0.28 }, true),
+    emberCore: make({ color: 0xff9434, emissive: 0xff6216, emissiveIntensity: 1.65, metalness: 0.12, roughness: 0.22 }, true),
+    emberRune: make({ color: 0xffad44, emissive: 0xff701c, emissiveIntensity: 1.05, metalness: 0.25, roughness: 0.28 }, true),
   };
 };
 
@@ -668,8 +668,9 @@ const buildCinderThrallRig = (ctx: RigBuilderCtx): RaidRigParts => {
   bodyPivot.position.set(0, 0.78, 0);
   root.add(bodyPivot);
 
-  // Smooth hunched obsidian torso + carved furnace rib-cage framing prominently visible molten heart
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.27, 0.17, 0.58, 12), p.obsidian, 'ribcage_frame', [0, 0.3, 0.05], [0.22, 0, 0]);
+  // Smooth hunched obsidian torso + pelvis waist joint + carved furnace rib-cage framing prominently visible molten heart
+  addMesh(ctx, bodyPivot, new THREE.SphereGeometry(0.185, 10, 8), p.slate, 'thrall_pelvis', [0, 0.02, -0.01], [0, 0, 0], [1.15, 0.85, 1.0]);
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.27, 0.18, 0.58, 12), p.obsidian, 'ribcage_frame', [0, 0.3, 0.05], [0.22, 0, 0]);
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
@@ -795,22 +796,23 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.76, 0.64, 0.16), p.obsidian, 'breastplate', [0, 0.46, 0.22]);
   addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.42, 0.056, 8, 20), p.bronze, 'chest_trim', [0, 0.77, 0.04], [Math.PI / 2 + 0.16, 0, 0]);
   for (const side of [-1, 1] as const) {
-    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.22, 0.042, 0.08), p.bronze, `cuirass_rib_${side}`, [side * 0.23, 0.58, 0.31], [0, side * -0.22, side * 0.28]);
+    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.22, 0.042, 0.08), p.bronze, `cuirass_rib_${side}`, [side * 0.23, 0.58, 0.36], [0, side * -0.22, side * 0.28]);
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.28, 0.42, 0.07), p.obsidian, `hip_tasset_${side}`, [side * 0.34, -0.06, 0.12], [0.08, side * 0.32, side * -0.16]);
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.3, 0.09, 0.08), p.bronze, `hip_tasset_trim_${side}`, [side * 0.36, -0.22, 0.14], [0.08, side * 0.32, side * -0.16]);
   }
-  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.15, 0.028, 8, 20), p.bronze, 'oath_core_collar', [0, 0.48, 0.355]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.145, 0.028, 8, 20), p.bronze, 'oath_core_collar', [0, 0.48, 0.39]);
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
-    new THREE.OctahedronGeometry(0.125, 1),
+    new THREE.OctahedronGeometry(0.11, 1),
     p.emberCore,
     'oath_runes',
-    [0, 0.48, 0.375],
+    [0, 0.48, 0.405],
     [0, 0, 0],
-    [0.88, 1.25, 0.55],
+    [0.88, 1.2, 0.45],
     true,
   );
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.032, 0.26, 0.04), p.obsidian, 'oath_core_bar', [0, 0.48, 0.43]);
   addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.38, 0.42, 0.22, 14), p.darkBronze, 'fauld', [0, 0.02, 0]);
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.24, 0.44, 0.05), p.cloth, 'front_tabard', [0, -0.14, 0.28], [0.06, 0, 0]);
   addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.04, 0.36, 0.06), p.bronze, 'front_tabard_stripe', [0, -0.14, 0.295], [0.06, 0, 0]);
@@ -860,19 +862,22 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
   const armLeft = buildArm(-1);
   const armRight = buildArm(1);
 
-  // Iconic frontal Cathedral Tower Shield with embossed bronze cross-ribs & glowing central Oath Boss
+  // Iconic frontal Cathedral Tower Shield with proud embossed bronze cross-ribs, horns & glowing Oath Boss (zero Z-clip!)
   const shieldPivot = new THREE.Group();
   shieldPivot.name = 'tower_shield_pivot';
   shieldPivot.position.set(-0.18, -0.44, 0.36);
   armLeft.add(shieldPivot);
   addMesh(ctx, shieldPivot, hexPlateGeometry(0.92, 1.62, 0.11), p.obsidian, 'tower_shield_body', [0, 0, 0]);
   addMesh(ctx, shieldPivot, hexPlateGeometry(0.98, 1.68, 0.06), p.bronze, 'tower_shield_frame', [0, 0, -0.03]);
-  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.075, 1.38, 0.05), p.bronze, 'tower_shield_vrib', [0, 0, 0.085]);
-  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.74, 0.075, 0.05), p.bronze, 'tower_shield_hrib', [0, 0.12, 0.085]);
-  addMesh(ctx, shieldPivot, new THREE.TorusGeometry(0.2, 0.034, 8, 20), p.bronze, 'tower_shield_collar', [0, 0.12, 0.1]);
-  addMesh(ctx, shieldPivot, new THREE.OctahedronGeometry(0.17, 1), p.emberCore, 'tower_shield_boss', [0, 0.12, 0.13], [0, 0, 0], [0.85, 1.35, 0.48], true);
+  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.078, 1.38, 0.055), p.bronze, 'tower_shield_vrib', [0, 0, 0.15]);
+  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.76, 0.078, 0.055), p.bronze, 'tower_shield_hrib', [0, 0.12, 0.15]);
+  addMesh(ctx, shieldPivot, new THREE.TorusGeometry(0.19, 0.034, 8, 20), p.bronze, 'tower_shield_collar', [0, 0.12, 0.168]);
+  addMesh(ctx, shieldPivot, new THREE.OctahedronGeometry(0.135, 1), p.emberCore, 'tower_shield_boss', [0, 0.12, 0.19], [0, 0, 0], [0.85, 1.28, 0.44], true);
+  for (const s of [-1, 1] as const) {
+    addMesh(ctx, shieldPivot, new THREE.ConeGeometry(0.048, 0.2, 6), p.bronze, `tower_shield_horn_${s}`, [s * 0.3, 0.78, 0.02], [0, 0, s * -0.22]);
+  }
 
-  // Flanged obsidian war-mace with ember-heated flanges + crimson bastion back-cape
+  // Flanged obsidian war-mace with ember-heated flanges + crimson bastion back-cape with cathedral cross
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'mace_pivot';
   weaponPivot.position.set(0.08, -0.82, 0.18);
@@ -882,8 +887,9 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, weaponPivot, new THREE.OctahedronGeometry(0.2, 0), p.bronze, 'mace_head', [0, 0.98, 0]);
   addMesh(ctx, weaponPivot, new THREE.OctahedronGeometry(0.11, 0), p.emberCore, 'mace_core', [0, 0.98, 0.11], [0, 0, 0], [0.85, 1.35, 0.6], true);
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.76, 1.16, 0.05), p.cloth, 'bulwark_cape', [0, 0.18, -0.34], [0.14, 0, 0]);
-  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.06, 0.92, 0.04), p.bronze, 'bulwark_cape_stripe', [0, 0.18, -0.435], [0.14, 0, 0]);
-  addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.095, 0), p.emberRune, 'bulwark_cape_clasp', [0, 0.56, -0.4], [0.14, 0, 0], [1, 1.25, 0.5], true);
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.06, 0.94, 0.045), p.bronze, 'bulwark_cape_stripe', [0, 0.18, -0.435], [0.14, 0, 0]);
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.46, 0.055, 0.045), p.bronze, 'bulwark_cape_hbar', [0, 0.36, -0.41], [0.14, 0, 0]);
+  addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.09, 0), p.emberRune, 'bulwark_cape_clasp', [0, 0.56, -0.39], [0.14, 0, 0], [1, 1.25, 0.45], true);
 
   return {
     root,
@@ -925,14 +931,18 @@ const buildPyreWardenRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.22, 0.43, 0.22, 14), p.cloth, 'cathedral_mantle', [0, 0.66, 0]);
   addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.25, 0.044, 8, 20), p.bronze, 'cathedral_gorget', [0, 0.74, 0.01], [Math.PI / 2 + 0.1, 0, 0]);
   addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.41, 0.032, 8, 22), p.bronze, 'mantle_hem', [0, 0.56, 0], [Math.PI / 2, 0, 0]);
-  addMesh(ctx, bodyPivot, hexPlateGeometry(0.54, 0.48, 0.11), p.obsidian, 'chest_plate', [0, 0.38, 0.17]);
-  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.135, 0.026, 8, 18), p.bronze, 'chest_medallion_ring', [0, 0.4, 0.275]);
-  addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.1, 1), p.emberCore, 'chest_runes', [0, 0.4, 0.295], [0, 0, 0], [0.9, 1.25, 0.55], true);
-  // Flared cathedral robe skirt & gilded trim hem (rich silhouette instead of bare straight pipes)
+  addMesh(ctx, bodyPivot, hexPlateGeometry(0.54, 0.48, 0.11), p.obsidian, 'chest_plate', [0, 0.38, 0.19]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.13, 0.026, 8, 18), p.bronze, 'chest_medallion_ring', [0, 0.4, 0.295]);
+  addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.09, 1), p.emberCore, 'chest_runes', [0, 0.4, 0.31], [0, 0, 0], [0.88, 1.2, 0.45], true);
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.026, 0.22, 0.036), p.obsidian, 'chest_medallion_bar', [0, 0.4, 0.33]);
+  // Flared cathedral robe skirt & gilded trim hem + rear cathedral stole
   addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.28, 0.44, 0.72, 12, 1, true), p.cloth, 'cassock_skirt', [0, -0.32, 0]);
   addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.43, 0.028, 8, 20), p.bronze, 'cassock_hem', [0, -0.66, 0], [Math.PI / 2, 0, 0]);
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.26, 0.6, 0.05), p.cloth, 'tabard_front', [0, -0.24, 0.26], [0.06, 0, 0]);
   addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.042, 0.52, 0.06), p.bronze, 'tabard_stole_trim', [0, -0.24, 0.275], [0.06, 0, 0]);
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.048, 0.66, 0.055), p.bronze, 'tabard_back_stole', [0, -0.26, -0.36], [-0.18, 0, 0]);
+  addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.044, 0.36, 0.05), p.bronze, 'back_spine_trim', [0, 0.36, -0.31]);
+  addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.075, 0), p.emberRune, 'back_clasp_gem', [0, 0.44, -0.33], [0, 0, 0], [0.9, 1.25, 0.45], true);
   for (const side of [-1, 1] as const) {
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.34, 0.72, 0.06), p.cloth, `coat_panel_${side}`, [side * 0.3, -0.32, -0.02], [0, side * 0.3, side * -0.14]);
   }
@@ -949,7 +959,9 @@ const buildPyreWardenRig = (ctx: RigBuilderCtx): RaidRigParts => {
   crownPivot.name = 'mitre_pivot';
   crownPivot.position.set(0, 0.24, 0);
   headPivot.add(crownPivot);
-  addMesh(ctx, crownPivot, new THREE.ConeGeometry(0.17, 0.44, 8), p.bronze, 'cathedral_mitre', [0, 0.18, 0], [0, Math.PI / 4, 0], [1.0, 1.0, 0.75]);
+  addMesh(ctx, crownPivot, new THREE.ConeGeometry(0.17, 0.44, 8), p.obsidian, 'cathedral_mitre', [0, 0.18, 0], [0, Math.PI / 4, 0], [1.0, 1.0, 0.75]);
+  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.165, 0.024, 8, 16), p.bronze, 'mitre_band', [0, 0.02, 0], [Math.PI / 2, 0, 0]);
+  addMesh(ctx, crownPivot, new THREE.BoxGeometry(0.036, 0.34, 0.12), p.bronze, 'mitre_crest', [0, 0.18, 0.08]);
   for (const side of [-1, 1] as const) {
     addMesh(ctx, crownPivot, new THREE.ConeGeometry(0.038, 0.38, 8), p.darkBronze, `mitre_horn_${side}`, [side * 0.22, 0.22, 0], [0, 0, side * -0.25]);
   }
@@ -974,10 +986,12 @@ const buildPyreWardenRig = (ctx: RigBuilderCtx): RaidRigParts => {
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
     arm.position.set(side * 0.42, 0.62, 0);
     bodyPivot.add(arm);
-    addMesh(ctx, arm, new THREE.CylinderGeometry(0.14, 0.18, 0.12, 12), p.bronze, 'pauldron_cup', [side * 0.08, 0.14, 0]);
-    addMesh(ctx, arm, new THREE.SphereGeometry(0.1, 10, 8), p.emberCore, 'shoulder_brazier', [side * 0.08, 0.24, 0], [0, 0, 0], [1, 1.15, 1], true);
+    addMesh(ctx, arm, new THREE.CylinderGeometry(0.14, 0.18, 0.12, 12), p.darkBronze, 'pauldron_cup', [side * 0.08, 0.14, 0]);
+    addMesh(ctx, arm, new THREE.SphereGeometry(0.085, 10, 8), p.emberRune, 'shoulder_brazier', [side * 0.08, 0.23, 0], [0, 0, 0], [1, 1.1, 1], true);
     addMesh(ctx, arm, new THREE.CylinderGeometry(0.095, 0.08, 0.36, 10), p.obsidian, 'upper_arm', [side * 0.05, -0.2, 0]);
-    addMesh(ctx, arm, new THREE.CylinderGeometry(0.085, 0.095, 0.36, 10), p.bronze, 'forearm', [side * 0.06, -0.52, 0.06], [-0.2, 0, 0]);
+    addMesh(ctx, arm, new THREE.SphereGeometry(0.082, 8, 6), p.darkBronze, 'elbow_couter', [side * 0.055, -0.36, -0.02]);
+    addMesh(ctx, arm, new THREE.CylinderGeometry(0.085, 0.095, 0.36, 10), p.obsidian, 'forearm', [side * 0.06, -0.52, 0.06], [-0.2, 0, 0]);
+    addMesh(ctx, arm, new THREE.TorusGeometry(0.096, 0.022, 8, 14), p.bronze, 'wrist_cuff', [side * 0.06, -0.66, 0.09], [Math.PI / 2 - 0.2, 0, 0]);
     return arm;
   };
   const armLeft = buildArm(-1);
@@ -1048,19 +1062,23 @@ const buildOathHoundRig = (ctx: RigBuilderCtx): RaidRigParts => {
   for (const side of [-1, 1] as const) {
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.36, 0.44, 0.08), p.obsidian, `flank_barding_${side}`, [side * 0.27, 0.14, 0.34], [0.15, side * 1.18, side * -0.18]);
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.38, 0.09, 0.09), p.bronze, `flank_trim_${side}`, [side * 0.29, 0.3, 0.34], [0.15, side * 1.18, side * -0.18]);
-    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.035, 0.075, 0.28), p.emberRune, `flank_vent_${side}`, [side * 0.24, 0.1, 0.0], [0, 0, 0], [1, 1, 1], true);
+    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.028, 0.042, 0.22), p.emberRune, `flank_vent_${side}`, [side * 0.23, 0.1, 0.0], [0, 0, 0], [1, 1, 1], true);
+    for (const rz of [-0.08, 0.0, 0.08]) {
+      addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.04, 0.11, 0.028), p.obsidian, `flank_rib_${side}_${rz}`, [side * 0.24, 0.1, rz]);
+    }
   }
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
-    new THREE.OctahedronGeometry(0.13, 1),
+    new THREE.OctahedronGeometry(0.11, 1),
     p.emberCore,
     'chest_magma_seam',
     [0, 0.06, 0.64],
     [0, 0, 0],
-    [0.85, 1.15, 0.55],
+    [0.85, 1.1, 0.48],
     true,
   );
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.14, 0.024, 8, 18), p.bronze, 'hound_chest_bezel', [0, 0.06, 0.64]);
   // Overlapping dorsal volcanic armor plates with gilded bronze spine-fins & ash-mane ruff
   for (let i = 0; i < 4; i++) {
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.32 - i * 0.03, 0.28, 0.07), p.obsidian, `spine_plate_${i}`, [0, 0.34 - i * 0.02, 0.36 - i * 0.26], [-1.35, 0, 0]);
@@ -1077,13 +1095,14 @@ const buildOathHoundRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, headPivot, new THREE.SphereGeometry(0.175, 12, 10), p.obsidian, 'cranium', [0, 0.07, 0.08], [0, 0, 0], [0.95, 0.9, 1.15]);
   addMesh(ctx, headPivot, new THREE.ConeGeometry(0.115, 0.34, 10), p.slate, 'snout_upper', [0, 0.04, 0.3], [Math.PI / 2 - 0.06, 0, 0], [1.0, 1.0, 0.68]);
   addMesh(ctx, headPivot, new THREE.ConeGeometry(0.09, 0.26, 10), p.obsidian, 'mandible_lower', [0, -0.05, 0.26], [Math.PI / 2 + 0.16, 0, 0], [1.0, 1.0, 0.56]);
-  addMesh(ctx, headPivot, hexPlateGeometry(0.24, 0.2, 0.06), p.bronze, 'brow_crest', [0, 0.16, 0.18], [-0.45, 0, 0]);
+  addMesh(ctx, headPivot, hexPlateGeometry(0.24, 0.2, 0.06), p.obsidian, 'brow_crest', [0, 0.16, 0.18], [-0.45, 0, 0]);
+  addMesh(ctx, headPivot, new THREE.BoxGeometry(0.036, 0.18, 0.06), p.darkBronze, 'brow_ridge', [0, 0.16, 0.21], [-0.45, 0, 0]);
   for (const side of [-1, 1] as const) {
-    addMesh(ctx, headPivot, new THREE.SphereGeometry(0.032, 8, 6), p.emberCore, `hound_eye_${side}`, [side * 0.088, 0.1, 0.21], [0, 0, 0], [1.35, 0.68, 0.68], true);
+    addMesh(ctx, headPivot, new THREE.SphereGeometry(0.028, 8, 6), p.emberCore, `hound_eye_${side}`, [side * 0.088, 0.1, 0.22], [0, 0, 0], [1.35, 0.65, 0.62], true);
     addMesh(ctx, headPivot, new THREE.ConeGeometry(0.042, 0.28, 8), p.bronze, `hound_horn_${side}`, [side * 0.14, 0.24, -0.02], [-0.55, 0, side * -0.24]);
     addMesh(ctx, headPivot, new THREE.ConeGeometry(0.022, 0.1, 6), p.bronze, `hound_fang_${side}`, [side * 0.055, -0.015, 0.36], [Math.PI, 0, 0]);
   }
-  addMesh(ctx, headPivot, new THREE.SphereGeometry(0.062, 8, 6), p.emberCore, 'maw_ember', [0, -0.01, 0.23], [0, 0, 0], [1.15, 0.55, 1.0], true);
+  addMesh(ctx, headPivot, new THREE.SphereGeometry(0.042, 8, 6), p.emberRune, 'maw_ember', [0, -0.01, 0.24], [0, 0, 0], [1.05, 0.48, 0.88], true);
 
   // Four articulated muscular armored quadruped legs with bronze knee spurs & triple obsidian claws grounded to y = 0
   const buildQuadLeg = (name: string, x: number, z: number): THREE.Group => {
@@ -1188,7 +1207,7 @@ const buildEmberShrineRig = (ctx: RigBuilderCtx): RaidRigParts => {
   const weakpointHalo = addMesh(
     ctx,
     bodyPivot,
-    new THREE.TorusGeometry(0.54, 0.036, 10, 28),
+    new THREE.TorusGeometry(0.54, 0.024, 10, 28),
     p.emberRune,
     'shrine_rune_ring',
     [0, 1.58, 0],
