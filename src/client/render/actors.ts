@@ -485,9 +485,20 @@ class HeroActor {
     walker.skin.setOpacity(1);
   }
 
+  private ownRimOverride: { color: THREE.ColorRepresentation; strength: number } | null = null;
+
+  setRimAccent(color: THREE.ColorRepresentation | null, strength = 0.65): void {
+    this.ownRimOverride = color !== null ? { color, strength } : null;
+    if (this.body) this.dress(this.body);
+  }
+
   private dress(walker: Walker): void {
     if (this.own) {
-      walker.skin.setRim(HERO_COLORS[this.seat.hero][1], OWN_RIM, OWN_RIM_NEAR);
+      if (this.ownRimOverride) {
+        walker.skin.setRim(this.ownRimOverride.color, this.ownRimOverride.strength, OWN_RIM_NEAR);
+      } else {
+        walker.skin.setRim(HERO_COLORS[this.seat.hero][1], OWN_RIM, OWN_RIM_NEAR);
+      }
       return;
     }
     walker.skin.setRim(this.friend ? TEAM_COLORS.friend : TEAM_COLORS.foe, this.friend ? FRIEND_RIM : FOE_RIM, RIM_KEPT_NEAR);
@@ -1410,6 +1421,11 @@ export class Actors {
     for (const seat of session.seats) for (const kind of CALLED_BY[seat.hero] ?? []) called.add(SUMMON_FILES[kind]);
     const summons = [...called].map((path) => loadFile(path).catch(() => undefined));
     this.ready = Promise.all([this.ready, ...made, ...summons]).then(() => undefined);
+  }
+
+  /** Infuses the player's own 3D hero Fresnel rim with their equipped Campaign Relic Set prestige aura. */
+  setOwnRimAccent(color: THREE.ColorRepresentation | null, strength = 0.65): void {
+    this.own?.setRimAccent(color, strength);
   }
 
   handle(ev: SimEvent): void {

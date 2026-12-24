@@ -18,6 +18,7 @@ import { BOONS, type BoonId } from '../sim/boons';
 import {
   type CampaignDifficulty,
   ComboTracker,
+  RELIC_SETS,
   type RelicRarity,
   campaignLayoutFor,
   chapterById,
@@ -961,6 +962,12 @@ const start = async (): Promise<void> => {
         campaignSealsBroken++;
         const r = combo.record('sealBroken');
         if (r.rankedUp) dopamineAudio.playComboRankUp(combo.snapshot().rank === 'OATHBOUND' ? 6 : 4);
+        if (activeChapter) {
+          for (const done of campaignStore.recordBounty('sealsBroken', 1)) {
+            campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+            dopamineAudio.playCacheFound();
+          }
+        }
         const sealObj = raid?.seals.find((s) => s.id === ev.sealId);
         if (sealObj) {
           lootDrops.spawn({ kind: 'ore', rarity: 'rare', label: '+25 Sunfire Ore', amount: 25, pos: { x: sealObj.pos.x - 0.8, y: sealObj.pos.y, z: sealObj.pos.z } });
@@ -974,6 +981,12 @@ const start = async (): Promise<void> => {
         campaignKills++;
         const r = combo.record('kill');
         if (r.rankedUp) dopamineAudio.playComboRankUp(3);
+        if (activeChapter) {
+          for (const done of campaignStore.recordBounty('mobsSlain', 1)) {
+            campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+            dopamineAudio.playCacheFound();
+          }
+        }
         const elite = ev.kind === 'ashguardBulwark' || ev.kind === 'pyreWarden';
         const rarity: RelicRarity = elite ? 'rare' : 'uncommon';
         const shards = Math.round((elite ? 28 : 14) * combo.snapshot().rewardMult);
@@ -1027,6 +1040,11 @@ const start = async (): Promise<void> => {
         raidHud.showCue('shatterWard');
         combo.record('detonation');
       } else if (ev.type === 'bossDefeated' && raid?.boss) {
+        if (activeChapter) {
+          for (const done of campaignStore.recordBounty('bossesSlain', 1)) {
+            campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+          }
+        }
         lootDrops.spawn({
           kind: 'chest',
           rarity: activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary',
@@ -1565,6 +1583,10 @@ const start = async (): Promise<void> => {
     const yard = config.mode === 'practice' || online?.freePlay === true;
     if (yard) dummies = new DummyVisuals(gfx.scene, sim);
     actors = new Actors(crowd, session, false);
+    if (config.campaign && config.campaign.power.activeSets.length > 0) {
+      const topSet = config.campaign.power.activeSets.find((s) => s.fourPiece) ?? config.campaign.power.activeSets[0]!;
+      actors.setOwnRimAccent(RELIC_SETS[topSet.setId].accent, topSet.fourPiece ? 0.92 : 0.62);
+    }
     actorsTeam = session.me.team;
     tagEveryone();
 
@@ -2122,6 +2144,7 @@ const start = async (): Promise<void> => {
         chapterId,
         difficulty,
         power: campaignStore.power(),
+        mythicKey: difficulty === 'mythic' ? campaignStore.get().selectedMythicKey : 0,
       },
     };
     beginThen(cfg, go);
@@ -2958,7 +2981,16 @@ const start = async (): Promise<void> => {
     } else if (ev.type === 'damage') {
       if (byMe(ev.source) && ev.target !== hero.id && ev.amount > 0) {
         const res = combo.record(ev.weakpoint || ev.crit ? 'weakpoint' : 'hit');
-        if (res.rankedUp) audio.play('confirm.streak', null, { great: true, pitch: 1.15 });
+        if (res.rankedUp) {
+          audio.play('confirm.streak', null, { great: true, pitch: 1.15 });
+          const rk = combo.snapshot().rank;
+          if (session.config.campaign && (rk === 'S' || rk === 'SS' || rk === 'OATHBOUND')) {
+            for (const done of campaignStore.recordBounty('sRankCombos', 1)) {
+              campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+              dopamineAudio.playCacheFound();
+            }
+          }
+        }
         if (ev.crit || ev.weakpoint) burst(0xffd268, 0.14);
       } else if (ev.target === hero.id && ev.amount > 80) {
         combo.onDamaged(ev.killed);
@@ -3645,6 +3677,11 @@ const start = async (): Promise<void> => {
           dopamineAudio.playCacheFound();
           combo.record('sealBroken');
           burst(0xffcf5c, 0.24);
+          if (session.config.campaign) {
+            for (const done of campaignStore.recordBounty('cachesOpened', 1)) {
+              campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+            }
+          }
         } else {
           dopamineAudio.playLootPickup(drop.rarity);
         }

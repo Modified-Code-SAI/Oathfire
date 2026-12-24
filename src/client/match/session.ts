@@ -12,6 +12,7 @@ import {
   type CampaignPowerProfile,
   campaignLayoutFor,
   chapterById,
+  mythicEscalationFor,
 } from '../../sim/campaign';
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../sim/bots/brain';
 import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../../sim/bots/levels';
@@ -115,6 +116,7 @@ export interface SessionConfig {
     chapterId: string;
     difficulty: CampaignDifficulty;
     power: CampaignPowerProfile;
+    mythicKey?: number;
   };
   /**
    * Against bots: bots that match the player (matched.ts). Where on the line from Super easy (0) to Extreme (5) the
@@ -295,6 +297,10 @@ export class Session extends MatchCore<Seat> implements Sitting {
     if (isCampaign && config.campaign) {
       const ch = chapterById(config.campaign.chapterId);
       const diff = CAMPAIGN_DIFFICULTIES[config.campaign.difficulty];
+      const mythicEsc =
+        config.campaign.difficulty === 'mythic'
+          ? mythicEscalationFor(config.campaign.mythicKey ?? 0, ch.index)
+          : mythicEscalationFor(0, ch.index);
       this.openRaid('coop', 1, {
         seatCount: SEATS_PER_TEAM,
         seed: seed || 1,
@@ -303,13 +309,13 @@ export class Session extends MatchCore<Seat> implements Sitting {
         respawnEmbers: ch.respawnEmbers,
         sealNames: [`${ch.realmName} South Seal`, `${ch.realmName} North Seal`],
         bossScale: {
-          hpMult: ch.boss.hpMult * diff.enemyHpMult,
-          damageMult: ch.boss.damageMult * diff.enemyDmgMult,
+          hpMult: ch.boss.hpMult * diff.enemyHpMult * mythicEsc.hpMult,
+          damageMult: ch.boss.damageMult * diff.enemyDmgMult * mythicEsc.dmgMult,
           staggerMult: ch.boss.staggerMult,
         },
         mobScale: {
-          hpMult: diff.enemyHpMult,
-          damageMult: diff.enemyDmgMult,
+          hpMult: diff.enemyHpMult * mythicEsc.hpMult,
+          damageMult: diff.enemyDmgMult * mythicEsc.dmgMult,
         },
         customSealWaves: ch.sealWaves.map((w) => w.mobs),
         customBossWaves: ch.bossWaves.map((w) => w.mobs),

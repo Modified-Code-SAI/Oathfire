@@ -1,6 +1,7 @@
 // Browser-persisted Campaign progression store wrapping pure deterministic `src/sim/campaign`.
 
 import {
+  type BountyMetric,
   type CampaignDifficulty,
   type CampaignPowerProfile,
   type CampaignSave,
@@ -8,8 +9,10 @@ import {
   type ChestOpenResult,
   type ChestTier,
   type LevelProgress,
+  MAX_MYTHIC_KEY,
   type PendingChest,
   type TalentId,
+  claimOathBounty,
   claimStarMilestone,
   cleanCampaignSave,
   craftChestAtForge,
@@ -18,6 +21,7 @@ import {
   investTalent,
   levelFromXp,
   powerProfileOf,
+  recordBountyProgress,
   respecTalents,
   salvageRelicItem,
   settleChapterVictory,
@@ -87,11 +91,26 @@ export class CampaignStore {
     return this.state.xp > 0 || this.state.bossesSlain > 0 || this.stars() > 0;
   }
 
-  selectChapter(chapterId: string, difficulty?: CampaignDifficulty): void {
+  selectChapter(chapterId: string, difficulty?: CampaignDifficulty, mythicKey?: number): void {
     const next = cleanCampaignSave(this.state);
     if (next.chapters[chapterId]) next.lastChapterId = chapterId;
     if (difficulty) next.lastDifficulty = difficulty;
+    if (mythicKey !== undefined) {
+      next.selectedMythicKey = Math.max(0, Math.min(Math.min(MAX_MYTHIC_KEY, next.mythicKeyUnlocked), Math.floor(mythicKey)));
+    }
     this.commit(next);
+  }
+
+  recordBounty(metric: BountyMetric, delta = 1): string[] {
+    const { save, newlyCompleted } = recordBountyProgress(this.state, metric, delta);
+    if (save !== this.state) this.commit(save);
+    return newlyCompleted;
+  }
+
+  claimBounty(templateId: string): { claimed: boolean; leveledUp: boolean; newLevel: number } {
+    const res = claimOathBounty(this.state, templateId);
+    if (res.claimed) this.commit(res.save);
+    return { claimed: res.claimed, leveledUp: res.leveledUp, newLevel: res.newLevel };
   }
 
   settleVictory(opts: {
@@ -148,7 +167,10 @@ export class CampaignStore {
 
   temper(uid: string): boolean {
     const { save, ok } = temperRelic(this.state, uid);
-    if (ok) this.commit(save);
+    if (ok) {
+      const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', 1);
+      this.commit(withBounty);
+    }
     return ok;
   }
 

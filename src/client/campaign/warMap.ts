@@ -2,11 +2,13 @@
 
 import './campaign.css';
 import {
+  BOUNTY_BY_ID,
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_DIFFICULTIES,
   type CampaignDifficulty,
   STAR_MILESTONES,
   chapterById,
+  mythicEscalationFor,
 } from '../../sim/campaign';
 import { type Body, HERO_DATA, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { facePicture } from '../hud/icons';
@@ -50,6 +52,8 @@ export const renderWarMapPage = (
   const selected = chapterById(save.lastChapterId);
   const selectedDiff = save.lastDifficulty;
   const diffSpec = CAMPAIGN_DIFFICULTIES[selectedDiff];
+  const mythicKey = selectedDiff === 'mythic' ? save.selectedMythicKey : 0;
+  const mythicEsc = mythicEscalationFor(mythicKey, selected.index);
   const selRec = save.chapters[selected.id]!;
   const unlocked = selRec.unlocked;
   const chests = save.unopenedChests.length;
@@ -154,6 +158,26 @@ export const renderWarMapPage = (
             </button>`;
           }).join('')}
         </div>
+
+        <div class="bounty-strip" aria-label="Active Oath Bounties">
+          ${save.bounties
+            .map((b) => {
+              const tpl = BOUNTY_BY_ID[b.templateId];
+              if (!tpl) return '';
+              const done = b.progress >= tpl.target;
+              const pct = Math.min(100, Math.round((b.progress / Math.max(1, tpl.target)) * 100));
+              return `<div class="bounty-card${done ? ' ready' : ''}">
+                <div class="bounty-top"><b>${esc(tpl.title)}</b><span>${b.progress}/${tpl.target}</span></div>
+                <div class="bounty-desc">${esc(tpl.description)}</div>
+                <div class="bounty-bar"><i style="width:${pct}%"></i></div>
+                <div class="bounty-foot">
+                  <span>+${tpl.shards}S &middot; +${tpl.ore}O${tpl.chestTier ? ` &middot; ${tpl.chestTier.toUpperCase()} Chest` : ''}</span>
+                  ${done ? `<button type="button" class="mini-btn" data-bounty-claim="${esc(tpl.id)}">Claim!</button>` : ''}
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
       </div>
 
       <aside class="war-brief">
@@ -186,11 +210,32 @@ export const renderWarMapPage = (
             {DIFF_BTNS}
           </div>
 
+          ${
+            selectedDiff === 'mythic'
+              ? `<div class="mythic-bar">
+                  <div class="mythic-key-ctrl">
+                    <span>Mythic Key <b>+${save.selectedMythicKey}</b> <small>(Max +${save.mythicKeyUnlocked})</small></span>
+                    <div>
+                      <button type="button" class="mini-btn ghost" data-mkey="-1"${save.selectedMythicKey <= 0 ? ' disabled' : ''}>&minus;</button>
+                      <button type="button" class="mini-btn ghost" data-mkey="1"${save.selectedMythicKey >= save.mythicKeyUnlocked ? ' disabled' : ''}>+</button>
+                    </div>
+                  </div>
+                  ${
+                    mythicEsc.affixes.length > 0
+                      ? `<div class="mythic-affixes">${mythicEsc.affixes
+                          .map((a) => `<span class="cmp-pill" style="border-color:${a.accent}" title="${esc(a.tagline)}"><b style="color:${a.accent}">${esc(a.name)}</b></span>`)
+                          .join('')}</div>`
+                      : `<span class="relic-meta">Raise Mythic Key (+1..+20) to activate Sovereign Affixes &amp; escalating Mythic loot!</span>`
+                  }
+                </div>`
+              : ''
+          }
+
           <div class="war-rewards">
-            <span class="cmp-pill">XP <b>+${Math.round(selected.rewards.xp * diffSpec.xpMult)}</b></span>
-            <span class="cmp-pill">Shards <b>+${Math.round(selected.rewards.shards * diffSpec.shardMult)}</b></span>
-            <span class="cmp-pill">Ore <b>+${Math.round(selected.rewards.ore * diffSpec.oreMult)}</b></span>
-            <span class="cmp-pill">Seals <b>+${selected.rewards.seals + diffSpec.sealBonus}</b></span>
+            <span class="cmp-pill">XP <b>+${Math.round(selected.rewards.xp * diffSpec.xpMult * mythicEsc.rewardMult)}</b></span>
+            <span class="cmp-pill">Shards <b>+${Math.round(selected.rewards.shards * diffSpec.shardMult * mythicEsc.rewardMult)}</b></span>
+            <span class="cmp-pill">Ore <b>+${Math.round(selected.rewards.ore * diffSpec.oreMult * mythicEsc.rewardMult)}</b></span>
+            <span class="cmp-pill">Seals <b>+${selected.rewards.seals + diffSpec.sealBonus + Math.floor(mythicKey / 3)}</b></span>
             <span class="cmp-pill">Drop <b>${esc(selected.rewards.chestTier.toUpperCase())} Reliquary</b></span>
           </div>
 
@@ -267,6 +312,24 @@ export const renderWarMapPage = (
     btn.addEventListener('click', () => {
       cb.hero?.onCycle(Number(btn.dataset.heroStep) < 0 ? -1 : 1);
       renderWarMapPage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-mkey]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextKey = save.selectedMythicKey + (Number(btn.dataset.mkey) < 0 ? -1 : 1);
+      store.selectChapter(selected.id, 'mythic', nextKey);
+      renderWarMapPage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-bounty-claim]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = store.claimBounty(btn.dataset.bountyClaim!);
+      if (res.claimed) {
+        cb.onMilestoneClaimed?.();
+        renderWarMapPage(container, store, cb);
+      }
     });
   });
 

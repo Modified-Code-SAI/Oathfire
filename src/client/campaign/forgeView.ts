@@ -3,6 +3,7 @@
 
 import './campaign.css';
 import {
+  CAMPAIGN_CHAPTERS,
   CRAFT_CHEST_COSTS,
   type ChestTier,
   PITY_RULES,
@@ -10,6 +11,7 @@ import {
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_SLOT_LABELS,
+  RELIC_TEMPLATE_BY_ID,
   type RelicItem,
   TALENT_LIST,
   type TalentId,
@@ -21,6 +23,7 @@ import {
   relicStatsAtLevel,
   salvageYield,
   spentTalentPoints,
+  totalCampaignStars,
   totalTalentPointsForLevel,
 } from '../../sim/campaign';
 import { esc } from '../text';
@@ -47,7 +50,16 @@ const formatRelicStats = (item: RelicItem): string => {
   return parts.join(' · ') || 'Base Relic';
 };
 
-let activeSubTab: 'forge' | 'talents' = 'forge';
+let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
+
+const ARCHETYPE_LABELS: Record<string, string> = {
+  warlord: 'Siege Warlord',
+  kilnHerald: 'Flame Seraph',
+  inquisitor: 'Choir Inquisitor',
+  forgemaster: 'Slag Forgemaster',
+  blightstalker: 'Alpha Wolf-Behemoth',
+  sovereign: 'Ashen Colossus',
+};
 
 export const renderForgePage = (
   container: HTMLElement,
@@ -210,6 +222,44 @@ export const renderForgePage = (
       </div>`;
   };
 
+  const renderChronicleTab = (): string => {
+    const stars = totalCampaignStars(save);
+    return `
+      <div class="cmp-head" style="margin-bottom:0.75em">
+        <div class="cmp-currencies">
+          <span class="cmp-pill power">Campaign Stars <b>${stars}/36 ★</b></span>
+          <span class="cmp-pill">Bosses Slain <b>${save.bossesSlain}</b></span>
+          <span class="cmp-pill">Vanguard Slain <b>${save.totalKills.toLocaleString()}</b></span>
+          <span class="cmp-pill">Peak Combo <b>${save.highestCombo} Hits</b></span>
+          <span class="cmp-pill">Bounties <b>${save.bountiesCompleted}</b></span>
+          <span class="cmp-pill">Mythic Key <b>+${save.mythicKeyUnlocked}</b></span>
+        </div>
+      </div>
+      <div class="chronicle-grid">
+        ${CAMPAIGN_CHAPTERS.map((ch) => {
+          const rec = save.chapters[ch.id]!;
+          const trophy = RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId];
+          const accent = `#${ch.boss.accentHex.toString(16).padStart(6, '0')}`;
+          const starsTxt = '★'.repeat(rec.bestStars) + '☆'.repeat(3 - rec.bestStars);
+          return `<article class="boss-dossier${rec.clears > 0 ? ' slain' : ''}" style="--bd-accent:${accent}">
+            <div class="bd-head">
+              <div>
+                <span class="bd-act">Ch ${ch.index} &middot; ${esc(ch.realmName)} &middot; ${esc(ARCHETYPE_LABELS[ch.boss.archetype] ?? ch.boss.archetype)}</span>
+                <h4>${esc(ch.boss.name)}</h4>
+                <small>${esc(ch.boss.title)}</small>
+              </div>
+              <div class="bd-stars">${starsTxt}</div>
+            </div>
+            <p class="bd-quote">“${esc(rec.clears > 0 ? ch.epilogue : ch.boss.entranceLine)}”</p>
+            <div class="bd-foot">
+              <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
+              <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
+            </div>
+          </article>`;
+        }).join('')}
+      </div>`;
+  };
+
   container.innerHTML = `
     <div class="cmp-head">
       <div class="cmp-lv-wrap">
@@ -232,13 +282,14 @@ export const renderForgePage = (
     <div class="forge-subtabs">
       <button type="button" data-subtab="forge" class="${activeSubTab === 'forge' ? 'on' : ''}">Hearth Forge &amp; Relics</button>
       <button type="button" data-subtab="talents" class="${activeSubTab === 'talents' ? 'on' : ''}">Oath Talent Constellation${availPts > 0 ? ` (+${availPts})` : ''}</button>
+      <button type="button" data-subtab="chronicle" class="${activeSubTab === 'chronicle' ? 'on' : ''}">Bestiary &amp; Chronicle</button>
     </div>
 
-    ${activeSubTab === 'forge' ? renderForgeTab() : renderTalentsTab()}`;
+    ${activeSubTab === 'forge' ? renderForgeTab() : activeSubTab === 'talents' ? renderTalentsTab() : renderChronicleTab()}`;
 
   container.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeSubTab = btn.dataset.subtab as 'forge' | 'talents';
+      activeSubTab = btn.dataset.subtab as 'forge' | 'talents' | 'chronicle';
       renderForgePage(container, store, cb);
     });
   });

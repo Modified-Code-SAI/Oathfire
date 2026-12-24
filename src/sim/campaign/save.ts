@@ -3,6 +3,16 @@
 
 import { isObject, wholeUpTo } from '../checks';
 import {
+  ACTIVE_BOUNTY_COUNT,
+  type ActiveBounty,
+  BOUNTY_BY_ID,
+  type BountyMetric,
+  MAX_MYTHIC_KEY,
+  defaultActiveBounties,
+  mythicEscalationFor,
+  nextReplacementBounty,
+} from './bounties';
+import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_DIFFICULTIES,
   type CampaignDifficulty,
@@ -69,6 +79,10 @@ export interface CampaignSave {
   unopenedChests: PendingChest[];
   pity: PityState;
   claimedMilestones: string[];
+  bounties: ActiveBounty[];
+  bountiesCompleted: number;
+  mythicKeyUnlocked: number;
+  selectedMythicKey: number;
   totalKills: number;
   bossesSlain: number;
   highestCombo: number;
@@ -126,6 +140,10 @@ export const defaultCampaignSave = (): CampaignSave => {
     ],
     pity: { legendaryMisses: 0, mythicMisses: 0 },
     claimedMilestones: [],
+    bounties: defaultActiveBounties(),
+    bountiesCompleted: 0,
+    mythicKeyUnlocked: 1,
+    selectedMythicKey: 0,
     totalKills: 0,
     bossesSlain: 0,
     highestCombo: 0,
@@ -214,11 +232,20 @@ export const settleChapterVictory = (
   const comboBonus = 1 + comboRankIndex(opts.peakComboRank) * 0.1;
   const starBonus = 1 + (starEval.stars - 1) * 0.15;
   const firstBonus = firstClear ? 1.35 : 1.0;
+  const mythicKey = opts.difficulty === 'mythic' ? Math.max(0, next.selectedMythicKey) : 0;
+  const mythicEsc = mythicEscalationFor(mythicKey, ch.index);
 
-  const xpGained = Math.round(ch.rewards.xp * diff.xpMult * comboBonus * starBonus * firstBonus);
-  const shardsGained = Math.round(ch.rewards.shards * diff.shardMult * comboBonus * (1 + power.shardBonus));
-  const oreGained = Math.round(ch.rewards.ore * diff.oreMult * starBonus);
-  const sealsGained = (firstClear ? ch.rewards.seals : Math.max(1, Math.floor(ch.rewards.seals / 2))) + diff.sealBonus;
+  const xpGained = Math.round(ch.rewards.xp * diff.xpMult * mythicEsc.rewardMult * comboBonus * starBonus * firstBonus);
+  const shardsGained = Math.round(ch.rewards.shards * diff.shardMult * mythicEsc.rewardMult * comboBonus * (1 + power.shardBonus));
+  const oreGained = Math.round(ch.rewards.ore * diff.oreMult * mythicEsc.rewardMult * starBonus);
+  const sealsGained =
+    (firstClear ? ch.rewards.seals : Math.max(1, Math.floor(ch.rewards.seals / 2))) +
+    diff.sealBonus +
+    Math.floor(mythicKey / 3);
+
+  if (opts.difficulty === 'mythic' && mythicKey >= next.mythicKeyUnlocked && next.mythicKeyUnlocked < MAX_MYTHIC_KEY) {
+    next.mythicKeyUnlocked = Math.min(MAX_MYTHIC_KEY, mythicKey + 1);
+  }
 
   const xpAward = awardCampaignXp(next.xp, xpGained);
   next.xp = xpAward.after.totalXp;
@@ -383,6 +410,61 @@ export const claimStarMilestone = (save: CampaignSave, milestoneId: string): { s
   return { save: next, claimed: true };
 };
 
+/** Increments progress on every active Oath Bounty matching `metric`. */
+export const recordBountyProgress = (
+  save: CampaignSave,
+  metric: BountyMetric,
+  delta = 1,
+): { save: CampaignSave; newlyCompleted: string[] } => {
+  if (delta <= 0) return { save, newlyCompleted: [] };
+  const next = cleanCampaignSave(save);
+  const newlyCompleted: string[] = [];
+  for (const b of next.bounties) {
+    if (b.claimed) continue;
+    const tpl = BOUNTY_BY_ID[b.templateId];
+    if (!tpl || tpl.metric !== metric) continue;
+    const before = b.progress;
+    b.progress = Math.min(tpl.target, b.progress + Math.floor(delta));
+    if (before < tpl.target && b.progress >= tpl.target) {
+      newlyCompleted.push(tpl.title);
+    }
+  }
+  return { save: next, newlyCompleted };
+};
+
+/** Claims a completed Oath Bounty, grants its Shards/Ore/XP/Seals/Chest, and rotates in a fresh bounty! */
+export const claimOathBounty = (
+  save: CampaignSave,
+  templateId: string,
+): { save: CampaignSave; claimed: boolean; leveledUp: boolean; newLevel: number } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.bounties.findIndex((b) => b.templateId === templateId);
+  if (idx < 0) return { save, claimed: false, leveledUp: false, newLevel: levelFromXp(save.xp).level };
+  const entry = next.bounties[idx]!;
+  const tpl = BOUNTY_BY_ID[entry.templateId];
+  if (!tpl || entry.claimed || entry.progress < tpl.target) {
+    return { save, claimed: false, leveledUp: false, newLevel: levelFromXp(save.xp).level };
+  }
+  const beforeLv = levelFromXp(next.xp).level;
+  next.shards += tpl.shards;
+  next.ore += tpl.ore;
+  next.xp += tpl.xp;
+  next.seals += tpl.seals;
+  next.bountiesCompleted += 1;
+  if (tpl.chestTier) {
+    next.unopenedChests.push({
+      id: `chest_${++next.nextUid}`,
+      tier: tpl.chestTier,
+      label: `${tpl.title} Reliquary`,
+      seed: ((next.bountiesCompleted * 65537) ^ (next.nextUid * 104729)) >>> 0,
+    });
+  }
+  // Rotate in a fresh un-held bounty immediately so the loop never runs dry!
+  next.bounties[idx] = nextReplacementBounty(next.bounties, next.bountiesCompleted + next.nextUid);
+  const afterLv = levelFromXp(next.xp).level;
+  return { save: next, claimed: true, leveledUp: afterLv > beforeLv, newLevel: afterLv };
+};
+
 /** Sanitizes untrusted JSON into a valid, bounded `CampaignSave`. */
 export const cleanCampaignSave = (raw: unknown): CampaignSave => {
   const out = defaultCampaignSave();
@@ -496,6 +578,30 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
   if (Array.isArray(raw.claimedMilestones)) {
     const validMs = new Set(STAR_MILESTONES.map((m) => m.id));
     out.claimedMilestones = [...new Set(raw.claimedMilestones.filter((id): id is string => typeof id === 'string' && validMs.has(id)))];
+  }
+
+  out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);
+  out.mythicKeyUnlocked = Math.max(1, Math.min(MAX_MYTHIC_KEY, wholeUpTo(raw.mythicKeyUnlocked, MAX_MYTHIC_KEY) || 1));
+  out.selectedMythicKey = Math.min(out.mythicKeyUnlocked, wholeUpTo(raw.selectedMythicKey, MAX_MYTHIC_KEY));
+
+  if (Array.isArray(raw.bounties)) {
+    const validB: ActiveBounty[] = [];
+    const seen = new Set<string>();
+    for (const b of raw.bounties) {
+      if (validB.length >= ACTIVE_BOUNTY_COUNT || !isObject(b)) continue;
+      const tpl = typeof b.templateId === 'string' ? BOUNTY_BY_ID[b.templateId] : undefined;
+      if (!tpl || seen.has(tpl.id)) continue;
+      seen.add(tpl.id);
+      validB.push({
+        templateId: tpl.id,
+        progress: wholeUpTo(b.progress, tpl.target),
+        claimed: Boolean(b.claimed),
+      });
+    }
+    while (validB.length < ACTIVE_BOUNTY_COUNT) {
+      validB.push(nextReplacementBounty(validB, validB.length + out.bountiesCompleted));
+    }
+    out.bounties = validB;
   }
 
   return out;

@@ -1205,6 +1205,158 @@
   color: var(--cmp-muted);
 }
 
+/* Active Oath Bounties Strip beneath the War Table Map */
+.bounty-strip {
+  margin-top: 0.65em;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5em;
+}
+.bounty-card {
+  padding: 0.55em 0.65em;
+  border-radius: 4px;
+  background: rgba(16, 12, 20, 0.88);
+  border: 1px solid rgba(217, 180, 90, 0.28);
+  display: grid;
+  gap: 0.3em;
+}
+.bounty-card.ready {
+  border-color: #ffcf6e;
+  background: linear-gradient(168deg, rgba(84, 46, 20, 0.9), rgba(22, 14, 18, 0.94));
+  box-shadow: 0 0 18px rgba(255, 168, 54, 0.34);
+}
+.bounty-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4em;
+  font: 700 0.82em var(--display);
+  color: #ffe6a3;
+  font-variant-numeric: tabular-nums;
+}
+.bounty-desc {
+  font: 500 0.72em/1.25 var(--body);
+  color: var(--cmp-muted);
+}
+.bounty-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(8, 6, 12, 0.9);
+  overflow: hidden;
+}
+.bounty-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a2a, #ffd35c);
+}
+.bounty-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4em;
+  font: 700 0.7em var(--body);
+  color: #dfd4c2;
+}
+
+/* Mythic+ Escalation Key Bar */
+.mythic-bar {
+  padding: 0.5em 0.65em;
+  border-radius: 4px;
+  background: rgba(34, 16, 22, 0.88);
+  border: 1px solid rgba(255, 82, 104, 0.52);
+  display: grid;
+  gap: 0.4em;
+}
+.mythic-key-ctrl {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5em;
+  font: 700 0.84em var(--display);
+  color: #ffd38a;
+  font-variant-numeric: tabular-nums;
+}
+.mythic-key-ctrl small {
+  font-family: var(--body);
+  color: var(--cmp-muted);
+}
+.mythic-affixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+
+/* Bestiary & Story Boss Chronicle Grid */
+.chronicle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19.5em, 1fr));
+  gap: 0.7em;
+}
+.boss-dossier {
+  padding: 0.75em 0.88em;
+  border-radius: 5px;
+  background: var(--cmp-card);
+  border: 1px solid color-mix(in srgb, var(--bd-accent, #ff8838) 42%, rgba(217, 180, 90, 0.25));
+  border-left: 3px solid var(--bd-accent, #ff8838);
+  display: grid;
+  gap: 0.45em;
+}
+.boss-dossier.slain {
+  box-shadow: 0 0 18px color-mix(in srgb, var(--bd-accent, #ff8838) 20%, transparent);
+}
+.bd-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.6em;
+}
+.bd-act {
+  display: block;
+  font: 800 0.66em var(--body);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--bd-accent, #ffbe5c);
+}
+.bd-head h4 {
+  margin: 0.1em 0 0;
+  font: 700 1.02em var(--display);
+  color: #fff7e4;
+}
+.bd-head small {
+  font: 600 0.76em var(--body);
+  color: var(--cmp-muted);
+}
+.bd-stars {
+  font-size: 0.95em;
+  letter-spacing: 0.08em;
+  color: #ffd35c;
+  white-space: nowrap;
+}
+.bd-quote {
+  margin: 0;
+  font: italic 500 0.8em/1.32 var(--body);
+  color: #dfd4c2;
+}
+.bd-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5em;
+  padding-top: 0.35em;
+  border-top: 1px solid rgba(217, 180, 90, 0.2);
+  font: 700 0.72em var(--body);
+  color: var(--cmp-muted);
+}
+.bd-foot b {
+  color: #ffe6a3;
+}
+
+@media (max-width: 960px) {
+  .bounty-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Chapter Victory Celebration Overlay */
 .cmp-victory {
   position: fixed;

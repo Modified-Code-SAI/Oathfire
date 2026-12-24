@@ -72,16 +72,16 @@ const CRUCIBLE_SITE: Site = {
     [-4.5, 86, Math.PI, 1, 6.2, 0],
     [4.5, 86, Math.PI, 1, 6.2, 0],
     [10, 86, Math.PI, 1, 6.2, 0],
-    // Inner south gatehouse courtyard banners framing the exit arches
-    [-6.2, 86.6, 0, 0, 5.4, 0],
-    [6.2, 86.6, 0, 0, 5.4, 0],
+    // Inner south gatehouse courtyard banners framing the exit arches (inner wall face sits at z = +88.0)
+    [-5.8, 88.2, 0, 0, 5.4, 0],
+    [5.8, 88.2, 0, 0, 5.4, 0],
     [-10, -86, 0, 0, 6.2, 1],
     [-4.5, -86, 0, 0, 6.2, 1],
     [4.5, -86, 0, 0, 6.2, 1],
     [10, -86, 0, 0, 6.2, 1],
     // Inner north gatehouse courtyard banners
-    [-6.2, -86.6, Math.PI, 1, 5.4, 1],
-    [6.2, -86.6, Math.PI, 1, 5.4, 1],
+    [-5.8, -88.2, Math.PI, 1, 5.4, 1],
+    [5.8, -88.2, Math.PI, 1, 5.4, 1],
   ],
   houses: [],
   trees: [],
@@ -2294,6 +2294,29 @@ export const buildRealWorld = (
   matchGroup.name = 'match';
   matchGroup.visible = false;
   group.add(matchGroup);
+
+  // Ornate volcanic fire-sconce braziers inside The Ashen Crucible gatehouses so both spawn courtyards
+  // radiate warm flickering hearth firelight against cool volcanic twilight.
+  if (map.id === 'crucible') {
+    const sconceMetal = new THREE.MeshStandardMaterial({ color: 0x3b2c26, metalness: 0.72, roughness: 0.38 });
+    const sconceCupGeo = new THREE.CylinderGeometry(0.46, 0.24, 0.42, 8);
+    const sconceBracketGeo = new THREE.BoxGeometry(0.22, 0.28, 0.65);
+    for (const sz of [-1, 1] as const) {
+      for (const sx of [-1, 1] as const) {
+        const bx = sx * 3.85;
+        const bz = sz * 88.55;
+        const by = 2.65;
+        const cup = new THREE.Mesh(sconceCupGeo, sconceMetal);
+        cup.position.set(bx, by, bz);
+        cup.castShadow = true;
+        const bracket = new THREE.Mesh(sconceBracketGeo, sconceMetal);
+        bracket.position.set(bx, by - 0.14, bz - sz * 0.34);
+        group.add(cup, bracket);
+        bowlFires.push({ x: bx, y: by + 0.16, z: bz, width: 0.44, height: 1.05, bed: 0.35 });
+        flamePoints.push(V(bx, by + 0.5, bz));
+      }
+    }
+  }
 
   // Fire in the bowls, every one drawn in one go.
   const bowlFlames = new Flames(bowlFires, FIRE_COLOURS, 3);
