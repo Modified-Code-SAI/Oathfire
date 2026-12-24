@@ -42,7 +42,7 @@ export interface CampaignWaypointMarker {
   readonly distM: number;
   readonly x: number;
   readonly y: number;
-  readonly kind: 'seal' | 'boss';
+  readonly kind: 'seal' | 'boss' | 'cache';
   readonly offscreen: boolean;
 }
 
@@ -355,7 +355,14 @@ export class CampaignHudOverlay {
       }
       node.className = `cmp-wp ${m.kind}${m.offscreen ? ' edge' : ''}`;
       node.style.transform = `translate(${Math.round(m.x)}px, ${Math.round(m.y)}px)`;
-      const fade = m.distM < 9 ? Math.max(0, (m.distM - 4) / 5) : 1;
+      const fade =
+        m.kind === 'cache'
+          ? m.distM < 4.5
+            ? Math.max(0, (m.distM - 2) / 2.5)
+            : 1
+          : m.distM < 9
+            ? Math.max(0, (m.distM - 4) / 5)
+            : 1;
       node.style.opacity = fade.toFixed(2);
       const txt = node.querySelector('.cwp-txt')!;
       const label = `${m.label} · ${Math.round(m.distM)}m`;

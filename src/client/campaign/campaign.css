@@ -1822,6 +1822,15 @@
   background: #ff4e42;
   box-shadow: 0 0 10px #ff4e42;
 }
+.cmp-wp.cache {
+  border-color: rgba(212, 140, 255, 0.85);
+  color: #f6e4ff;
+  background: linear-gradient(180deg, rgba(46, 22, 62, 0.9), rgba(16, 10, 24, 0.92));
+}
+.cmp-wp.cache .cwp-gem {
+  background: #d892ff;
+  box-shadow: 0 0 10px #d892ff;
+}
 .cmp-wp.edge {
   border-style: dashed;
 }

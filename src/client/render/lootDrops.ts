@@ -542,6 +542,17 @@ export class LootDropVisuals {
     return this.drops.length + this.pillars.length;
   }
 
+  /** Returns active uncollected Oath Cache coffers in the world for proximity treasure waypoints. */
+  activeCaches(): ReadonlyArray<{ id: number; label: string; rarity: RelicRarity; pos: V3 }> {
+    const out: Array<{ id: number; label: string; rarity: RelicRarity; pos: V3 }> = [];
+    for (const d of this.drops) {
+      if (d.spec.kind === 'chest') {
+        out.push({ id: d.spec.id, label: d.spec.label, rarity: d.spec.rarity, pos: d.spec.pos });
+      }
+    }
+    return out;
+  }
+
   clear(): void {
     for (const d of this.drops) this.removeDrop(d);
     this.drops.length = 0;

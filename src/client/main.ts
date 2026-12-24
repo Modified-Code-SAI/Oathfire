@@ -4118,6 +4118,7 @@ const start = async (): Promise<void> => {
         campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, campaignStore.power(settings.hero).powerScore, lv.ascensionRank);
         campaignHud.showLootToast(drop.label, drop.rarity);
         if (drop.kind === 'chest') {
+          const prevCaches = campaignCachesFound;
           if (drop.label.includes('Cache')) campaignCachesFound = Math.min(2, campaignCachesFound + 1);
           dopamineAudio.playCacheFound();
           combo.record('sealBroken');
@@ -4125,6 +4126,22 @@ const start = async (): Promise<void> => {
           if (session.config.campaign) {
             for (const done of campaignStore.recordBounty('cachesOpened', 1)) {
               campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
+            }
+            if (prevCaches < 2 && campaignCachesFound === 2) {
+              const expRes = campaignStore.awardFieldDrop(150, 25, 220);
+              const expLv = campaignStore.level();
+              campaignHud.setProgress(expLv.level, expLv.maxLevel ? expLv.ascensionFraction : expLv.fraction, campaignStore.power(settings.hero).powerScore, expLv.ascensionRank);
+              campaignHud.showStaggerBreak('REALM CACHES DISCOVERED!', '+150 SHARDS · +25 ORE · +220 XP', 0xd892ff);
+              campaignHud.showLootToast('★ Realm Explorer Bonus: +150 Shards · +25 Ore!', 'mythic');
+              dopamineAudio.playComboRankUp(6);
+              burst(0xd892ff, 0.42);
+              if (expRes.leveledUp) {
+                campaignHud.showLevelUp(expRes.newLevel, 1);
+                dopamineAudio.playLevelUp();
+              } else if (expRes.ascended) {
+                campaignHud.showAscensionUp(expRes.ascensionRank);
+                dopamineAudio.playLevelUp();
+              }
             }
           }
         } else {
@@ -4325,9 +4342,9 @@ const start = async (): Promise<void> => {
         const padX = Math.max(76, width * 0.06);
         const padYTop = Math.max(128, height * 0.17);
         const padYBot = Math.max(88, height * 0.11);
-        const projectWaypoint = (id: string, label: string, pos: { x: number; y: number; z: number }, kind: 'seal' | 'boss'): void => {
+        const projectWaypoint = (id: string, label: string, pos: { x: number; y: number; z: number }, kind: 'seal' | 'boss' | 'cache'): void => {
           const distM = Math.hypot(pos.x - hero.pos.x, pos.z - hero.pos.z);
-          wpProj.set(pos.x, pos.y + (kind === 'boss' ? 5.4 : 2.8), pos.z);
+          wpProj.set(pos.x, pos.y + (kind === 'boss' ? 5.4 : kind === 'cache' ? 1.85 : 2.8), pos.z);
           wpProj.project(gfx.camera);
           const behind = wpProj.z > 1;
           let sx = (wpProj.x * 0.5 + 0.5) * width;
@@ -4335,6 +4352,9 @@ const start = async (): Promise<void> => {
           if (behind) {
             sx = width - sx;
             sy = height - padYBot;
+            if (Math.abs(sx - width * 0.5) < 150) {
+              sx = sx < width * 0.5 ? width * 0.5 - 150 : width * 0.5 + 150;
+            }
           }
           const offscreen = behind || sx < padX || sx > width - padX || sy < padYTop || sy > height - padYBot;
           // Suppress on-screen Boss diamond when the Boss is clearly visible in frame (prevents Boss HP bar clutter)
@@ -4351,6 +4371,13 @@ const start = async (): Promise<void> => {
           });
         } else if (raidView.stage === 'boss' && raidView.boss.alive) {
           projectWaypoint('boss_target', ch.boss.name.split(',')[0]!, raidView.boss.pos, 'boss');
+        }
+        // Proximity Treasure Compass for discoverable Hidden Oath Caches (38m while exploring Seals, 18m during Boss)
+        const cacheSenseRange = raidView.stage === 'seals' ? 38 : 18;
+        for (const c of lootDrops.activeCaches()) {
+          if (Math.hypot(c.pos.x - hero.pos.x, c.pos.z - hero.pos.z) <= cacheSenseRange) {
+            projectWaypoint(`cache_${c.id}`, 'Oath Cache', c.pos, 'cache');
+          }
         }
         campaignHud.updateWaypoints(markers);
       } else {
