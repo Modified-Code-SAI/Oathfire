@@ -385,6 +385,7 @@ export const renderWarMapPage = (
                     <span class="war-pb-stars">${starsText(selRec.bestStars)}</span>
                     <span>PB <b>${selRec.bestTimeSec ? fmtSec(selRec.bestTimeSec) : '—'}</b> <small>(Par ${fmtSec(selected.starParSec)})</small></span>
                     ${medal ? `<em class="par-medal ${medal}" title="Speedrun Par Medal (${medal.toUpperCase()})">&#9733; ${medal.toUpperCase()}</em>` : ''}
+                    ${selRec.bestBossRushSec ? `<em class="rush-pb-chip" title="Boss Rush Speedrun Personal Best">&#9889; Rush ${fmtSec(selRec.bestBossRushSec)}</em>` : ''}
                     ${selRec.bestMythicKey > 0 ? `<em class="mkey-chip" title="Highest Mythic+ Key cleared on this chapter">M+${selRec.bestMythicKey}</em>` : ''}
                     <span>Style <b>${esc(selRec.bestComboRank)}</b></span>
                     <span>Clears <b>${selRec.clears}</b></span>

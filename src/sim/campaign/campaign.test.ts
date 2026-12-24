@@ -6,6 +6,7 @@ import {
   CAMPAIGN_CHAPTERS,
   COMBO_RANKS,
   ComboTracker,
+  HERO_MASTERY_MILESTONES,
   MAX_CAMPAIGN_LEVEL,
   PITY_RULES,
   REFORGE_ORDER_COST,
@@ -18,7 +19,9 @@ import {
   awardCampaignXp,
   campaignLayoutFor,
   canInvestTalent,
+  claimHeroMasteryMilestone,
   claimStarMilestone,
+  claimableHeroMasteryOf,
   cleanCampaignSave,
   clearBuildLoadout,
   computeCampaignPower,
@@ -447,5 +450,66 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     expect(ascPwr.powerScore).toBeGreaterThan(basePwr.powerScore);
     expect(ascPwr.maxHpBonus).toBe(basePwr.maxHpBonus + 125);
     expect(ascPwr.shardBonus).toBeCloseTo(0.1, 4);
+  });
+
+  it('tracks Boss Rush PB separately from Full Chapter PB and awards Hero Mastery Rank 5/10 trophies once', () => {
+    let save = defaultCampaignSave();
+    const chId = CAMPAIGN_CHAPTERS[0]!.id;
+    // Full Chapter clear sets bestTimeSec (210s) and leaves bestBossRushSec null
+    const full = settleChapterVictory(save, {
+      chapterId: chId,
+      difficulty: 'story',
+      elapsedSec: 210,
+      falls: 0,
+      kills: 20,
+      peakComboRank: 'S',
+      peakComboCount: 30,
+      seed: 11,
+      heroId: 'pyromancer',
+    });
+    save = full.save;
+    expect(save.chapters[chId]!.bestTimeSec).toBe(210);
+    expect(save.chapters[chId]!.bestBossRushSec).toBeNull();
+    expect(full.outcome.newBossRushPb).toBe(false);
+
+    // Boss Rush clear sets bestBossRushSec (38s) without corrupting full-chapter bestTimeSec (210s)
+    const rush = settleChapterVictory(save, {
+      chapterId: chId,
+      difficulty: 'heroic',
+      elapsedSec: 38,
+      falls: 0,
+      kills: 1,
+      peakComboRank: 'SS',
+      peakComboCount: 24,
+      seed: 22,
+      heroId: 'pyromancer',
+      bossRush: true,
+    });
+    save = rush.save;
+    expect(save.chapters[chId]!.bestTimeSec).toBe(210);
+    expect(save.chapters[chId]!.bestBossRushSec).toBe(38);
+    expect(rush.outcome.newBossRushPb).toBe(true);
+
+    // Hero Mastery Rank 5 & 10 Trophy Milestone claiming + duplicate claim protection
+    expect(HERO_MASTERY_MILESTONES).toHaveLength(2);
+    save.heroMastery['pyromancer'] = { xp: 14000, clears: 12 };
+    expect(heroMasteryOf(save, 'pyromancer').rank).toBe(10);
+    expect(claimableHeroMasteryOf(save, ['pyromancer', 'warrior'])).toHaveLength(2);
+
+    const chestsBefore = save.unopenedChests.length;
+    const c5 = claimHeroMasteryMilestone(save, 'pyromancer', 5);
+    expect(c5.claimed).toBe(true);
+    save = c5.save;
+    expect(save.unopenedChests.length).toBe(chestsBefore + 1);
+    expect(claimHeroMasteryMilestone(save, 'pyromancer', 5).claimed).toBe(false);
+
+    const c10 = claimHeroMasteryMilestone(save, 'pyromancer', 10);
+    expect(c10.claimed).toBe(true);
+    save = c10.save;
+    expect(claimableHeroMasteryOf(save, ['pyromancer'])).toHaveLength(0);
+
+    const rt = cleanCampaignSave(JSON.parse(JSON.stringify(save)));
+    expect(rt.chapters[chId]!.bestBossRushSec).toBe(38);
+    expect(rt.claimedMasteryMilestones).toEqual(['pyromancer:5', 'pyromancer:10']);
   });
 });

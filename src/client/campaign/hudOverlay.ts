@@ -541,6 +541,7 @@ export class CampaignHudOverlay {
       mythicKey?: number;
       mythicKeyUnlockedAfter?: number | null;
       heroMasteryAfter?: { heroName: string; rank: number; title: string; leveledUp: boolean } | null;
+      bossRush?: boolean;
     },
   ): void {
     const ch = chapterById(outcome.chapterId);
@@ -552,8 +553,11 @@ export class CampaignHudOverlay {
     const secs = report?.elapsedSec !== undefined ? Math.floor(report.elapsedSec % 60) : null;
     const timeTxt = mins !== null && secs !== null ? `${mins}:${secs < 10 ? '0' : ''}${secs}` : null;
     const milestones: string[] = [];
-    const parMedal = report?.elapsedSec !== undefined ? evaluateParMedal(report.elapsedSec, ch.starParSec) : null;
-    if (parMedal) {
+    const effectivePar = report?.bossRush ? Math.max(45, Math.round(ch.starParSec * 0.35)) : ch.starParSec;
+    const parMedal = report?.elapsedSec !== undefined ? evaluateParMedal(report.elapsedSec, effectivePar) : null;
+    if (outcome.newBossRushPb && timeTxt) {
+      milestones.push(`<span class="v-badge gold">&#9889; New Boss Rush PB &middot; ${timeTxt}!</span>`);
+    } else if (parMedal) {
       milestones.push(`<span class="v-badge ${parMedal === 'gold' ? 'gold' : 'ember'}">&#9733; ${parMedal.toUpperCase()} PAR SPEEDRUN!</span>`);
     }
     if (outcome.xpAward.ascensionsGained > 0) {

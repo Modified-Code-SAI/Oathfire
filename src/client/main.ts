@@ -446,6 +446,8 @@ const start = async (): Promise<void> => {
             audio.start();
             if (kind === 'masterwork') {
               dopamineAudio.playMasterworkForge();
+            } else if (kind === 'mastery') {
+              dopamineAudio.playHeroMasteryClaim();
             } else if (kind === 'temper') {
               dopamineAudio.playForgeHammer(3);
             } else if (kind === 'attune') {
@@ -2752,6 +2754,7 @@ const start = async (): Promise<void> => {
         peakComboRank: snap.peakRank,
         peakComboCount: snap.peakCount,
         heroId: session.me.hero,
+        bossRush: Boolean(cmp.bossRush),
       });
       const afterMastery = campaignStore.heroMastery(session.me.hero);
       const afterMythicKey = campaignStore.get().mythicKeyUnlocked;
@@ -2783,6 +2786,7 @@ const start = async (): Promise<void> => {
             title: afterMastery.title,
             leveledUp: afterMastery.rank > beforeMastery.rank,
           },
+          bossRush: Boolean(cmp.bossRush),
         },
       );
     } else if (!online && session.config.campaign && outcome !== 'won') {
@@ -3236,6 +3240,8 @@ const start = async (): Promise<void> => {
         shake(0.26);
         const cmpPwr = session.config.campaign?.power;
         if (byMe(ev.source) && cmpPwr && cmpPwr.detonationRefund > 0) {
+          view.pulseRelicAura(1.3);
+          dopamineAudio.playOrderProc('ignition');
           wpProj.set(ev.pos.x, ev.pos.y + 2.2, ev.pos.z).project(gfx.camera);
           if (wpProj.z <= 1) {
             campaignHud.spawnHitPopup(
@@ -3254,7 +3260,8 @@ const start = async (): Promise<void> => {
       burst(0xffe6a3, 0.25);
       const cmpPwr = session.config.campaign?.power;
       if (cmpPwr && cmpPwr.shieldOnOathstep > 0) {
-        dopamineAudio.playCritPing(true);
+        view.pulseRelicAura(1.25);
+        dopamineAudio.playOrderProc('ward');
         wpProj.set(hero.pos.x, hero.pos.y + 2.1, hero.pos.z).project(gfx.camera);
         if (wpProj.z <= 1) {
           campaignHud.spawnHitPopup(
@@ -3308,6 +3315,10 @@ const start = async (): Promise<void> => {
                 const cmpPwr = session.config.campaign?.power;
                 const isExecute =
                   Boolean(isBossTarget && rv?.boss.alive && rv.boss.maxHp > 0 && rv.boss.hp / rv.boss.maxHp <= 0.35 && cmpPwr && cmpPwr.executeBonus > 0);
+                if (isExecute) {
+                  view.pulseRelicAura(1.65);
+                  dopamineAudio.playOrderProc('execute');
+                }
                 campaignHud.spawnHitPopup(
                   sx,
                   sy,

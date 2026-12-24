@@ -70,6 +70,7 @@ export interface ChapterRecord {
   clearedDifficulties: CampaignDifficulty[];
   bestComboRank: ComboRank;
   bestTimeSec: number | null;
+  bestBossRushSec: number | null;
   bestMythicKey: number;
   clears: number;
 }
@@ -114,6 +115,7 @@ export interface CampaignSave {
   pity: PityState;
   claimedMilestones: string[];
   claimedDeeds: string[];
+  claimedMasteryMilestones: string[];
   bounties: ActiveBounty[];
   bountiesCompleted: number;
   lastContractDay: number;
@@ -150,6 +152,23 @@ export const STAR_MILESTONES: readonly StarMilestone[] = Object.freeze([
   { id: 'ms_36', starsRequired: 36, title: 'Oathbound Sovereign', shards: 2500, ore: 400, seals: 15, chestTier: 'mythic' },
 ]);
 
+export interface HeroMasteryMilestone {
+  readonly rankRequired: 5 | 10;
+  readonly title: string;
+  readonly shards: number;
+  readonly ore: number;
+  readonly seals: number;
+  readonly chestTier: ChestTier;
+}
+
+export const HERO_MASTERY_MILESTONES: readonly HeroMasteryMilestone[] = Object.freeze([
+  { rankRequired: 5, title: 'Veteran Sworn', shards: 350, ore: 45, seals: 2, chestTier: 'gilded' },
+  { rankRequired: 10, title: 'Oathbound Legend', shards: 900, ore: 120, seals: 5, chestTier: 'mythic' },
+]);
+
+export const heroMasteryMilestoneKey = (heroId: string, rankRequired: 5 | 10): string =>
+  `${heroId}:${rankRequired}`;
+
 export const defaultCampaignSave = (): CampaignSave => {
   const chapters: Record<string, ChapterRecord> = {};
   for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
@@ -160,6 +179,7 @@ export const defaultCampaignSave = (): CampaignSave => {
       clearedDifficulties: [],
       bestComboRank: 'D',
       bestTimeSec: null,
+      bestBossRushSec: null,
       bestMythicKey: 0,
       clears: 0,
     };
@@ -181,6 +201,7 @@ export const defaultCampaignSave = (): CampaignSave => {
     pity: { legendaryMisses: 0, mythicMisses: 0 },
     claimedMilestones: [],
     claimedDeeds: [],
+    claimedMasteryMilestones: [],
     bounties: defaultActiveBounties(),
     bountiesCompleted: 0,
     lastContractDay: 0,
@@ -228,6 +249,7 @@ export interface ChapterClearOutcome {
   readonly firstClear: boolean;
   readonly unlockedNextChapterId: string | null;
   readonly newChapterMythicRecord: number | null;
+  readonly newBossRushPb: boolean;
   readonly dailyContractCompleted: boolean;
   readonly xpAward: ReturnType<typeof awardCampaignXp>;
   readonly shardsGained: number;
@@ -250,6 +272,7 @@ export const settleChapterVictory = (
     seed: number;
     heroId?: string;
     dayIndex?: number;
+    bossRush?: boolean;
   },
 ): { save: CampaignSave; outcome: ChapterClearOutcome } => {
   const next = cleanCampaignSave(save);
@@ -261,9 +284,10 @@ export const settleChapterVictory = (
   const dailyContractCompleted = Boolean(
     contract && opts.dayIndex && opts.dayIndex > next.lastContractDay && contract.chapterIndex === ch.index,
   );
+  const effectiveParSec = opts.bossRush ? Math.max(45, Math.round(ch.starParSec * 0.35)) : ch.starParSec;
   const starEval = evaluateMissionStars({
     elapsedSec: opts.elapsedSec,
-    parSec: ch.starParSec,
+    parSec: effectiveParSec,
     falls: opts.falls,
     peakRank: opts.peakComboRank,
   });
@@ -275,7 +299,16 @@ export const settleChapterVictory = (
   if (starEval.stars > rec.bestStars) rec.bestStars = starEval.stars;
   if (!rec.clearedDifficulties.includes(opts.difficulty)) rec.clearedDifficulties.push(opts.difficulty);
   if (comboRankIndex(opts.peakComboRank) > comboRankIndex(rec.bestComboRank)) rec.bestComboRank = opts.peakComboRank;
-  if (rec.bestTimeSec === null || opts.elapsedSec < rec.bestTimeSec) rec.bestTimeSec = Math.round(opts.elapsedSec);
+  const roundedSec = Math.max(1, Math.round(opts.elapsedSec));
+  let newBossRushPb = false;
+  if (opts.bossRush) {
+    if (rec.bestBossRushSec === null || roundedSec < rec.bestBossRushSec) {
+      rec.bestBossRushSec = roundedSec;
+      newBossRushPb = true;
+    }
+  } else if (rec.bestTimeSec === null || roundedSec < rec.bestTimeSec) {
+    rec.bestTimeSec = roundedSec;
+  }
 
   let unlockedNextChapterId: string | null = null;
   const following = nextChapterAfter(ch.id);
@@ -364,6 +397,7 @@ export const settleChapterVictory = (
       firstClear,
       unlockedNextChapterId,
       newChapterMythicRecord,
+      newBossRushPb,
       dailyContractCompleted,
       xpAward,
       shardsGained,
@@ -631,6 +665,50 @@ export const claimOathDeed = (save: CampaignSave, deedId: string): { save: Campa
   return { save: next, claimed: true };
 };
 
+/** Claims a Hero Mastery Rank 5 (Veteran) or Rank 10 (Oathbound Legend) Trophy Reliquary for a given Hero. */
+export const claimHeroMasteryMilestone = (
+  save: CampaignSave,
+  heroId: string,
+  rankRequired: 5 | 10,
+): { save: CampaignSave; claimed: boolean } => {
+  if (!heroId || heroId.length >= 32) return { save, claimed: false };
+  const ms = HERO_MASTERY_MILESTONES.find((m) => m.rankRequired === rankRequired);
+  if (!ms) return { save, claimed: false };
+  const key = heroMasteryMilestoneKey(heroId, rankRequired);
+  const next = cleanCampaignSave(save);
+  if (next.claimedMasteryMilestones.includes(key)) return { save: next, claimed: false };
+  if (heroMasteryOf(next, heroId).rank < rankRequired) return { save: next, claimed: false };
+  next.claimedMasteryMilestones.push(key);
+  next.shards += ms.shards;
+  next.ore += ms.ore;
+  next.seals += ms.seals;
+  const heroTag = `${heroId[0]!.toUpperCase()}${heroId.slice(1)}`;
+  next.unopenedChests.push({
+    id: `chest_${++next.nextUid}`,
+    tier: ms.chestTier,
+    label: `${heroTag} ${ms.title} Reliquary`,
+    seed: ((next.claimedMasteryMilestones.length * 53113 + rankRequired * 997) ^ (next.nextUid * 104729)) >>> 0,
+  });
+  return { save: next, claimed: true };
+};
+
+/** Returns all currently claimable `(heroId, rankRequired)` Hero Mastery trophies across the provided hero IDs. */
+export const claimableHeroMasteryOf = (
+  save: CampaignSave,
+  heroIds: readonly string[],
+): Array<{ heroId: string; milestone: HeroMasteryMilestone }> => {
+  const out: Array<{ heroId: string; milestone: HeroMasteryMilestone }> = [];
+  for (const heroId of heroIds) {
+    const rk = heroMasteryOf(save, heroId).rank;
+    for (const ms of HERO_MASTERY_MILESTONES) {
+      if (rk >= ms.rankRequired && !save.claimedMasteryMilestones.includes(heroMasteryMilestoneKey(heroId, ms.rankRequired))) {
+        out.push({ heroId, milestone: ms });
+      }
+    }
+  }
+  return out;
+};
+
 /** Increments progress on every active Oath Bounty matching `metric`. */
 export const recordBountyProgress = (
   save: CampaignSave,
@@ -773,12 +851,16 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
       const time = typeof c.bestTimeSec === 'number' && Number.isFinite(c.bestTimeSec) && c.bestTimeSec > 0 && c.bestTimeSec < 36000
         ? Math.round(c.bestTimeSec)
         : null;
+      const rushTime = typeof c.bestBossRushSec === 'number' && Number.isFinite(c.bestBossRushSec) && c.bestBossRushSec > 0 && c.bestBossRushSec < 36000
+        ? Math.round(c.bestBossRushSec)
+        : null;
       out.chapters[ch.id] = {
         unlocked: i === 0 || Boolean(c.unlocked) || bestStars > 0,
         bestStars,
         clearedDifficulties: diffs,
         bestComboRank: rank,
         bestTimeSec: time,
+        bestBossRushSec: rushTime,
         bestMythicKey: wholeUpTo(c.bestMythicKey, MAX_MYTHIC_KEY),
         clears: wholeUpTo(c.clears, 1e6),
       };
@@ -819,6 +901,16 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
 
   if (Array.isArray(raw.claimedDeeds)) {
     out.claimedDeeds = [...new Set(raw.claimedDeeds.filter((id): id is string => typeof id === 'string' && Boolean(OATH_DEED_BY_ID[id])))];
+  }
+
+  if (Array.isArray(raw.claimedMasteryMilestones)) {
+    out.claimedMasteryMilestones = [
+      ...new Set(
+        raw.claimedMasteryMilestones.filter(
+          (k): k is string => typeof k === 'string' && /^[a-z0-9_-]{1,24}:(5|10)$/.test(k),
+        ),
+      ),
+    ].slice(0, 48);
   }
 
   out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);

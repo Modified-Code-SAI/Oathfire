@@ -21,9 +21,11 @@ import {
   type TalentId,
   applyBuildLoadout,
   bestRelicInSlot,
+  claimHeroMasteryMilestone,
   claimOathBounty,
   claimOathDeed,
   claimStarMilestone,
+  claimableHeroMasteryOf,
   cleanCampaignSave,
   clearBuildLoadout,
   craftChestAtForge,
@@ -217,6 +219,7 @@ export class CampaignStore {
     peakComboCount: number;
     seed?: number;
     heroId?: string;
+    bossRush?: boolean;
   }): ChapterClearOutcome {
     const seed = opts.seed ?? ((Date.now() ^ (this.state.nextUid * 7919)) >>> 0);
     const dayIndex = Math.floor(Date.now() / 86_400_000);
@@ -345,6 +348,26 @@ export class CampaignStore {
     return claimed;
   }
 
+  claimHeroMastery(heroId: string, rankRequired: 5 | 10): boolean {
+    const { save, claimed } = claimHeroMasteryMilestone(this.state, heroId, rankRequired);
+    if (claimed) this.commit(save);
+    return claimed;
+  }
+
+  claimAllHeroMastery(heroIds: readonly string[]): number {
+    let cur = this.state;
+    let count = 0;
+    for (const item of claimableHeroMasteryOf(cur, heroIds)) {
+      const res = claimHeroMasteryMilestone(cur, item.heroId, item.milestone.rankRequired);
+      if (res.claimed) {
+        cur = res.save;
+        count++;
+      }
+    }
+    if (count > 0) this.commit(cur);
+    return count;
+  }
+
   /** Claims every ready Oath Deed triumph in one dopamine sweep. */
   claimAllDeeds(): number {
     let cur = this.state;
@@ -462,6 +485,7 @@ export class CampaignStore {
       if (curItem && rarityIndex(best.rarity) > rarityIndex(curItem.rarity)) betterGear++;
     }
     const readyDeeds = evaluateOathDeeds(s).filter((d) => d.ready).length;
-    return { campaign, forge: freeTalents + betterGear + readyDeeds };
+    const readyMastery = claimableHeroMasteryOf(s, Object.keys(s.heroMastery)).length;
+    return { campaign, forge: freeTalents + betterGear + readyDeeds + readyMastery };
   }
 }

@@ -148,6 +148,9 @@ export class ViewModel {
   private readonly sun = new THREE.DirectionalLight(0xffdfae, 3.2);
   private readonly hemi = new THREE.HemisphereLight(0x9fb8ff, 0xe7c79a, 2.3);
   private readonly relicRim = new THREE.DirectionalLight(0xffae44, 0);
+  private relicRimBase = 0;
+  private relicRimFourPiece = false;
+  private relicPulse = 0;
 
   private readonly kickBack = new Spring(260, 18);
   private readonly kickTilt = new Spring(230, 16);
@@ -230,14 +233,25 @@ export class ViewModel {
     scene.add(this.root);
   }
 
-  /** Infuses 1st-person gauntlets & weapons with a warm Sacred Relic Order Set back-rim gleam. */
+  /** Infuses 1st-person gauntlets & weapons with a living Sacred Relic Order Set back-rim gleam. */
   setRelicAccent(colorHex: string | null, fourPiece = false): void {
     if (!colorHex) {
+      this.relicRimBase = 0;
+      this.relicRimFourPiece = false;
+      this.relicPulse = 0;
       this.relicRim.intensity = 0;
       return;
     }
     this.relicRim.color.set(colorHex);
-    this.relicRim.intensity = fourPiece ? 2.2 : 1.1;
+    this.relicRimFourPiece = fourPiece;
+    this.relicRimBase = fourPiece ? 2.2 : 1.1;
+    this.relicRim.intensity = this.relicRimBase;
+  }
+
+  /** Briefly flares the 1st-person Relic rim glow on Execute, Oathstep Ward, or Ignition procs. */
+  pulseRelicAura(strength = 1): void {
+    if (this.relicRimBase <= 0) return;
+    this.relicPulse = Math.max(this.relicPulse, Math.min(2.2, Math.max(0.4, strength)));
   }
 
   /**
@@ -730,6 +744,13 @@ export class ViewModel {
     this.sun.position.copy(SUN_VIEW).applyQuaternion(this.tmpQ);
     this.hemi.position.set(0, 1, 0).applyQuaternion(this.tmpQ);
     this.scene.environmentRotation.setFromQuaternion(this.tmpQ);
+
+    // Living Sacred Relic Order breathing gleam & combat proc flare on 1st-person weapon/gauntlets.
+    if (this.relicRimBase > 0) {
+      this.relicPulse = Math.max(0, this.relicPulse - dt * 3.2);
+      const breathe = this.relicRimFourPiece ? 0.86 + 0.22 * Math.sin(t * 3.4) : 0.94 + 0.08 * Math.sin(t * 2.2);
+      this.relicRim.intensity = this.relicRimBase * breathe + this.relicPulse * 1.65;
+    }
 
     // The arms lag a little behind the view, then catch up, and trail a sideways run: each by the weight of what
     // the hero holds.

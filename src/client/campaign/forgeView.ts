@@ -6,6 +6,7 @@ import {
   CAMPAIGN_CHAPTERS,
   CRAFT_CHEST_COSTS,
   type ChestTier,
+  HERO_MASTERY_MILESTONES,
   PITY_RULES,
   RARITY_SPECS,
   REFORGE_ORDER_COST,
@@ -21,9 +22,11 @@ import {
   type TalentId,
   type TalentPath,
   canInvestTalent,
+  claimableHeroMasteryOf,
   equippedRelicMap,
   evaluateParMedal,
   forgeUpgradeCost,
+  heroMasteryMilestoneKey,
   rarityIndex,
   relicScoreOf,
   relicStatsAtLevel,
@@ -40,7 +43,7 @@ import type { CampaignStore } from './store';
 
 export interface ForgeCallbacks {
   onOpenChests: () => void;
-  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
+  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft' | 'mastery') => void;
   onBossRush?: (chapterId: string) => void;
   onViewFinale?: () => void;
 }
@@ -154,6 +157,9 @@ export const renderForgePage = (
   const chests = save.unopenedChests.length;
   const deedList = store.deeds();
   const readyDeeds = deedList.filter((d) => d.ready).length;
+  const readyMasteryList = claimableHeroMasteryOf(save, HERO_IDS);
+  const readyMastery = readyMasteryList.length;
+  const readyChronicle = readyDeeds + readyMastery;
 
   const upgradeCount = save.inventory.filter((i) => {
     if (save.equipped[i.slot] === i.uid) return false;
@@ -532,18 +538,32 @@ export const renderForgePage = (
           <button type="button" class="mini-btn ghost" data-save-import="true" title="Restore a backed-up Campaign Save JSON string">Restore Backup</button>
         </div>
       </div>
-      <h3 class="chronicle-sec-title">Company Hero Mastery Hall (8 Heroes)</h3>
+      <div class="chronicle-sec-row">
+        <h3 class="chronicle-sec-title" style="margin:0">Company Hero Mastery Hall (8 Heroes &middot; ${save.claimedMasteryMilestones.length}/${HERO_IDS.length * HERO_MASTERY_MILESTONES.length} Trophies)</h3>
+        ${readyMastery >= 2 ? `<button type="button" class="mini-btn cmp-claim-all" data-claim-all-mastery="true">Claim All Trophies (${readyMastery})</button>` : ''}
+      </div>
       <div class="mastery-hall">
         ${HERO_IDS.map((hid) => {
           const h = HERO_DATA[hid];
           const m = store.heroMastery(hid);
           const pct = Math.round(m.fraction * 100);
-          return `<div class="mastery-card${m.clears > 0 ? ' sworn' : ''}">
+          const claimable = HERO_MASTERY_MILESTONES.find(
+            (ms) => m.rank >= ms.rankRequired && !save.claimedMasteryMilestones.includes(heroMasteryMilestoneKey(hid, ms.rankRequired)),
+          );
+          const nextMs = HERO_MASTERY_MILESTONES.find(
+            (ms) => !save.claimedMasteryMilestones.includes(heroMasteryMilestoneKey(hid, ms.rankRequired)),
+          );
+          const trophyHtml = claimable
+            ? `<button type="button" class="mini-btn cmp-claim-all mc-claim" data-claim-mastery="${esc(hid)}" data-claim-rank="${claimable.rankRequired}" title="+${claimable.shards} Shards, +${claimable.ore} Ore, +${claimable.seals} Seals &amp; ${claimable.chestTier.toUpperCase()} Reliquary">Claim Rk ${claimable.rankRequired} &#9733;</button>`
+            : nextMs
+              ? `<span class="mc-trophy">Rk ${nextMs.rankRequired}: ${nextMs.chestTier.toUpperCase()}</span>`
+              : `<span class="mc-trophy done">&#9733; Mastered</span>`;
+          return `<div class="mastery-card${claimable ? ' ready' : m.clears > 0 ? ' sworn' : ''}">
             <img src="${facePicture(hid, HERO_DEFAULT_BODY[hid])}" alt="" draggable="false">
             <div class="mc-info">
               <div class="mc-top"><b>${esc(heroName(hid, HERO_DEFAULT_BODY[hid]))}</b><span>Rk ${m.rank} &middot; ${esc(m.title)}</span></div>
               <div class="mc-bar"><i style="width:${pct}%"></i></div>
-              <div class="mc-foot"><span>${m.powerBonusPct > 0 ? `+${m.powerBonusPct}% PWR · +${m.hpBonus} HP` : esc(h.archetype)}</span><em>${m.clears} Clear${m.clears === 1 ? '' : 's'}</em></div>
+              <div class="mc-foot"><span>${m.powerBonusPct > 0 ? `+${m.powerBonusPct}% PWR · +${m.hpBonus} HP` : esc(h.archetype)}</span>${trophyHtml}</div>
             </div>
           </div>`;
         }).join('')}
@@ -631,7 +651,7 @@ export const renderForgePage = (
             <div class="bd-foot">
               <div class="bd-foot-meta">
                 <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
-                <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
+                <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}${rec.bestBossRushSec ? ` · <em class="rush-pb-chip" title="Boss Rush Speedrun Personal Best">&#9889; ${rec.bestBossRushSec}s</em>` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
               </div>
               <span class="bd-actions">${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
             </div>
@@ -664,7 +684,7 @@ export const renderForgePage = (
     <div class="forge-subtabs">
       <button type="button" data-subtab="forge" class="${activeSubTab === 'forge' ? 'on' : ''}">Hearth Forge &amp; Relics</button>
       <button type="button" data-subtab="talents" class="${activeSubTab === 'talents' ? 'on' : ''}">Oath Talent Constellation${availPts > 0 ? ` (+${availPts})` : ''}</button>
-      <button type="button" data-subtab="chronicle" class="${activeSubTab === 'chronicle' ? 'on' : ''}">Bestiary &amp; Chronicle${readyDeeds > 0 ? ` (+${readyDeeds})` : ''}</button>
+      <button type="button" data-subtab="chronicle" class="${activeSubTab === 'chronicle' ? 'on' : ''}">Bestiary &amp; Chronicle${readyChronicle > 0 ? ` (+${readyChronicle})` : ''}</button>
     </div>
 
     ${activeSubTab === 'forge' ? renderForgeTab() : activeSubTab === 'talents' ? renderTalentsTab() : renderChronicleTab()}`;
@@ -887,6 +907,24 @@ export const renderForgePage = (
   container.querySelector<HTMLButtonElement>('[data-claim-all-deeds]')?.addEventListener('click', () => {
     if (store.claimAllDeeds() > 0) {
       cb.onForgeSound?.('craft');
+      renderForgePage(container, store, cb);
+    }
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-claim-mastery]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const hid = btn.dataset.claimMastery!;
+      const rk = Number(btn.dataset.claimRank) === 10 ? 10 : 5;
+      if (store.claimHeroMastery(hid, rk)) {
+        cb.onForgeSound?.('mastery');
+        renderForgePage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-claim-all-mastery]')?.addEventListener('click', () => {
+    if (store.claimAllHeroMastery(HERO_IDS) > 0) {
+      cb.onForgeSound?.('mastery');
       renderForgePage(container, store, cb);
     }
   });

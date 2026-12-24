@@ -308,4 +308,39 @@ export class DopamineAudio {
       this.tone(ctx, root * 1.5, 0.018, 0.12, v * 0.5, 'sine');
     }
   }
+
+  /** Distinct micro-harmonic audio cues for Awakened Sacred Order / Talent combat procs. */
+  playOrderProc(kind: 'execute' | 'ward' | 'ignition'): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.18;
+    if (kind === 'execute') {
+      // Resonant crimson-steel execution guillotine chord
+      this.tone(ctx, 196.0, 0, 0.24, v * 0.9, 'sawtooth', 146.83);
+      this.tone(ctx, 783.99, 0.012, 0.22, v * 0.65, 'triangle', 1174.66);
+    } else if (kind === 'ward') {
+      // Bright crystalline aegis shimmer (Sunsworn / Steadfast Oathstep)
+      this.tone(ctx, 587.33, 0, 0.24, v * 0.58, 'sine');
+      this.tone(ctx, 880.0, 0.035, 0.28, v * 0.55, 'triangle');
+      this.tone(ctx, 1318.5, 0.07, 0.32, v * 0.36, 'sine');
+    } else {
+      // Brisk flame-snap cooldown surge (Cinderbound / Chain Ignition)
+      this.tone(ctx, 440.0, 0, 0.16, v * 0.56, 'triangle', 659.25);
+      this.tone(ctx, 880.0, 0.04, 0.22, v * 0.48, 'sine', 1046.5);
+    }
+  }
+
+  /** Heroic brass-chime chord when claiming a Company Hero Mastery Trophy Reliquary. */
+  playHeroMasteryClaim(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.24;
+    this.tone(ctx, 196.0, 0, 0.72, v * 0.8, 'sine');
+    [392.0, 493.88, 587.33, 783.99, 987.77].forEach((hz, i) => {
+      this.tone(ctx, hz, i * 0.055, 0.55, v * 0.54, 'triangle');
+      this.tone(ctx, hz * 2, i * 0.055 + 0.015, 0.36, v * 0.2, 'sine');
+    });
+  }
 }

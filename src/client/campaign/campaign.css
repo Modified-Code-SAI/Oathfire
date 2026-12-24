@@ -3142,6 +3142,35 @@
   border-color: var(--set-c, #f2b632);
   box-shadow: 0 0 0 1px var(--set-c, #f2b632), 0 0 16px color-mix(in srgb, var(--set-c, #f2b632) 38%, transparent);
 }
+.mastery-card.ready {
+  border-color: #ffd866;
+  background: linear-gradient(165deg, rgba(112, 68, 22, 0.72), rgba(14, 10, 18, 0.94));
+  box-shadow: 0 0 14px rgba(255, 198, 72, 0.28);
+}
+.mc-claim {
+  padding: 0.14em 0.55em !important;
+  font-size: 0.92em !important;
+}
+.mc-trophy {
+  font: 700 0.88em var(--body);
+  letter-spacing: 0.04em;
+  color: #cbbba2;
+}
+.mc-trophy.done {
+  color: #ffe28a;
+}
+.rush-pb-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1em 0.44em;
+  border-radius: 99px;
+  font: 800 0.76em var(--body);
+  font-style: normal;
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, rgba(212, 134, 34, 0.42), rgba(102, 54, 12, 0.72));
+  border: 1px solid rgba(255, 212, 110, 0.7);
+  color: #fff2c4;
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
