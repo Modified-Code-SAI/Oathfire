@@ -1,0 +1,159 @@
+// Procedural WebAudio Dopamine Reward & Juice Synthesizer for Oathfire Campaign.
+// Generates zero-latency harmonic level-up fanfares, rarity-scaled chest explosions,
+// forge anvil hammer strikes, ascending pentatonic combo rank stings, and crystal loot chimes.
+// Strictly uses the shared AudioContext & respects master volume; safe no-op in headless/Node.
+
+import type { RelicRarity } from '../../sim/campaign/relics';
+
+const PENTATONIC_HZ = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5] as const;
+
+export class DopamineAudio {
+  constructor(
+    private readonly getContext: () => BaseAudioContext | null,
+    private readonly getVolume: () => number,
+  ) {}
+
+  private ready(): { ctx: BaseAudioContext; vol: number } | null {
+    const ctx = this.getContext();
+    const vol = Math.max(0, Math.min(1, this.getVolume()));
+    if (!ctx || vol <= 0.002 || ctx.state === 'closed') return null;
+    if (ctx.state === 'suspended' && 'resume' in ctx && typeof (ctx as AudioContext).resume === 'function') {
+      void (ctx as AudioContext).resume().catch(() => {});
+    }
+    return { ctx, vol };
+  }
+
+  private tone(
+    ctx: BaseAudioContext,
+    freq: number,
+    startOffset: number,
+    dur: number,
+    gainPeak: number,
+    type: OscillatorType = 'triangle',
+    endFreq?: number,
+  ): void {
+    const now = ctx.currentTime + Math.max(0, startOffset);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, freq), now);
+    if (endFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + Math.max(0.02, dur));
+    }
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, gainPeak), now + Math.min(0.025, dur * 0.2));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.04, dur));
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur + 0.03);
+  }
+
+  /** Warm golden brass + shimmering bell arpeggio + sub bloom for Campaign Level-Up! */
+  playLevelUp(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.24;
+    // Sub foundation fifth (D3 + A3)
+    this.tone(ctx, 146.83, 0, 0.95, v * 0.85, 'sine', 146.83);
+    this.tone(ctx, 220.0, 0.04, 0.9, v * 0.55, 'triangle');
+    // Ascending heroic arpeggio (D4 -> F#4 -> A4 -> D5 -> F#5)
+    const notes = [293.66, 369.99, 440.0, 587.33, 739.99];
+    notes.forEach((hz, i) => {
+      this.tone(ctx, hz, i * 0.075, 0.55 + i * 0.08, v * 0.65, 'triangle');
+      this.tone(ctx, hz * 2, i * 0.075 + 0.015, 0.42, v * 0.24, 'sine');
+    });
+  }
+
+  /** Rarity-scaled Reliquary Chest explosion fanfare (Common -> Mythic). */
+  playChestOpen(rarity: RelicRarity): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.26;
+
+    // Tactile lock crack + sub burst
+    this.tone(ctx, 110, 0, 0.36, v * 0.9, 'sine', 48);
+    if (rarity === 'common' || rarity === 'uncommon') {
+      this.tone(ctx, 440, 0.04, 0.34, v * 0.5, 'triangle');
+      this.tone(ctx, 554.37, 0.12, 0.45, v * 0.55, 'triangle');
+      return;
+    }
+    if (rarity === 'rare') {
+      [392, 493.88, 587.33, 783.99].forEach((hz, i) => this.tone(ctx, hz, i * 0.06, 0.52, v * 0.58, 'triangle'));
+      return;
+    }
+    if (rarity === 'epic') {
+      [329.63, 415.3, 493.88, 659.25, 830.61].forEach((hz, i) => {
+        this.tone(ctx, hz, i * 0.065, 0.65, v * 0.62, 'triangle');
+        this.tone(ctx, hz * 1.5, i * 0.065 + 0.02, 0.42, v * 0.22, 'sine');
+      });
+      return;
+    }
+    // Legendary & Mythic: massive golden anvil shimmer + choral fifth chord + heroic cascade!
+    this.tone(ctx, 146.83, 0, 1.35, v * 0.9, 'sine', 146.83);
+    this.tone(ctx, 220.0, 0.02, 1.25, v * 0.55, 'sawtooth');
+    const fanfare = rarity === 'mythic' ? [293.66, 369.99, 440, 587.33, 739.99, 880, 1174.66] : [293.66, 369.99, 440, 587.33, 739.99, 880];
+    fanfare.forEach((hz, i) => {
+      this.tone(ctx, hz, 0.04 + i * 0.07, 0.85, v * 0.65, 'triangle');
+      this.tone(ctx, hz * 2, 0.06 + i * 0.07, 0.55, v * 0.25, 'sine');
+    });
+  }
+
+  /** Metallic Hearth Forge anvil ring pitched upward with relic upgrade level (+1..+10). */
+  playForgeHammer(upgradeLevel = 1): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.24;
+    const lift = 1 + Math.min(10, Math.max(0, upgradeLevel)) * 0.055;
+    this.tone(ctx, 180 * lift, 0, 0.14, v * 0.85, 'triangle', 75);
+    this.tone(ctx, 820 * lift, 0.005, 0.45, v * 0.55, 'sine');
+    this.tone(ctx, 1480 * lift, 0.008, 0.34, v * 0.35, 'sine');
+    this.tone(ctx, 587.33 * lift, 0.09, 0.38, v * 0.45, 'triangle');
+  }
+
+  /** Ascending pentatonic sting as Style & Combo Rank rises (C -> OATHBOUND). */
+  playComboRankUp(rankIndex: number): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.2;
+    const idx = Math.max(0, Math.min(PENTATONIC_HZ.length - 2, rankIndex));
+    const base = PENTATONIC_HZ[idx]!;
+    const high = PENTATONIC_HZ[idx + 1]!;
+    this.tone(ctx, base, 0, 0.24, v * 0.65, 'triangle');
+    this.tone(ctx, high, 0.055, 0.34, v * 0.72, 'triangle');
+    this.tone(ctx, high * 2, 0.07, 0.26, v * 0.25, 'sine');
+  }
+
+  /** Bright crystal pickup chime pitched by dropped rarity. */
+  playLootPickup(rarity: RelicRarity): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.16;
+    const map: Record<RelicRarity, number> = {
+      common: 523.25,
+      uncommon: 587.33,
+      rare: 659.25,
+      epic: 783.99,
+      legendary: 880.0,
+      mythic: 1046.5,
+    };
+    const hz = map[rarity];
+    this.tone(ctx, hz, 0, 0.18, v * 0.65, 'sine');
+    this.tone(ctx, hz * 1.5, 0.045, 0.24, v * 0.48, 'triangle');
+  }
+
+  /** Subtle warm two-note horn whisper announcing a diegetic story transmission. */
+  playStoryRadioCue(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.11;
+    this.tone(ctx, 293.66, 0, 0.22, v * 0.6, 'sine');
+    this.tone(ctx, 440.0, 0.09, 0.28, v * 0.45, 'triangle');
+  }
+}

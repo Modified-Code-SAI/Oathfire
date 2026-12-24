@@ -1,0 +1,239 @@
+// Interactive 6-Realm / 12-Chapter Campaign War Table UI.
+
+import './campaign.css';
+import {
+  CAMPAIGN_CHAPTERS,
+  CAMPAIGN_DIFFICULTIES,
+  type CampaignDifficulty,
+  STAR_MILESTONES,
+  chapterById,
+} from '../../sim/campaign';
+import { mapPicture } from '../menu/cards';
+import { esc } from '../text';
+import type { CampaignStore } from './store';
+
+const REALM_LABELS: ReadonlyArray<{ name: string; x: number; y: number }> = [
+  { name: 'Vowbridge', x: 18, y: 86 },
+  { name: 'Bellgarth', x: 38, y: 21 },
+  { name: 'Harrowmill', x: 60, y: 44 },
+  { name: 'Fanewood', x: 54, y: 94 },
+  { name: 'Hewnhollow', x: 76, y: 12 },
+  { name: 'Ashen Crucible', x: 84, y: 88 },
+];
+
+export interface WarMapCallbacks {
+  onLaunchChapter: (chapterId: string, difficulty: CampaignDifficulty) => void;
+  onOpenChests: () => void;
+  onOpenForge: () => void;
+  onMilestoneClaimed?: () => void;
+}
+
+const starsText = (n: number): string => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
+
+export const renderWarMapPage = (
+  container: HTMLElement,
+  store: CampaignStore,
+  cb: WarMapCallbacks,
+): void => {
+  const save = store.get();
+  const lv = store.level();
+  const power = store.power();
+  const stars = store.stars();
+  const selected = chapterById(save.lastChapterId);
+  const selectedDiff = save.lastDifficulty;
+  const diffSpec = CAMPAIGN_DIFFICULTIES[selectedDiff];
+  const selRec = save.chapters[selected.id]!;
+  const unlocked = selRec.unlocked;
+  const chests = save.unopenedChests.length;
+
+  const pathCoords = CAMPAIGN_CHAPTERS.map((ch) => `${ch.mapPos[0]},${ch.mapPos[1]}`).join(' ');
+
+  container.innerHTML = `
+    <div class="cmp-head">
+      <div class="cmp-lv-wrap">
+        <div class="cmp-lv-seal" title="Campaign Level">${lv.level}</div>
+        <div class="cmp-xp-col">
+          <div class="cmp-xp-row"><span>Campaign Lv ${lv.level}</span><em>${lv.maxLevel ? 'MAX' : `${lv.intoLevel}/${lv.neededForNext} XP`}</em></div>
+          <div class="cmp-xp-track"><i style="width:${Math.round(lv.fraction * 100)}%"></i></div>
+        </div>
+      </div>
+      <div class="cmp-currencies">
+        <span class="cmp-pill power">Power <b>${power.powerScore}</b></span>
+        <span class="cmp-pill">Shards <b>${save.shards.toLocaleString()}</b></span>
+        <span class="cmp-pill">Ore <b>${save.ore.toLocaleString()}</b></span>
+        <span class="cmp-pill">Seals <b>${save.seals}</b></span>
+        <span class="cmp-pill">Stars <b>${stars}/36 ★</b></span>
+        <button type="button" class="mini-btn" data-war-forge="true">Hearth Forge &amp; Talents</button>
+        <button type="button" class="cmp-chest-cta" data-war-chests="true"${chests === 0 ? ' disabled' : ''}>
+          ${chests > 0 ? `Unseal Reliquary (${chests})` : 'No Reliquaries'}
+        </button>
+      </div>
+    </div>
+
+    <div class="war-grid">
+      <div class="war-map-card">
+        <div class="war-map-title">
+          <h2>Chronicles of the Ashen Crown</h2>
+          <span>6 Realms &middot; 12 Chapters &middot; 6 Story Bosses</span>
+        </div>
+        <div class="war-map-stage">
+          <svg class="war-map-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="warRoad" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stop-color="#f2b632" stop-opacity="0.82"/>
+                <stop offset="60%" stop-color="#ff7a2a" stop-opacity="0.88"/>
+                <stop offset="100%" stop-color="#ff4866" stop-opacity="0.96"/>
+              </linearGradient>
+              <linearGradient id="warRiver" x1="0" y1="1" x2="0.8" y2="0.2">
+                <stop offset="0%" stop-color="#4e82a8" stop-opacity="0.32"/>
+                <stop offset="100%" stop-color="#2a5870" stop-opacity="0.18"/>
+              </linearGradient>
+            </defs>
+            <!-- Cartographic parchment elevation contours -->
+            <path d="M-4 72 Q 16 62 28 74 T 56 80 T 88 94" fill="none" stroke="rgba(217,180,90,0.09)" stroke-width="0.45"/>
+            <path d="M2 46 Q 26 24 46 38 T 84 22 T 104 34" fill="none" stroke="rgba(217,180,90,0.09)" stroke-width="0.45"/>
+            <path d="M18 14 Q 44 6 66 18 T 98 12" fill="none" stroke="rgba(217,180,90,0.07)" stroke-width="0.4"/>
+            <!-- Sunlit Vowbridge-to-Fanewood River -->
+            <path d="M-2 92 C 14 78, 22 68, 32 72 S 46 92, 58 88 S 68 74, 74 102" fill="none" stroke="url(#warRiver)" stroke-width="3.6" stroke-linecap="round"/>
+            <path d="M-2 92 C 14 78, 22 68, 32 72 S 46 92, 58 88 S 68 74, 74 102" fill="none" stroke="rgba(164,218,248,0.22)" stroke-width="0.6" stroke-linecap="round"/>
+            <!-- Mountain Peaks framing Bellgarth, Hewnhollow & Ashen Crucible -->
+            <g fill="none" stroke="rgba(232,196,132,0.2)" stroke-width="0.55" stroke-linejoin="round">
+              <polyline points="22,22 27,13 32,22"/>
+              <polyline points="28,24 34,15 40,24"/>
+              <polyline points="64,18 70,8 76,18"/>
+              <polyline points="73,19 80,9 87,19"/>
+              <polyline points="80,58 86,47 92,58"/>
+              <polyline points="85,68 92,55 98,68"/>
+            </g>
+            <!-- Volcanic caldera glow ring around The Ashen Crucible -->
+            <circle cx="88" cy="68" r="11" fill="none" stroke="rgba(255,94,42,0.24)" stroke-width="0.5" stroke-dasharray="1.4 1.2"/>
+            <!-- Ornate Cartographer's Compass Rose (top-left) -->
+            <g transform="translate(9.5,14)" opacity="0.42">
+              <circle cx="0" cy="0" r="5.2" fill="none" stroke="#f2c160" stroke-width="0.35"/>
+              <polygon points="0,-6.2 1.2,-1.2 0,0 -1.2,-1.2" fill="#ffcf6e"/>
+              <polygon points="0,6.2 1.2,1.2 0,0 -1.2,1.2" fill="#a88848"/>
+              <polygon points="6.2,0 1.2,1.2 0,0 1.2,-1.2" fill="#a88848"/>
+              <polygon points="-6.2,0 -1.2,1.2 0,0 -1.2,-1.2" fill="#a88848"/>
+            </g>
+            <!-- Campaign March Road -->
+            <polyline points="${pathCoords}" fill="none" stroke="rgba(13,10,18,0.88)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <polyline points="${pathCoords}" fill="none" stroke="url(#warRoad)" stroke-width="0.78" stroke-dasharray="1.8 1.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          ${REALM_LABELS.map((r) => `<span class="war-realm-tag" style="left:${r.x}%;top:${r.y}%">${esc(r.name)}</span>`).join('')}
+          ${CAMPAIGN_CHAPTERS.map((ch) => {
+            const rec = save.chapters[ch.id]!;
+            const cls = [
+              'war-node',
+              ch.id === selected.id ? 'active' : '',
+              rec.bestStars > 0 ? 'cleared' : '',
+              !rec.unlocked ? 'locked' : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})" ${!rec.unlocked ? 'disabled' : ''}>
+              ${ch.index}
+              ${rec.bestStars > 0 ? `<span class="war-node-stars">${starsText(rec.bestStars)}</span>` : ''}
+            </button>`;
+          }).join('')}
+        </div>
+        <div class="war-milestones" aria-label="Campaign Star Milestones">
+          ${STAR_MILESTONES.map((ms) => {
+            const claimed = save.claimedMilestones.includes(ms.id);
+            const ready = !claimed && stars >= ms.starsRequired;
+            return `<button type="button" class="ms-chip${ready ? ' ready' : claimed ? ' claimed' : ''}" data-ms="${esc(ms.id)}"${ready ? '' : ' disabled'} title="${esc(ms.title)}: +${ms.shards} Shards, +${ms.ore} Ore, ${ms.chestTier} Reliquary">
+              <b>${ms.starsRequired}★</b>
+              <span>${claimed ? 'Claimed' : ready ? 'Claim!' : esc(ms.title.split(' ')[0]!)}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <aside class="war-brief">
+        <div class="war-banner">
+          <img src="${mapPicture(selected.realmId)}" alt="" draggable="false">
+          <div class="war-banner-meta">
+            <p class="war-act">${esc(selected.actTitle)} &middot; Chapter ${selected.index}</p>
+            <h2 class="war-ch-title">${esc(selected.title)}</h2>
+          </div>
+        </div>
+        <div class="war-brief-body">
+          <div class="war-boss-row">
+            <div>
+              <b>Boss: ${esc(selected.boss.name)}</b>
+              <span>${esc(selected.boss.title)} &middot; ${selected.boss.phases} Phases</span>
+            </div>
+            <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>
+          </div>
+
+          <div class="war-dialogue">
+            ${selected.briefing
+              .map(
+                (line) =>
+                  `<p class="war-line"><strong style="color:${esc(line.accent)}">${esc(line.speaker)}:</strong> “${esc(line.text)}”</p>`,
+              )
+              .join('')}
+          </div>
+
+          <div class="war-diffs" role="radiogroup" aria-label="Mission Difficulty">
+            {DIFF_BTNS}
+          </div>
+
+          <div class="war-rewards">
+            <span class="cmp-pill">XP <b>+${Math.round(selected.rewards.xp * diffSpec.xpMult)}</b></span>
+            <span class="cmp-pill">Shards <b>+${Math.round(selected.rewards.shards * diffSpec.shardMult)}</b></span>
+            <span class="cmp-pill">Ore <b>+${Math.round(selected.rewards.ore * diffSpec.oreMult)}</b></span>
+            <span class="cmp-pill">Seals <b>+${selected.rewards.seals + diffSpec.sealBonus}</b></span>
+            <span class="cmp-pill">Drop <b>${esc(selected.rewards.chestTier.toUpperCase())} Reliquary</b></span>
+          </div>
+
+          <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
+            ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
+          </button>
+        </div>
+      </aside>
+    </div>`.replace(
+    '{DIFF_BTNS}',
+    (['story', 'heroic', 'mythic'] as const)
+      .map((d) => {
+        const spec = CAMPAIGN_DIFFICULTIES[d];
+        const bonus = d === 'story' ? '1.0x Rewards' : d === 'heroic' ? '+45% Loot' : '+95% + Mythic';
+        return `<button type="button" data-diff="${d}" class="${d === selectedDiff ? 'on' : ''}"><b>${esc(spec.label)}</b><i>${bonus}</i></button>`;
+      })
+      .join(''),
+  );
+
+  container.querySelectorAll<HTMLButtonElement>('[data-ch]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.selectChapter(btn.dataset.ch!);
+      renderWarMapPage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.selectChapter(selected.id, btn.dataset.diff as CampaignDifficulty);
+      renderWarMapPage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-ms]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.claimMilestone(btn.dataset.ms!)) {
+        cb.onMilestoneClaimed?.();
+        renderWarMapPage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-war-launch]')?.addEventListener('click', () => {
+    if (unlocked) cb.onLaunchChapter(selected.id, selectedDiff);
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-war-chests]')?.addEventListener('click', () => {
+    if (store.get().unopenedChests.length > 0) cb.onOpenChests();
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-war-forge]')?.addEventListener('click', () => {
+    cb.onOpenForge();
+  });
+};

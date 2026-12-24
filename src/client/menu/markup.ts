@@ -26,9 +26,10 @@ export const menuMarkup = (): string => `
       <img class="m-backdrop" alt="" draggable="false">
       <div class="m-veil"></div>
       <section class="m-title">
+        <div class="t-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="t-mark">
           <h1>Oathfire</h1>
-          <p>Eight heroes &middot; 5v5 arenas &middot; Ashen Crown raids</p>
+          <p>6-Act Story Campaign &middot; Eight Heroes &middot; Hearth Forge &middot; 5v5 &amp; Raids</p>
         </div>
         <div class="t-foot">
           <div class="t-actions">
@@ -44,6 +45,8 @@ export const menuMarkup = (): string => `
         <button type="button" class="m-back"${hintAttrs('Back to the match (Esc)', false)}>&lsaquo; Back</button>
         <div class="m-brand">Oathfire</div>
         <nav class="m-tabs">
+          <button type="button" data-page="campaign">Campaign</button>
+          <button type="button" data-page="forge">Forge</button>
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="trials">Trials</button>
@@ -57,18 +60,22 @@ export const menuMarkup = (): string => `
           <p class="a-line"></p>
         </div>
       </header>
+      <section class="m-page" data-page="campaign"></section>
+      <section class="m-page" data-page="forge"></section>
       <section class="m-page" data-page="play">
         <div class="m-guide hidden">
           <p><b>New to Oathfire?</b> Play a guided first match: Ember Run on Vowbridge against easy bots, with a list of things to try, from your first steps to your ultimate.</p>
           <div><button type="button" class="mg-go">Play the guided match</button><button type="button" class="mg-no">No thanks</button></div>
         </div>
         <div class="m-blade" role="navigation" aria-label="Quick launch">
+          <button type="button" class="blade-btn blade-raid" data-blade="campaign"><b>Chronicles Campaign</b><span>6 Acts &middot; 12 Chapters &middot; 6 Bosses &middot; Relics &amp; Oath Talents</span><em class="blade-pill">STORY</em></button>
           <button type="button" class="blade-btn" data-blade="pvp5v5"><b>Play 5v5</b><span>Ember Run &middot; Stronghold &middot; Signal Fires &middot; Skirmish</span></button>
           <button type="button" class="blade-btn blade-raid" data-blade="raid"><b>Siege of the Ashen Crown</b><span>1&ndash;5P Co-op Raid &amp; 3v3vBoss Crownfall &middot; Ashen Crucible</span><em class="blade-pill">RAID</em></button>
           <button type="button" class="blade-btn" data-blade="gauntlet"><b>Gauntlet</b><span>Endless 1v1 bouts with mid-run Oath Boon drafts</span><em class="blade-pill boon">BOONS</em></button>
           <button type="button" class="blade-btn" data-blade="private"><b>Private Room / Code</b><span>Host friends or join by 5-character room code</span></button>
           <div class="blade-row">
-            <button type="button" class="blade-mini" data-blade="heroes"><b>Heroes &amp; Loadout</b></button>
+            <button type="button" class="blade-mini" data-blade="forge"><b>Hearth Forge</b></button>
+            <button type="button" class="blade-mini" data-blade="heroes"><b>Heroes</b></button>
             <button type="button" class="blade-mini" data-blade="codex"><b>Codex</b><em class="blade-codex-dot"></em></button>
             <button type="button" class="blade-mini" data-blade="settings"><b>Settings</b></button>
           </div>

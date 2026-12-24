@@ -15,6 +15,19 @@ import './fonts.css';
 import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
 import { BOONS, type BoonId } from '../sim/boons';
+import {
+  type CampaignDifficulty,
+  ComboTracker,
+  type RelicRarity,
+  chapterById,
+} from '../sim/campaign';
+import { DopamineAudio } from './audio/dopamine';
+import { ReliquaryChestModal } from './campaign/chestModal';
+import { renderForgePage } from './campaign/forgeView';
+import { CampaignHudOverlay } from './campaign/hudOverlay';
+import { CampaignStore } from './campaign/store';
+import { renderWarMapPage } from './campaign/warMap';
+import { LootDropVisuals } from './render/lootDrops';
 import { gauntletBoutBoonDefs, gauntletText, pickGauntletBoon } from '../sim/gauntlet';
 import type { FriendlyDummy, MapDef } from '../sim/map';
 import { CRUCIBLE, MATCH_MAPS, RAID_MAPS } from '../sim/maps';
@@ -281,11 +294,32 @@ const start = async (): Promise<void> => {
   let spin: (by: number) => void = () => {};
   let previewAbility: (slot: AbilitySlot | number) => void = () => {};
   const ui = document.getElementById('ui')!;
+  const dopamineAudio = new DopamineAudio(() => audio.getContext(), () => settings.volume * settings.effects);
+  const campaignStore = new CampaignStore(keeper);
+  const combo = new ComboTracker();
+  const lootDrops = new LootDropVisuals();
+  let campaignKills = 0;
+  let campaignSealsBroken = 0;
+  let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty) => void = () => {};
   const hud = new Hud(ui, settings);
   const hudRoot = ui.querySelector<HTMLElement>(':scope > .hud')!;
   const raidHud = new RaidHud(hudRoot);
   const raidTopEl = raidHud.el.querySelector<HTMLElement>('.raid-top');
   const boonDraft = new BoonDraftView(ui);
+  const campaignHud = new CampaignHudOverlay(ui);
+  const chestModal = new ReliquaryChestModal(ui, campaignStore, {
+    onSound: (kind, rarity) => {
+      audio.start();
+      if (kind === 'chest-shake') audio.uiSound('queue');
+      else if (kind === 'chest-open') {
+        dopamineAudio.playChestOpen(rarity ?? 'rare');
+        audio.uiSound(rarity === 'mythic' || rarity === 'legendary' ? 'unlock' : 'equip');
+      } else if (kind === 'equip') {
+        audio.uiSound('equip');
+      }
+    },
+    onClosed: () => menu.refreshPage(),
+  });
   // The player's heart under the red beat at low health, its second knock behind the first, both on the beat (cues.ts).
   hud.onHeartbeat = (depth, period) => {
     if (!settings.heartbeat) return;
@@ -352,6 +386,36 @@ const start = async (): Promise<void> => {
       audio.uiSound(kind);
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
+    onRenderPage: (page, container) => {
+      if (page === 'campaign') {
+        renderWarMapPage(container, campaignStore, {
+          onLaunchChapter: (chId, diff) => launchCampaignChapter(chId, diff),
+          onOpenChests: () => chestModal.show(),
+          onOpenForge: () => menu.go('forge'),
+          onMilestoneClaimed: () => {
+            audio.start();
+            dopamineAudio.playLevelUp();
+            audio.uiSound('unlock');
+          },
+        });
+      } else if (page === 'forge') {
+        renderForgePage(container, campaignStore, {
+          onOpenChests: () => chestModal.show(),
+          onForgeSound: (kind) => {
+            audio.start();
+            if (kind === 'temper') {
+              dopamineAudio.playForgeHammer(3);
+            } else if (kind === 'talent') {
+              dopamineAudio.playComboRankUp(4);
+            } else if (kind === 'craft') {
+              audio.uiSound('queue');
+            } else {
+              audio.uiSound('equip');
+            }
+          },
+        });
+      }
+    },
   }, builds, challenges);
   menu.loadStep('Loading the game', 0.12);
   // The practice yard's controls, beside the pause, and the line that says which are on while playing.
@@ -840,8 +904,9 @@ const start = async (): Promise<void> => {
   const buildRaidHudFrame = (raid: RaidSnapshot, surgeSec: number | null): RaidHudFrame => {
     const mine = session.me.team;
     const boss = raid.boss;
+    const activeChapter = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
     const bossState: RaidBossHudState = {
-      name: 'ASHEN SOVEREIGN',
+      name: activeChapter ? activeChapter.boss.name.toUpperCase() : 'ASHEN SOVEREIGN',
       hp: boss.hp,
       maxHp: boss.maxHp,
       shield: boss.shield,
@@ -874,9 +939,41 @@ const start = async (): Promise<void> => {
   };
 
   const handleRaidNews = (events: readonly RaidEvent[], raid: RaidSnapshot | null): void => {
+    const activeChapter = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
     for (const ev of events) {
-      if (ev.type === 'bossPhaseChange') {
+      if (ev.type === 'sealCompleted') {
+        campaignSealsBroken++;
+        const r = combo.record('sealBroken');
+        if (r.rankedUp) dopamineAudio.playComboRankUp(combo.snapshot().rank === 'OATHBOUND' ? 6 : 4);
+        const sealObj = raid?.seals.find((s) => s.id === ev.sealId);
+        if (sealObj) {
+          lootDrops.spawn({ kind: 'ore', rarity: 'rare', label: '+25 Sunfire Ore', amount: 25, pos: { x: sealObj.pos.x - 0.8, y: sealObj.pos.y, z: sealObj.pos.z } });
+          lootDrops.spawn({ kind: 'shard', rarity: 'epic', label: '+65 Ember Shards', amount: 65, pos: { x: sealObj.pos.x + 0.8, y: sealObj.pos.y, z: sealObj.pos.z } });
+        }
+        if (activeChapter && campaignSealsBroken === 1) {
+          campaignHud.queueTransmission(activeChapter.transmissions.onSealMid);
+          dopamineAudio.playStoryRadioCue();
+        }
+      } else if (ev.type === 'mobDefeated') {
+        campaignKills++;
+        const r = combo.record('kill');
+        if (r.rankedUp) dopamineAudio.playComboRankUp(3);
+        const elite = ev.kind === 'ashguardBulwark' || ev.kind === 'pyreWarden';
+        const rarity: RelicRarity = elite ? 'rare' : 'uncommon';
+        const shards = Math.round((elite ? 28 : 14) * combo.snapshot().rewardMult);
+        lootDrops.spawn({
+          kind: elite ? 'ore' : 'shard',
+          rarity,
+          label: elite ? `+${shards} Shards & Ore` : `+${shards} Ember Shards`,
+          amount: shards,
+          pos: ev.pos,
+        });
+      } else if (ev.type === 'bossPhaseChange') {
         audio.playBossCue('phaseShift', raid?.boss.pos ?? null);
+        combo.record('bossPhase');
+        if (activeChapter && ev.phase === 2) {
+          campaignHud.queueTransmission(activeChapter.transmissions.onBossPhase, true);
+        }
         if (ev.phase > codexRaidStats.highestBossPhase) {
           codexRaidStats.highestBossPhase = ev.phase;
           menu.setCodexProgress(codexRaidStats);
@@ -886,12 +983,24 @@ const start = async (): Promise<void> => {
         if (cue) audio.playBossCue(cue, ev.pos);
       } else if (ev.type === 'bossStaggerBreak') {
         audio.playStaggerBreak(raid?.boss.pos ?? null);
+        combo.record('staggerBreak');
         shake(0.35);
       } else if (ev.type === 'stageChange' && ev.to === 'boss') {
         audio.playBossCue('roar', raid?.boss.pos ?? null);
+        if (activeChapter) campaignHud.queueTransmission(activeChapter.transmissions.onBossSpawn, true);
       } else if (ev.type === 'bossAegisBroken') {
         raidHud.showCue('shatterWard');
+        combo.record('detonation');
+      } else if (ev.type === 'bossDefeated' && raid?.boss) {
+        lootDrops.spawn({
+          kind: 'chest',
+          rarity: activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary',
+          label: 'Boss Reliquary!',
+          amount: 120,
+          pos: raid.boss.pos,
+        });
       } else if (ev.type === 'raidEnded' && ev.outcome === 'victory') {
+        if (activeChapter) campaignHud.queueTransmission(activeChapter.transmissions.onVictory, true);
         if (raid?.variant === 'pvpve') codexRaidStats.raidPvpveClears++;
         else codexRaidStats.raidCoopClears++;
         menu.setCodexProgress(codexRaidStats);
@@ -1338,6 +1447,11 @@ const start = async (): Promise<void> => {
     activeBoonOfferKey = '';
     boonDraft.close();
     raidHud.reset();
+    campaignHud.reset();
+    combo.reset();
+    lootDrops.clear();
+    campaignKills = 0;
+    campaignSealsBroken = 0;
     lastPhaseTarget = 'base';
     phaseMoodBlend = 0;
     lastFogRelief = settings.fogRelief;
@@ -1383,6 +1497,13 @@ const start = async (): Promise<void> => {
     medal.setCounting(announced());
     if (showWorld(next.map)) fx.setFlamePoints(world.flamePoints);
     else gfx.setPhaseMood('base', 0, settings.fogRelief);
+    if (!lootDrops.group.parent) gfx.scene.add(lootDrops.group);
+    if (config.campaign) {
+      const ch = chapterById(config.campaign.chapterId);
+      const lv = campaignStore.level();
+      campaignHud.setProgress(lv.level, lv.fraction, config.campaign.power.powerScore);
+      campaignHud.queueTransmission(ch.transmissions.onStart, true);
+    }
     sim = session.world;
     hero = session.me.unit;
     heroState = hero.hero!;
@@ -1600,15 +1721,22 @@ const start = async (): Promise<void> => {
   const heroChanged = (): boolean =>
     !took || took.id !== heroState.heroId || took.body !== heroState.body || ABILITY_SLOTS.some((slot) => took!.build[slot] !== heroState.build[slot]);
 
-  /** What an online room plays, in words: "Ember Run on Vowbridge". */
-  /** How many defeats or points win the match being played, or 0 if no score is kept. */
-  const goalOf = (): number => (online ? online.target : session.objective ? session.objective.target : session instanceof Session ? session.target : SKIRMISH.target);
+  /** How many defeats or points win the match being played, or 0 if no score is kept (Co-op Raid / Campaign). */
+  const goalOf = (): number => {
+    const activeGame = online ? online.game : (session.config.game ?? 'skirmish');
+    if (isRaidGame(activeGame)) return 0;
+    return online ? online.target : session.objective ? session.objective.target : session instanceof Session ? session.target : SKIRMISH.target;
+  };
 
   /** What the match being played is, for the top of the scoreboard: "Ember Run on Vowbridge". */
   const matchTitle = (): string => {
     const where = session.map.name.replace(/^The /, 'the ');
     const mode = session.objective?.mode;
     const game = online ? online.game : (session.config.game ?? 'skirmish');
+    if (session.config.campaign) {
+      const ch = chapterById(session.config.campaign.chapterId);
+      return `Ch ${ch.index}: ${ch.title} · ${ch.realmName}`;
+    }
     if (isRaidGame(game)) return `${GAME_CARDS[game].name} · ${session.map.name}`;
     if (online?.game === 'duel') return `${duelName(online.perSide)} in ${where}`;
     if (!online && session.config.gauntlet) return boutTitle(session.config.gauntlet);
@@ -1896,6 +2024,10 @@ const start = async (): Promise<void> => {
   };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
+    if (config.campaign) {
+      const ch = chapterById(config.campaign.chapterId);
+      return { map: ch.realmId, name: `${ch.realmName} · ${ch.title}`, kind: ch.actTitle, step };
+    }
     const game = config.game ?? 'skirmish';
     const map =
       config.mode !== 'practice' && (isObjective(game) || isRaidGame(game))
@@ -1920,6 +2052,28 @@ const start = async (): Promise<void> => {
       menu.setBusy(null);
       then();
     }, 0));
+  };
+  launchCampaignChapter = (chapterId, difficulty) => {
+    audio.start();
+    syncMusicAudio();
+    music.start();
+    campaignStore.selectChapter(chapterId, difficulty);
+    const ch = chapterById(chapterId);
+    const cfg: SessionConfig = {
+      mode: 'skirmish',
+      game: 'raid',
+      map: ch.realmId,
+      hero: settings.hero,
+      body: settings.body,
+      difficulty: settings.difficulty,
+      build: builds.buildFor(settings.hero, 'skirmish'),
+      campaign: {
+        chapterId,
+        difficulty,
+        power: campaignStore.power(),
+      },
+    };
+    beginThen(cfg, go);
   };
   play = () => {
     audio.start();
@@ -2295,6 +2449,33 @@ const start = async (): Promise<void> => {
       .sort((a, b) => Number(b === me) - Number(a === me) || b.defeats - a.defeats || b.damage + b.healing + b.shielded - (a.damage + a.healing + a.shielded));
     stage.lineUp(lined.map((s) => ({ hero: s.hero, body: s.body })));
     toMenu();
+    // Campaign Chapter Victory Celebration & Progression Settlement (XP, Stars, Reliquary Chest, Next Chapter).
+    if (!online && session.config.campaign && outcome === 'won') {
+      const cmp = session.config.campaign;
+      const snap = combo.snapshot();
+      const settled = campaignStore.settleVictory({
+        chapterId: cmp.chapterId,
+        difficulty: cmp.difficulty,
+        elapsedSec: Math.max(1, seconds),
+        falls: me.falls,
+        kills: campaignKills + me.defeats,
+        peakComboRank: snap.peakRank,
+        peakComboCount: snap.peakCount,
+      });
+      if (settled.xpAward.levelsGained > 0) {
+        dopamineAudio.playLevelUp();
+      } else {
+        dopamineAudio.playChestOpen('rare');
+      }
+      campaignHud.showVictory(settled, {
+        onOpenChest: () => chestModal.show(),
+        onNextChapter: (nextId) => launchCampaignChapter(nextId, cmp.difficulty),
+        onWarTable: () => {
+          campaignHud.hideVictory();
+          menu.go('campaign');
+        },
+      });
+    }
     // Gauntlet Roguelite Boon Draft between won bouts.
     if (bout && outcome === 'won' && !bout.ended) {
       const save = keptGauntlet(settings);
@@ -2684,7 +2865,7 @@ const start = async (): Promise<void> => {
     mine: (unit) => byMe(unit),
     counts: (unit) => {
       const u = sim.unit(unit);
-      return u !== undefined && (u.hero !== undefined || u.dummy !== undefined);
+      return u !== undefined && (u.hero !== undefined || u.dummy !== undefined || u.raidProxy !== undefined);
     },
   };
   const dispatch = (ev: SimEvent): void => {
@@ -2706,9 +2887,23 @@ const start = async (): Promise<void> => {
     } else if (ev.type === 'oathstep' && ev.unit === hero.id) {
       raidHud.showCue('oathstep');
       raidHud.dismissPrompt('dodge');
+      combo.record('oathstep');
       burst(0xffe6a3, 0.25);
     } else if (ev.type === 'staggerBreak') {
       shake(0.32);
+    } else if (ev.type === 'phoenixVow' && ev.unit === hero.id) {
+      burst(0xffcf5c, 0.72);
+      shake(0.35);
+      audio.play('oath.lit', null, { great: true });
+      campaignHud.showLootToast('UNBROKEN VOW · PHOENIX SPARK!', 'mythic');
+    } else if (ev.type === 'damage') {
+      if (byMe(ev.source) && ev.target !== hero.id && ev.amount > 0) {
+        const res = combo.record(ev.weakpoint || ev.crit ? 'weakpoint' : 'hit');
+        if (res.rankedUp) audio.play('confirm.streak', null, { great: true, pitch: 1.15 });
+        if (ev.crit || ev.weakpoint) burst(0xffd268, 0.14);
+      } else if (ev.target === hero.id && ev.amount > 80) {
+        combo.onDamaged(ev.killed);
+      }
     } else if (ev.type === 'oathLit' && ev.lit && ev.unit === hero.id) {
       raidHud.showCue('bountyLit');
     } else if (ev.type === 'oathBounty' && byMe(ev.killer)) {
@@ -2866,7 +3061,7 @@ const start = async (): Promise<void> => {
     for (const u of sim.units) {
       if (u.id === hero.id || !u.alive || u.removed || !sim.isEnemy(hero, u) || sim.isPhased(u) || sim.isStealthed(u)) continue;
       // Heroes and the yard's dummies, not totems or skeletons.
-      if (u.kind !== 'hero' && !(u.kind === 'dummy' && !u.dummy?.friendly)) continue;
+      if (u.kind !== 'hero' && u.kind !== 'raid' && !(u.kind === 'dummy' && !u.dummy?.friendly)) continue;
       const y = u.prevPos.y + (u.pos.y - u.prevPos.y) * drawnAlpha;
       aimTargets.push({
         id: u.id,
@@ -3353,8 +3548,10 @@ const start = async (): Promise<void> => {
           });
         }
       }
+      const cmpBoss = session.config.campaign ? chapterById(session.config.campaign.chapterId).boss : null;
       (world as RealWorldVisuals).syncRaidVisuals?.({
         raid: raidView,
+        bossStyle: cmpBoss ? { accentHex: cmpBoss.accentHex, armorHex: cmpBoss.armorHex, scale: cmpBoss.scale } : null,
         shrines: hazards && hazards.shrine.status === 'open' ? [hazards.shrine] : undefined,
         telegraphs,
         detonations: pendingDetonations.length > 0 ? pendingDetonations.splice(0) : undefined,
@@ -3373,6 +3570,24 @@ const start = async (): Promise<void> => {
     fx.setViewport(canvas.height, gfx.camera.fov);
     kit.update(sim, alpha, worldDt, time);
     fx.update(sim, alpha, worldDt, time);
+    if (lootDrops.count > 0) {
+      const picked = lootDrops.update(worldDt, hero.alive ? hero.pos : null, session.over && session.winner === session.me.team);
+      for (const { drop } of picked) {
+        const addShards = drop.kind === 'ore' ? Math.round(drop.amount * 0.6) : drop.amount;
+        const addOre = drop.kind === 'ore' ? Math.max(8, Math.round(drop.amount * 0.4)) : drop.kind === 'chest' ? 35 : 0;
+        const xpGain = Math.round(drop.amount * 0.45);
+        const res = campaignStore.awardFieldDrop(addShards, addOre, xpGain);
+        const lv = campaignStore.level();
+        campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
+        campaignHud.showLootToast(drop.label, drop.rarity);
+        dopamineAudio.playLootPickup(drop.rarity);
+        if (res.leveledUp) {
+          campaignHud.showLevelUp(res.newLevel, 1);
+          burst(0xffcf5c, 0.55);
+          dopamineAudio.playLevelUp();
+        }
+      }
+    }
     return worldDt;
   };
 
@@ -3456,6 +3671,15 @@ const start = async (): Promise<void> => {
       }
     }
     raidHud.update(worldDt, matchPlayed);
+    const inCampaignOrRaid = Boolean(session.config.campaign || raidView);
+    campaignHud.setVisible(running && !intro.active && inCampaignOrRaid);
+    if (inCampaignOrRaid) {
+      combo.step(worldDt);
+      campaignHud.setCombo(combo.snapshot());
+      const lv = campaignStore.level();
+      campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
+      campaignHud.update(worldDt);
+    }
 
     const boonOffer = running && !resultShown ? session.boonOffer() : null;
     if (boonOffer && boonOffer.choices.length > 0) {

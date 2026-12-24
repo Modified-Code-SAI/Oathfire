@@ -188,6 +188,8 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
   /** Sets up an objective mode's rules for a new match on this world. `coin` is 0 or 1: which side goes first. */
   protected openRules(mode: ObjectiveMode, coin: number): Objective {
     this.raid = null;
+    this.sim.setRaidDamageBridge(null);
+    this.sim.clearRaidProxies();
     return (this.rules = makeObjective(mode, this.sim, this.map, coin, this.rules ?? undefined));
   }
 
@@ -215,6 +217,23 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
       humanCount,
       seatCount: options.seatCount ?? (this.seats.length > 0 ? this.seats.length : undefined),
       ...options,
+    });
+    this.sim.setRaidDamageBridge((proxy, amount, stagger, attacker, at, isDetonation) => {
+      if (!this.raid) {
+        return { applied: false, blocked: false, weakpoint: false, damageDealt: 0, shieldDamage: 0, killed: false };
+      }
+      const input = {
+        amount,
+        stagger,
+        sourceUnitId: attacker.id,
+        sourceTeam: attacker.team,
+        hitPos: at,
+        sourcePos: attacker.pos,
+        isDetonation,
+      };
+      return proxy.kind === 'boss'
+        ? this.raid.applyDamageToBoss(input)
+        : this.raid.applyDamageToMob(proxy.raidId, input);
     });
     this.sim.setHazardsEnabled(true);
     return this.raid;
@@ -273,6 +292,7 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
     }
 
     const view = this.raid.getView();
+    this.sim.syncRaidProxies(view);
     if (this.raid.variant === 'pvpve') {
       this.score[0] = view.teamScore[0];
       this.score[1] = view.teamScore[1];

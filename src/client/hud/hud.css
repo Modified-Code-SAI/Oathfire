@@ -463,9 +463,10 @@
   .roster .rf img, .roster .rf b { height: 26px; }
   .roster .rf b { font-size: 15px; }
 }
-/* A room that keeps no score shows only which room it is. */
+/* A room that keeps no score shows only which room it is; hide the empty pill when no room label exists (Raid/Campaign). */
 .match.no-score .side, .match.no-score .s-clock { display: none; }
 .match.no-score .mid { border: none; }
+.match.no-score:not(:has(.s-room:not(:empty))) { display: none; }
 
 /* What an objective mode asks for, under the score: what to do, how far it has gone, and the round's clock. */
 .objective {

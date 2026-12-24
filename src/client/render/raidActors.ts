@@ -110,8 +110,15 @@ export interface RaidSealRenderState {
   readonly ownerTeam?: number | null;
 }
 
+export interface BossVisualStyle {
+  readonly accentHex: number;
+  readonly armorHex?: number;
+  readonly scale: number;
+}
+
 export interface RaidSceneState {
   readonly boss?: RaidBossRenderState | null;
+  readonly bossStyle?: BossVisualStyle | null;
   readonly mobs?: readonly RaidMobRenderState[];
   readonly shrines?: readonly RaidShrineRenderState[];
   readonly seals?: readonly RaidSealRenderState[];
@@ -328,7 +335,7 @@ class BossActor {
     return this.rig;
   }
 
-  update(state: RaidBossRenderState, alpha: number, dt: number): void {
+  update(state: RaidBossRenderState, alpha: number, dt: number, bossStyle?: BossVisualStyle | null): void {
     this.clock += dt;
     const prev = state.prevPos ?? state.pos;
     const x = lerp(prev.x, state.pos.x, alpha);
@@ -362,11 +369,17 @@ class BossActor {
     this.rig.skin.setShield(shieldLevel);
     this.rig.skin.setRim(TEAM_COLORS.foe, phaseStyle.rimStrength, 0.38);
 
-    // Phase-reactive emissive color & intensity on furnace core + armor runes
+    // Phase-reactive emissive color & intensity on furnace core + armor runes (tinted to Campaign Boss identity when active)
     const pulse = 0.85 + 0.15 * Math.sin(this.clock * (3.2 + state.phase * 1.4));
     const staggerPulse = 1 + this.staggerBlend * (0.95 + 0.55 * Math.sin(this.clock * 16));
-    tmpColorA.setHex(phaseStyle.coreHex);
-    tmpColorB.setHex(phaseStyle.runeHex);
+    tmpColorA.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.coreHex);
+    tmpColorB.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.runeHex);
+    if (bossStyle) {
+      const targetScale = Math.max(0.75, Math.min(1.4, bossStyle.scale));
+      this.group.scale.setScalar(targetScale);
+    } else {
+      this.group.scale.setScalar(1);
+    }
     for (let i = 0; i < this.rig.parts.emissiveMaterials.length; i++) {
       const mat = this.rig.parts.emissiveMaterials[i]!;
       const isCore = i === 0;
@@ -375,6 +388,13 @@ class BossActor {
         mat.emissive.lerp(tmpColorB.setHex(0xffe07d), this.staggerBlend * 0.65);
       }
       mat.emissiveIntensity = (isCore ? phaseStyle.coreIntensity : phaseStyle.runeIntensity) * pulse * staggerPulse;
+    }
+
+    // Flowing Sovereign War-Cape wind sway (capped strictly below shoulder-inversion angle per v02-04)
+    if (this.rig.parts.tailPivot) {
+      const sway = 0.08 + 0.08 * Math.sin(this.clock * 2.7) + Math.min(0.28, horizSpeed * 0.05);
+      this.rig.parts.tailPivot.rotation.x = Math.min(0.42, sway);
+      this.rig.parts.tailPivot.rotation.z = Math.sin(this.clock * 1.9) * 0.06;
     }
 
     // Weakpoint core & halo pulse scale
@@ -1075,7 +1095,7 @@ export class RaidActors {
         this.bossId = state.boss.id;
         this.root.add(this.boss.group);
       }
-      this.boss.update(state.boss, alpha, dt);
+      this.boss.update(state.boss, alpha, dt, state.bossStyle);
     } else if (this.boss) {
       this.boss.dispose();
       this.boss = null;

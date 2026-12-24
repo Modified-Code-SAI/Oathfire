@@ -3,6 +3,14 @@
 
 import { type BoonId, type BoonMods, DEFAULT_BOON_MODS, aggregateBoonMods, isBoonId } from './boons';
 import {
+  CAMPAIGN_POWER_CAPS,
+  type CampaignPowerProfile,
+  type PrdState,
+  stepPrdProc,
+} from './campaign/progression';
+import { MOB_ARCHETYPES } from './raid/mobs';
+import type { RaidSnapshot } from './raid/types';
+import {
   BODIES,
   BODY,
   CLIMB,
@@ -294,6 +302,20 @@ export class Sim {
   private inDetonation = false;
   private readonly unitBoons = new Map<number, BoonId[]>();
   private readonly unitBoonMods = new Map<number, BoonMods>();
+  private readonly unitCampaignPower = new Map<number, CampaignPowerProfile>();
+  private readonly prdCritState = new Map<number, PrdState>();
+  private readonly phoenixUsed = new Set<number>();
+  private raidDamageBridge:
+    | ((
+        proxy: { kind: 'boss' | 'mob'; raidId: number },
+        amount: number,
+        stagger: number,
+        attacker: Unit,
+        at: V3,
+        isDetonation: boolean,
+      ) => { applied: boolean; blocked: boolean; weakpoint: boolean; damageDealt: number; shieldDamage: number; killed: boolean })
+    | null = null;
+  private readonly raidProxyUnits = new Map<number, Unit>();
   private readonly teamTempBoons = new Map<number, BoonId>();
   private readonly cdCarry = new Map<number, number>();
   private readonly oathstepWindows = new Map<number, OathstepWindow>();
@@ -382,9 +404,161 @@ export class Sim {
     return teamBoon ? [...own, teamBoon] : [...own];
   }
 
-  /** Returns the aggregated boon modifiers currently active on `unitId`. */
+  /** Returns the aggregated boon + campaign RPG modifiers currently active on `unitId`. */
   getBoonMods(unitId: number): Readonly<BoonMods> {
     return this.unitBoonMods.get(unitId) ?? DEFAULT_BOON_MODS;
+  }
+
+  /** Applies persistent Campaign RPG power (Level + Oath Talents + Equipped Relics + Sets) to `unitId`. */
+  setCampaignPower(unitId: number, power: CampaignPowerProfile | null): void {
+    const u = this.unit(unitId);
+    if (!u || u.removed) return;
+    if (power) {
+      this.unitCampaignPower.set(unitId, power);
+      if (u.hero && power.startingUlt > 0 && u.hero.ult < power.startingUlt) {
+        u.hero.ult = Math.min(100, power.startingUlt);
+      }
+    } else {
+      this.unitCampaignPower.delete(unitId);
+    }
+    this.refreshUnitBoons(u);
+  }
+
+  /** Registers the MatchCore bridge forwarding Sim attacks on `raidProxy` units to `RaidMode`. */
+  setRaidDamageBridge(
+    bridge:
+      | ((
+          proxy: { kind: 'boss' | 'mob'; raidId: number },
+          amount: number,
+          stagger: number,
+          attacker: Unit,
+          at: V3,
+          isDetonation: boolean,
+        ) => { applied: boolean; blocked: boolean; weakpoint: boolean; damageDealt: number; shieldDamage: number; killed: boolean })
+      | null,
+  ): void {
+    this.raidDamageBridge = bridge;
+  }
+
+  /** Removes all lightweight `raidProxy` combat units from `sim.units`. */
+  clearRaidProxies(): void {
+    for (const u of this.raidProxyUnits.values()) {
+      u.alive = false;
+      u.removed = true;
+    }
+    this.raidProxyUnits.clear();
+  }
+
+  /**
+   * Synchronizes live Raid Boss & Mob entities into `sim.units` as `kind: 'raid', team: 2` combat proxies
+   * so all 8 heroes' weapons, projectiles, melee swings, AOEs, primers, and allied bots fight them natively.
+   */
+  syncRaidProxies(snap: RaidSnapshot): void {
+    const seen = new Set<number>();
+    const upsert = (
+      raidId: number,
+      kind: 'boss' | 'mob',
+      pos: V3,
+      prevPos: V3,
+      yaw: number,
+      radius: number,
+      height: number,
+      hp: number,
+      maxHp: number,
+      shield: number,
+      alive: boolean,
+    ): void => {
+      if (!alive) return;
+      seen.add(raidId);
+      let u = this.raidProxyUnits.get(raidId);
+      if (!u || u.removed) {
+        u = {
+          id: this.nextId++,
+          kind: 'raid',
+          team: 2,
+          pos: clone(pos),
+          prevPos: clone(prevPos),
+          vel: v3(),
+          yaw,
+          pitch: 0,
+          radius,
+          height,
+          hp,
+          maxHp,
+          shield,
+          shields: [],
+          effects: [],
+          alive: true,
+          removed: false,
+          grounded: true,
+          respawnTick: -1,
+          frozenUntil: 0,
+          rootAbility: '',
+          stunnedUntil: 0,
+          knockUntil: 0,
+          lastControlTick: -9999,
+          controlChain: 0,
+          lastDamagedTick: -9999,
+          raidProxy: { kind, raidId },
+        };
+        this.units.push(u);
+        this.raidProxyUnits.set(raidId, u);
+      } else {
+        u.prevPos.x = prevPos.x;
+        u.prevPos.y = prevPos.y;
+        u.prevPos.z = prevPos.z;
+        u.pos.x = pos.x;
+        u.pos.y = pos.y;
+        u.pos.z = pos.z;
+        u.yaw = yaw;
+        u.hp = hp;
+        u.maxHp = maxHp;
+        u.shield = shield;
+        u.alive = true;
+      }
+    };
+
+    if (snap.stage === 'boss' && snap.boss.alive) {
+      upsert(
+        snap.boss.id,
+        'boss',
+        snap.boss.pos,
+        snap.boss.prevPos,
+        snap.boss.yaw,
+        1.65,
+        4.4,
+        snap.boss.hp,
+        snap.boss.maxHp,
+        snap.boss.shield,
+        true,
+      );
+    }
+
+    for (const mob of snap.mobs) {
+      if (!mob.alive) continue;
+      const spec = MOB_ARCHETYPES[mob.kind];
+      upsert(
+        mob.id,
+        'mob',
+        mob.pos,
+        mob.prevPos,
+        mob.yaw,
+        Math.max(0.55, spec.radius * 1.15),
+        spec.height,
+        mob.hp,
+        mob.maxHp,
+        mob.shield,
+        true,
+      );
+    }
+
+    for (const [raidId, u] of this.raidProxyUnits) {
+      if (!seen.has(raidId)) {
+        u.alive = false;
+        u.removed = true;
+        this.raidProxyUnits.delete(raidId);
+      }
+    }
   }
 
   /** Returns a serializable snapshot of current arena hazards, telegraphs, and Ember Surge Shrine. */
@@ -482,7 +656,9 @@ export class Sim {
       this.applyBossKnockback(target, knockback);
     }
 
-    let left = Math.round(amount * this.damageTakenFactor(target));
+    const targetPower = this.unitCampaignPower.get(target.id);
+    const armorFactor = targetPower ? Math.max(0.15, 1 - targetPower.damageReduction) : 1;
+    let left = Math.round(amount * this.damageTakenFactor(target) * armorFactor);
     if (left <= 0) return 0;
     let absorbed = 0;
     let soaked: { source: number; amount: number }[] | undefined;
@@ -526,15 +702,45 @@ export class Sim {
         if (provider?.hero) this.oath.recordShield(provider.id, s.amount);
       }
     }
-    if (killed && target.alive) this.defeat(target, this.pusherOf(target));
+    if (killed && target.alive) {
+      if (this.tryPhoenixVow(target, at)) return total;
+      this.defeat(target, this.pusherOf(target));
+    }
     return total;
+  }
+
+  private tryPhoenixVow(target: Unit, at: V3): boolean {
+    const power = this.unitCampaignPower.get(target.id);
+    if (!power || power.cheatDeathHpRatio <= 0 || this.phoenixUsed.has(target.id)) return false;
+    this.phoenixUsed.add(target.id);
+    const restored = Math.max(1, Math.round(target.maxHp * power.cheatDeathHpRatio));
+    target.hp = restored;
+    target.alive = true;
+    this.addEffect(target, 'immune', target, 'unbrokenVow', 1.5, 1);
+    this.addShield(target, Math.round(target.maxHp * 0.2), 3.0, target, 'unbrokenVow');
+    this.events.push({ type: 'phoenixVow', unit: target.id, pos: clone(at), restoredHp: restored });
+    return true;
   }
 
   private refreshUnitBoons(u: Unit): void {
     const prevBonus = this.unitBoonMods.get(u.id)?.maxHpBonus ?? 0;
     const all = this.getBoons(u.id);
-    const mods = all.length > 0 ? aggregateBoonMods(all) : { ...DEFAULT_BOON_MODS };
-    if (all.length > 0) this.unitBoonMods.set(u.id, mods);
+    const base = all.length > 0 ? aggregateBoonMods(all) : { ...DEFAULT_BOON_MODS };
+    const cp = this.unitCampaignPower.get(u.id);
+    const mods: BoonMods = cp
+      ? {
+          damageMult: Math.min(CAMPAIGN_POWER_CAPS.damageMultMax, base.damageMult * cp.damageMult),
+          staggerMult: Math.min(CAMPAIGN_POWER_CAPS.staggerMultMax, base.staggerMult * cp.staggerMult),
+          cooldownRate: Math.min(CAMPAIGN_POWER_CAPS.cooldownRateMax, base.cooldownRate * cp.cooldownRate),
+          moveSpeedMult: Math.min(CAMPAIGN_POWER_CAPS.moveSpeedMultMax, base.moveSpeedMult * cp.moveSpeedMult),
+          shieldOnOathstep: base.shieldOnOathstep + cp.shieldOnOathstep,
+          detonationRefund: Math.min(CAMPAIGN_POWER_CAPS.detonationRefundMax, base.detonationRefund + cp.detonationRefund),
+          lifesteal: Math.min(CAMPAIGN_POWER_CAPS.lifestealMax, base.lifesteal + cp.lifesteal),
+          maxHpBonus: base.maxHpBonus + cp.maxHpBonus,
+        }
+      : base;
+
+    if (all.length > 0 || cp) this.unitBoonMods.set(u.id, mods);
     else this.unitBoonMods.delete(u.id);
 
     const hpDelta = mods.maxHpBonus - prevBonus;
@@ -2030,17 +2236,105 @@ export class Sim {
     const inWater = this.hazardsEnabled && this.hazards.isInWater(target.pos);
     const stormWaterMult = inWater && primerOfAbility(ability) === 'storm' ? WATER_STORM_DAMAGE_MULT : 1;
     const attackerMods = this.getBoonMods(attacker.id);
+    const attackerPower = this.unitCampaignPower.get(attacker.id);
+    const targetPower = this.unitCampaignPower.get(target.id);
     const boonDamageMult = this.inDetonation ? 1 : attackerMods.damageMult;
+
+    // Campaign PRD Critical Strike + Sovereign Slayer Execute bonus (<35% target HP).
+    let critHit = false;
+    let critScale = 1;
+    let execScale = 1;
+    if (!this.inDetonation && attackerPower) {
+      if (attackerPower.critChance > 0) {
+        let st = this.prdCritState.get(attacker.id);
+        if (!st) {
+          st = { attempts: 0 };
+          this.prdCritState.set(attacker.id, st);
+        }
+        const mix = (((this.tick * 1103515245 + attacker.id * 2654435761 + target.id * 40503) >>> 0) % 10000) / 10000;
+        if (stepPrdProc(st, attackerPower.critChance, mix)) {
+          critHit = true;
+          critScale = attackerPower.critMult;
+        }
+      }
+      if (attackerPower.executeBonus > 0 && target.maxHp > 0 && target.hp / target.maxHp <= 0.35) {
+        execScale = 1 + attackerPower.executeBonus;
+      }
+    }
+    const armorFactor = targetPower ? Math.max(0.15, 1 - targetPower.damageReduction) : 1;
 
     let left = Math.round(
       amount *
         boonDamageMult *
+        critScale *
+        execScale *
+        armorFactor *
         stormWaterMult *
         this.duelShare(DUEL_TUNING.damage, ability) *
         this.matchupShare(target, source) *
         this.damageTakenFactor(target),
     );
     if (left <= 0) return 0;
+
+    // Raid Boss / Mob combat proxy forwarding: routes real hero attacks directly into RaidMode.
+    if (target.raidProxy && this.raidDamageBridge) {
+      const staggerBase = Math.round(left * 0.42 * attackerMods.staggerMult);
+      const res = this.raidDamageBridge(target.raidProxy, left, staggerBase, attacker, at, this.inDetonation);
+      if (!res.applied) {
+        if (res.blocked) this.events.push({ type: 'immune', target: target.id, source: source.id, pos: clone(at), ability });
+        return 0;
+      }
+      const dealt = res.damageDealt + res.shieldDamage;
+      target.hp = Math.max(0, target.hp - res.damageDealt);
+      target.shield = Math.max(0, target.shield - res.shieldDamage);
+      target.lastDamagedTick = this.tick;
+      this.breakCover(source);
+      this.events.push({
+        type: 'damage',
+        target: target.id,
+        source: source.id,
+        amount: dealt,
+        absorbed: res.shieldDamage,
+        pos: clone(at),
+        ability,
+        killed: res.killed,
+        ...(critHit ? { crit: true } : {}),
+        ...(res.weakpoint ? { weakpoint: true } : {}),
+      });
+      if (attacker.hero) {
+        this.oath.recordDamage(attacker.id, dealt);
+        const st = this.oath.stateOf(attacker.id);
+        attacker.oathMeter = st.meter;
+        attacker.oathLit = st.lit;
+        attacker.hero.oathMeter = st.meter;
+        attacker.hero.oathLit = st.lit;
+        if (!this.inDetonation && attacker.alive && attackerMods.lifesteal > 0) {
+          const leech = Math.round(dealt * attackerMods.lifesteal);
+          if (leech > 0) this.heal(attacker, leech, attacker, 'vowLeech');
+        }
+      }
+      if (source.hero) this.logicFor(source.hero.heroId).onDamageDealt(this, source, dealt, ability, target);
+      if (!this.inDetonation && !res.killed && target.alive) {
+        const syn = resolveSynergyHit(this.synergy, {
+          targetId: target.id,
+          targetTeam: target.team,
+          sourceId: attacker.id,
+          sourceTeam: source.team,
+          ability,
+          tick: this.tick,
+          inWater,
+        });
+        const currentPrimer = activePrimer(this.synergy, target.id, this.tick);
+        target.primer = currentPrimer ? { kind: currentPrimer.kind, source: currentPrimer.source, until: currentPrimer.untilTick } : null;
+        if (syn.detonation) this.applyDetonation(syn.detonation, target, attacker, at);
+      }
+      if (res.killed) {
+        target.alive = false;
+        target.removed = true;
+        this.events.push({ type: 'death', unit: target.id, pos: clone(target.pos), killer: source.id });
+      }
+      return dealt;
+    }
     let absorbed = 0;
     /** Whose shields soaked the hit, and how much each, for the scoreboard. */
     let soaked: { source: number; amount: number }[] | undefined;
@@ -2125,7 +2419,9 @@ export class Sim {
     }
 
     // The hooks above can land a follow-up blow, so look again before calling it a defeat.
-    if ((killed || target.hp <= 0) && target.alive) this.defeat(target, source);
+    if ((killed || target.hp <= 0) && target.alive) {
+      if (!this.tryPhoenixVow(target, at)) this.defeat(target, source);
+    }
     return total;
   }
 
@@ -2598,7 +2894,8 @@ export class Sim {
     if (!h || h.ult >= 100 || h.ultLocked) return;
     // A duel can make an ultimate fill slower or faster by its form, as it does a button's wait.
     const wait = this.duelShare(DUEL_TUNING.cooldown, formOf(h.heroId, 'ult', h.build));
-    h.ult = Math.min(100, h.ult + (percent / wait) * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
+    const ultBoost = this.unitCampaignPower.get(u.id)?.ultChargeRate ?? 1;
+    h.ult = Math.min(100, h.ult + (percent / wait) * ultBoost * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
     if (h.ult >= 100) this.events.push({ type: 'ultReady', unit: u.id });
   }
 

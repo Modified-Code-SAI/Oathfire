@@ -1,0 +1,172 @@
+// Browser-persisted Campaign progression store wrapping pure deterministic `src/sim/campaign`.
+
+import {
+  type CampaignDifficulty,
+  type CampaignPowerProfile,
+  type CampaignSave,
+  type ChapterClearOutcome,
+  type ChestOpenResult,
+  type ChestTier,
+  type LevelProgress,
+  type PendingChest,
+  type TalentId,
+  claimStarMilestone,
+  cleanCampaignSave,
+  craftChestAtForge,
+  defaultCampaignSave,
+  equipRelic,
+  investTalent,
+  levelFromXp,
+  powerProfileOf,
+  respecTalents,
+  salvageRelicItem,
+  settleChapterVictory,
+  temperRelic,
+  totalCampaignStars,
+  unsealPendingChest,
+} from '../../sim/campaign';
+import type { ComboRank } from '../../sim/campaign/combo';
+
+export interface CampaignKeeper {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+const STORAGE_KEY = 'oathfire.campaign.v1';
+
+export class CampaignStore {
+  private state: CampaignSave;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly keeper: CampaignKeeper | null) {
+    this.state = this.load();
+  }
+
+  private load(): CampaignSave {
+    try {
+      const raw = this.keeper?.getItem(STORAGE_KEY);
+      if (!raw) return defaultCampaignSave();
+      return cleanCampaignSave(JSON.parse(raw));
+    } catch {
+      return defaultCampaignSave();
+    }
+  }
+
+  private commit(next: CampaignSave): void {
+    this.state = next;
+    try {
+      this.keeper?.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable (private tab); keep live in memory.
+    }
+    for (const fn of this.listeners) fn();
+  }
+
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  get(): CampaignSave {
+    return this.state;
+  }
+
+  level(): LevelProgress {
+    return levelFromXp(this.state.xp);
+  }
+
+  power(): CampaignPowerProfile {
+    return powerProfileOf(this.state);
+  }
+
+  stars(): number {
+    return totalCampaignStars(this.state);
+  }
+
+  hasProgress(): boolean {
+    return this.state.xp > 0 || this.state.bossesSlain > 0 || this.stars() > 0;
+  }
+
+  selectChapter(chapterId: string, difficulty?: CampaignDifficulty): void {
+    const next = cleanCampaignSave(this.state);
+    if (next.chapters[chapterId]) next.lastChapterId = chapterId;
+    if (difficulty) next.lastDifficulty = difficulty;
+    this.commit(next);
+  }
+
+  settleVictory(opts: {
+    chapterId: string;
+    difficulty: CampaignDifficulty;
+    elapsedSec: number;
+    falls: number;
+    kills: number;
+    peakComboRank: ComboRank;
+    peakComboCount: number;
+    seed?: number;
+  }): ChapterClearOutcome {
+    const seed = opts.seed ?? ((Date.now() ^ (this.state.nextUid * 7919)) >>> 0);
+    const { save, outcome } = settleChapterVictory(this.state, { ...opts, seed });
+    this.commit(save);
+    return outcome;
+  }
+
+  /** Grants mid-battle 3D loot drops (Ember Shards, Sunfire Ore, small XP) immediately. */
+  awardFieldDrop(shards: number, ore: number, xp = 0): { leveledUp: boolean; newLevel: number } {
+    const beforeLv = levelFromXp(this.state.xp).level;
+    const next = cleanCampaignSave(this.state);
+    next.shards += Math.max(0, Math.floor(shards));
+    next.ore += Math.max(0, Math.floor(ore));
+    next.xp += Math.max(0, Math.floor(xp));
+    const afterLv = levelFromXp(next.xp).level;
+    this.commit(next);
+    return { leveledUp: afterLv > beforeLv, newLevel: afterLv };
+  }
+
+  openChest(chestId: string): ChestOpenResult | null {
+    const { save, result } = unsealPendingChest(this.state, chestId);
+    if (result) this.commit(save);
+    return result;
+  }
+
+  invest(id: TalentId): boolean {
+    const before = this.state.talents[id] ?? 0;
+    const next = investTalent(this.state, id);
+    if ((next.talents[id] ?? 0) > before) {
+      this.commit(next);
+      return true;
+    }
+    return false;
+  }
+
+  respec(): void {
+    this.commit(respecTalents(this.state));
+  }
+
+  equip(uid: string): void {
+    this.commit(equipRelic(this.state, uid));
+  }
+
+  temper(uid: string): boolean {
+    const { save, ok } = temperRelic(this.state, uid);
+    if (ok) this.commit(save);
+    return ok;
+  }
+
+  salvage(uid: string): { shards: number; ore: number } {
+    const { save, shards, ore } = salvageRelicItem(this.state, uid);
+    if (shards > 0 || ore > 0) this.commit(save);
+    return { shards, ore };
+  }
+
+  craftChest(tier: ChestTier): PendingChest | null {
+    const { save, chest } = craftChestAtForge(this.state, tier, (Date.now() >>> 0) || 17);
+    if (chest) this.commit(save);
+    return chest;
+  }
+
+  claimMilestone(id: string): boolean {
+    const { save, claimed } = claimStarMilestone(this.state, id);
+    if (claimed) this.commit(save);
+    return claimed;
+  }
+}

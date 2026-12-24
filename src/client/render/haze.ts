@@ -25,22 +25,31 @@ const chunks = THREE.ShaderChunk as Record<string, string>;
 chunks.fog_pars_vertex += /* glsl */ `
 #ifdef USE_FOG
   varying vec3 vHazeRay;
+  varying float vHazeWorldY;
 #endif`;
 // From the eye to this point, turned from the eye's frame into the world's.
+// Using cameraPosition.y + vHazeRay.y works identically across PBR, Sprite, Instanced, and custom ShaderMaterials
+// without depending on `transformed` or `modelMatrix`.
 chunks.fog_vertex += /* glsl */ `
 #ifdef USE_FOG
   vHazeRay = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
+  vHazeWorldY = cameraPosition.y + vHazeRay.y;
 #endif`;
 chunks.fog_pars_fragment += /* glsl */ `
 #ifdef USE_FOG
   varying vec3 vHazeRay;
+  varying float vHazeWorldY;
   uniform vec3 hazeSun;
   uniform vec4 hazeGlow;
 #endif`;
 chunks.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
+  // Subtle height-based atmospheric pooling: mist rests gently in low riverbeds, brooks, and volcanic moats
+  // while towers, battlements, and mountain ridges stand crisp against the sky.
+  float heightPool = 1.0 + 0.34 * exp( -max( 0.0, vHazeWorldY + 1.5 ) * 0.14 );
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+    float effDensity = fogDensity * heightPool;
+    float fogFactor = 1.0 - exp( - effDensity * effDensity * vFogDepth * vFogDepth );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif

@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import { MATCH_MAPS, RAID_MAPS } from '../maps';
+import {
+  CAMPAIGN_ACTS,
+  CAMPAIGN_CHAPTERS,
+  COMBO_RANKS,
+  ComboTracker,
+  MAX_CAMPAIGN_LEVEL,
+  PITY_RULES,
+  RELIC_TEMPLATE_BY_ID,
+  RELIC_TEMPLATES,
+  STAR_MILESTONES,
+  TALENT_IDS,
+  armorMitigation,
+  awardCampaignXp,
+  canInvestTalent,
+  claimStarMilestone,
+  cleanCampaignSave,
+  computeCampaignPower,
+  craftChestAtForge,
+  defaultCampaignSave,
+  equipRelic,
+  evaluateMissionStars,
+  forgeUpgradeCost,
+  instantiateRelic,
+  investTalent,
+  levelFromXp,
+  openReliquaryChest,
+  powerProfileOf,
+  respecTalents,
+  salvageRelicItem,
+  settleChapterVictory,
+  stepPrdProc,
+  temperRelic,
+  totalCampaignStars,
+  unsealPendingChest,
+  xpForLevel,
+} from './index';
+
+const ALL_MAPS = { ...MATCH_MAPS, ...RAID_MAPS };
+
+describe('Oathfire 6-Act / 12-Chapter Campaign Registry', () => {
+  it('defines 6 acts and 12 sequential chapters spanning all 6 realms with valid boss trophy relics', () => {
+    expect(CAMPAIGN_ACTS).toHaveLength(6);
+    expect(CAMPAIGN_CHAPTERS).toHaveLength(12);
+    const realms = new Set<string>();
+    for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+      const ch = CAMPAIGN_CHAPTERS[i]!;
+      expect(ch.index).toBe(i + 1);
+      expect(ALL_MAPS[ch.realmId]).toBeDefined();
+      expect(RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId]).toBeDefined();
+      expect(ch.briefing.length).toBeGreaterThanOrEqual(2);
+      expect(ch.rewards.xp).toBeGreaterThan(0);
+      realms.add(ch.realmId);
+    }
+    expect(realms.size).toBe(6);
+  });
+});
+
+describe('Polynomial XP, Hyperbolic EHP, PRD Crit & Oath Talent Constellation', () => {
+  it('follows monotonic polynomial XP curve up to Lv 50 and awards 1 talent point per level', () => {
+    let prev = 0;
+    for (let lv = 1; lv <= MAX_CAMPAIGN_LEVEL; lv++) {
+      const need = xpForLevel(lv);
+      expect(need).toBeGreaterThan(prev);
+      prev = need;
+    }
+    const lv1 = levelFromXp(0);
+    expect(lv1.level).toBe(1);
+    const award = awardCampaignXp(0, xpForLevel(1) + 40);
+    expect(award.prevLevel).toBe(1);
+    expect(award.newLevel).toBe(2);
+    expect(award.talentPointsGained).toBe(1);
+    expect(award.after.intoLevel).toBe(40);
+  });
+
+  it('computes exact linear EHP hyperbolic armor mitigation without ever reaching 100%', () => {
+    expect(armorMitigation(0)).toBe(0);
+    expect(armorMitigation(100)).toBeCloseTo(0.5, 5);
+    expect(armorMitigation(200)).toBeCloseTo(2 / 3, 5);
+    expect(armorMitigation(300)).toBeCloseTo(0.75, 5);
+    expect(armorMitigation(100_000)).toBeLessThan(1);
+  });
+
+  it('converges PRD crit rate cleanly across 10,000 strikes with bounded max drought', () => {
+    let seed = 424242;
+    const rng = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const state = { attempts: 0 };
+    let crits = 0;
+    let maxStreak = 0;
+    let streak = 0;
+    for (let i = 0; i < 10_000; i++) {
+      if (stepPrdProc(state, 0.25, rng())) {
+        crits++;
+        if (streak > maxStreak) maxStreak = streak;
+        streak = 0;
+      } else {
+        streak++;
+      }
+    }
+    const rate = crits / 10_000;
+    expect(rate).toBeGreaterThan(0.23);
+    expect(rate).toBeLessThan(0.27);
+    expect(maxStreak).toBeLessThanOrEqual(12);
+  });
+
+  it('enforces talent prerequisites, 4-bucket power caps, and 2pc/4pc Set Bonuses', () => {
+    expect(TALENT_IDS).toHaveLength(12);
+    expect(canInvestTalent(1, {}, 'emberstrike')).toBe(false);
+    expect(canInvestTalent(2, {}, 'emberstrike')).toBe(true);
+    expect(canInvestTalent(2, {}, 'sunderingEdge')).toBe(false);
+    expect(canInvestTalent(3, { emberstrike: 1 }, 'sunderingEdge')).toBe(true);
+
+    const basePower = computeCampaignPower(1, {}, {});
+    const setItems = RELIC_TEMPLATES.filter((t) => t.setId === 'cinderbound').slice(0, 4);
+    const equipped = {
+      weapon: instantiateRelic(setItems[0]!, 'legendary', 'u1', 0.5),
+      mantle: instantiateRelic(RELIC_TEMPLATE_BY_ID['mantle_quarry_hide']!, 'legendary', 'u2', 0.5),
+      signet: instantiateRelic(RELIC_TEMPLATE_BY_ID['signet_kiln_spark']!, 'legendary', 'u3', 0.5),
+      crown: instantiateRelic(RELIC_TEMPLATE_BY_ID['crown_cinder_laurel']!, 'legendary', 'u4', 0.5),
+    };
+    const loaded = computeCampaignPower(25, { emberstrike: 3, sunderingEdge: 3, keenEye: 3 }, equipped);
+    expect(loaded.powerScore).toBeGreaterThan(basePower.powerScore * 2);
+    expect(loaded.damageMult).toBeLessThanOrEqual(3.0);
+    expect(loaded.activeSets.some((s) => s.setId === 'cinderbound' && s.twoPiece && s.fourPiece)).toBe(true);
+  });
+});
+
+describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', () => {
+  it('enforces strict Legendary/Mythic Hard Pity ceilings and zero empty chests across 5,000 chests', () => {
+    const pity = { legendaryMisses: 0, mythicMisses: 0 };
+    let maxLegMiss = 0;
+    let maxMythMiss = 0;
+    let totalItems = 0;
+    let legendaries = 0;
+    let mythics = 0;
+    let uid = 1;
+
+    for (let i = 0; i < 5_000; i++) {
+      const res = openReliquaryChest({
+        tier: i % 4 === 0 ? 'sovereign' : i % 2 === 0 ? 'gilded' : 'iron',
+        seed: 9001 + i * 37,
+        pity,
+        uidCounter: uid,
+      });
+      uid = res.nextUidCounter;
+      expect(res.items.length).toBeGreaterThanOrEqual(2);
+      expect(Number.isFinite(res.bonusShards)).toBe(true);
+      if (pity.legendaryMisses > maxLegMiss) maxLegMiss = pity.legendaryMisses;
+      if (pity.mythicMisses > maxMythMiss) maxMythMiss = pity.mythicMisses;
+      for (const item of res.items) {
+        totalItems++;
+        if (item.rarity === 'legendary') legendaries++;
+        if (item.rarity === 'mythic') mythics++;
+      }
+    }
+
+    expect(totalItems).toBeGreaterThanOrEqual(10_000);
+    expect(maxLegMiss).toBeLessThan(PITY_RULES.legendaryHardCap);
+    expect(maxMythMiss).toBeLessThan(PITY_RULES.mythicHardCap);
+    expect(legendaries).toBeGreaterThan(400);
+    expect(mythics).toBeGreaterThan(200);
+  });
+
+  it('supports forging (+0 -> +10), salvaging, crafting chests, and full 12-chapter clear progression', () => {
+    let save = defaultCampaignSave();
+    expect(save.unopenedChests).toHaveLength(1);
+
+    // Open starter chest
+    const opened = unsealPendingChest(save, save.unopenedChests[0]!.id);
+    save = opened.save;
+    expect(opened.result).not.toBeNull();
+    expect(save.inventory.length).toBeGreaterThanOrEqual(3);
+
+    // Play through all 12 chapters sequentially
+    for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+      const ch = CAMPAIGN_CHAPTERS[i]!;
+      expect(save.chapters[ch.id]!.unlocked).toBe(true);
+      const settled = settleChapterVictory(save, {
+        chapterId: ch.id,
+        difficulty: i >= 10 ? 'heroic' : 'story',
+        elapsedSec: ch.starParSec - 30,
+        falls: 0,
+        kills: 18 + i * 3,
+        peakComboRank: 'S',
+        peakComboCount: 35,
+        seed: 700 + i * 19,
+      });
+      save = settled.save;
+      expect(settled.outcome.stars).toBe(3);
+      expect(settled.outcome.firstClear).toBe(true);
+    }
+
+    expect(totalCampaignStars(save)).toBe(36);
+    expect(levelFromXp(save.xp).level).toBeGreaterThanOrEqual(10);
+
+    // Claim Star Milestones
+    for (const ms of STAR_MILESTONES) {
+      const res = claimStarMilestone(save, ms.id);
+      expect(res.claimed).toBe(true);
+      save = res.save;
+    }
+
+    // Invest talents & respec
+    save = investTalent(save, 'emberstrike');
+    save = investTalent(save, 'sunderingEdge');
+    expect(save.talents.emberstrike).toBe(1);
+    expect(save.talents.sunderingEdge).toBe(1);
+
+    // Forge temper equipped weapon
+    const weaponUid = save.equipped.weapon!;
+    const beforeCost = forgeUpgradeCost(save.inventory.find((i) => i.uid === weaponUid)!);
+    expect(beforeCost).not.toBeNull();
+    const tempered = temperRelic(save, weaponUid);
+    expect(tempered.ok).toBe(true);
+    save = tempered.save;
+    expect(save.inventory.find((i) => i.uid === weaponUid)!.upgradeLevel).toBe(1);
+
+    // Craft chest & salvage unequipped item
+    const crafted = craftChestAtForge(save, 'gilded', 1234);
+    expect(crafted.chest).not.toBeNull();
+    save = crafted.save;
+
+    const unequipped = save.inventory.find((i) => save.equipped[i.slot] !== i.uid)!;
+    const salv = salvageRelicItem(save, unequipped.uid);
+    expect(salv.shards).toBeGreaterThan(0);
+    save = salv.save;
+
+    // Equip another item and verify clean round-trip serialization
+    save = equipRelic(save, weaponUid);
+    const roundTrip = cleanCampaignSave(JSON.parse(JSON.stringify(save)));
+    expect(totalCampaignStars(roundTrip)).toBe(36);
+    expect(powerProfileOf(roundTrip).powerScore).toBe(powerProfileOf(save).powerScore);
+
+    save = respecTalents(save);
+    expect(save.talents.emberstrike).toBeUndefined();
+  });
+});
+
+describe('Combo & Style Rank Engine + Star Evaluator', () => {
+  it('escalates from D through OATHBOUND on varied combat actions and decays smoothly', () => {
+    const combo = new ComboTracker();
+    expect(combo.snapshot().rank).toBe('D');
+    combo.record('detonation');
+    combo.record('oathstep');
+    combo.record('staggerBreak');
+    combo.record('bossPhase');
+    for (let i = 0; i < 12; i++) combo.record('kill');
+    const snap = combo.snapshot();
+    expect(snap.rank).toBe('OATHBOUND');
+    expect(snap.rewardMult).toBe(2.5);
+    expect(COMBO_RANKS).toContain(snap.peakRank);
+
+    combo.onDamaged(true);
+    expect(combo.snapshot().score).toBeLessThan(snap.score);
+    combo.step(10);
+    expect(combo.snapshot().rank).toBe('D');
+    expect(combo.snapshot().peakRank).toBe('OATHBOUND');
+
+    const stars3 = evaluateMissionStars({ elapsedSec: 200, parSec: 260, falls: 0, peakRank: 'S' });
+    expect(stars3.stars).toBe(3);
+    const stars1 = evaluateMissionStars({ elapsedSec: 500, parSec: 260, falls: 5, peakRank: 'C' });
+    expect(stars1.stars).toBe(1);
+  });
+});

@@ -1,0 +1,509 @@
+// Oathfire Campaign Persistent Save Schema, Sanitization, Merge, Star Milestones & Clear Settlement.
+// Pure deterministic state transitions — zero browser/DOM imports.
+
+import { isObject, wholeUpTo } from '../checks';
+import {
+  CAMPAIGN_CHAPTERS,
+  CAMPAIGN_DIFFICULTIES,
+  type CampaignDifficulty,
+  type ChestTier,
+  chapterById,
+  nextChapterAfter,
+} from './chapters';
+import { type ComboRank, COMBO_RANKS, comboRankIndex, evaluateMissionStars } from './combo';
+import {
+  TALENT_IDS,
+  type TalentId,
+  awardCampaignXp,
+  canInvestTalent,
+  computeCampaignPower,
+  levelFromXp,
+} from './progression';
+import {
+  CRAFT_CHEST_COSTS,
+  type ChestOpenResult,
+  type PityState,
+  RELIC_RARITIES,
+  RELIC_SLOTS,
+  RELIC_TEMPLATE_BY_ID,
+  type RelicItem,
+  type RelicRarity,
+  type RelicSlot,
+  forgeUpgradeCost,
+  instantiateRelic,
+  openReliquaryChest,
+  rarityIndex,
+  salvageYield,
+} from './relics';
+
+export const CAMPAIGN_SAVE_VERSION = 1;
+export const MAX_INVENTORY_ITEMS = 120;
+
+export interface ChapterRecord {
+  unlocked: boolean;
+  bestStars: 0 | 1 | 2 | 3;
+  clearedDifficulties: CampaignDifficulty[];
+  bestComboRank: ComboRank;
+  bestTimeSec: number | null;
+  clears: number;
+}
+
+export interface PendingChest {
+  readonly id: string;
+  readonly tier: ChestTier;
+  readonly label: string;
+  readonly seed: number;
+  readonly guaranteedTemplateId?: string;
+}
+
+export interface CampaignSave {
+  version: number;
+  xp: number;
+  shards: number;
+  ore: number;
+  seals: number;
+  talents: Partial<Record<TalentId, number>>;
+  inventory: RelicItem[];
+  equipped: Partial<Record<RelicSlot, string>>;
+  chapters: Record<string, ChapterRecord>;
+  unopenedChests: PendingChest[];
+  pity: PityState;
+  claimedMilestones: string[];
+  totalKills: number;
+  bossesSlain: number;
+  highestCombo: number;
+  nextUid: number;
+  lastChapterId: string;
+  lastDifficulty: CampaignDifficulty;
+}
+
+export interface StarMilestone {
+  readonly id: string;
+  readonly starsRequired: number;
+  readonly title: string;
+  readonly shards: number;
+  readonly ore: number;
+  readonly seals: number;
+  readonly chestTier: ChestTier;
+}
+
+export const STAR_MILESTONES: readonly StarMilestone[] = Object.freeze([
+  { id: 'ms_03', starsRequired: 3, title: 'Lantern Bearer', shards: 250, ore: 30, seals: 1, chestTier: 'iron' },
+  { id: 'ms_06', starsRequired: 6, title: 'Span Defender', shards: 400, ore: 55, seals: 2, chestTier: 'gilded' },
+  { id: 'ms_12', starsRequired: 12, title: 'Abbey Liberator', shards: 650, ore: 90, seals: 3, chestTier: 'gilded' },
+  { id: 'ms_18', starsRequired: 18, title: 'Harvest Champion', shards: 900, ore: 130, seals: 4, chestTier: 'sovereign' },
+  { id: 'ms_24', starsRequired: 24, title: 'Root Warden', shards: 1200, ore: 180, seals: 6, chestTier: 'sovereign' },
+  { id: 'ms_30', starsRequired: 30, title: 'Quarry Breaker', shards: 1600, ore: 240, seals: 8, chestTier: 'mythic' },
+  { id: 'ms_36', starsRequired: 36, title: 'Oathbound Sovereign', shards: 2500, ore: 400, seals: 15, chestTier: 'mythic' },
+]);
+
+export const defaultCampaignSave = (): CampaignSave => {
+  const chapters: Record<string, ChapterRecord> = {};
+  for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+    const ch = CAMPAIGN_CHAPTERS[i]!;
+    chapters[ch.id] = {
+      unlocked: i === 0,
+      bestStars: 0,
+      clearedDifficulties: [],
+      bestComboRank: 'D',
+      bestTimeSec: null,
+      clears: 0,
+    };
+  }
+  const starterCrest = instantiateRelic(RELIC_TEMPLATE_BY_ID['crest_sun_edge']!, 'common', 'rel_1', 0.5);
+  return {
+    version: CAMPAIGN_SAVE_VERSION,
+    xp: 0,
+    shards: 180,
+    ore: 20,
+    seals: 0,
+    talents: {},
+    inventory: [starterCrest],
+    equipped: { weapon: starterCrest.uid },
+    chapters,
+    unopenedChests: [
+      { id: 'chest_welcome', tier: 'iron', label: 'Keeper Supply Reliquary', seed: 104729 },
+    ],
+    pity: { legendaryMisses: 0, mythicMisses: 0 },
+    claimedMilestones: [],
+    totalKills: 0,
+    bossesSlain: 0,
+    highestCombo: 0,
+    nextUid: 10,
+    lastChapterId: CAMPAIGN_CHAPTERS[0]!.id,
+    lastDifficulty: 'story',
+  };
+};
+
+export const totalCampaignStars = (save: CampaignSave): number => {
+  let sum = 0;
+  for (const ch of CAMPAIGN_CHAPTERS) sum += save.chapters[ch.id]?.bestStars ?? 0;
+  return sum;
+};
+
+export const equippedRelicMap = (save: CampaignSave): Partial<Record<RelicSlot, RelicItem | null>> => {
+  const byUid = new Map(save.inventory.map((i) => [i.uid, i]));
+  const out: Partial<Record<RelicSlot, RelicItem | null>> = {};
+  for (const slot of RELIC_SLOTS) {
+    const uid = save.equipped[slot];
+    out[slot] = uid ? (byUid.get(uid) ?? null) : null;
+  }
+  return out;
+};
+
+export const powerProfileOf = (save: CampaignSave) => {
+  const lv = levelFromXp(save.xp).level;
+  return computeCampaignPower(lv, save.talents, equippedRelicMap(save));
+};
+
+export interface ChapterClearOutcome {
+  readonly chapterId: string;
+  readonly difficulty: CampaignDifficulty;
+  readonly stars: 1 | 2 | 3;
+  readonly starReasons: readonly string[];
+  readonly firstClear: boolean;
+  readonly unlockedNextChapterId: string | null;
+  readonly xpAward: ReturnType<typeof awardCampaignXp>;
+  readonly shardsGained: number;
+  readonly oreGained: number;
+  readonly sealsGained: number;
+  readonly chestAwarded: PendingChest;
+}
+
+/** Settles a victorious Campaign Chapter run into `save` (mutating a cloned copy and returning both). */
+export const settleChapterVictory = (
+  save: CampaignSave,
+  opts: {
+    chapterId: string;
+    difficulty: CampaignDifficulty;
+    elapsedSec: number;
+    falls: number;
+    kills: number;
+    peakComboRank: ComboRank;
+    peakComboCount: number;
+    seed: number;
+  },
+): { save: CampaignSave; outcome: ChapterClearOutcome } => {
+  const next = cleanCampaignSave(save);
+  const ch = chapterById(opts.chapterId);
+  const diff = CAMPAIGN_DIFFICULTIES[opts.difficulty];
+  const power = powerProfileOf(next);
+  const starEval = evaluateMissionStars({
+    elapsedSec: opts.elapsedSec,
+    parSec: ch.starParSec,
+    falls: opts.falls,
+    peakRank: opts.peakComboRank,
+  });
+
+  const rec = next.chapters[ch.id]!;
+  const firstClear = rec.clears === 0;
+  rec.unlocked = true;
+  rec.clears += 1;
+  if (starEval.stars > rec.bestStars) rec.bestStars = starEval.stars;
+  if (!rec.clearedDifficulties.includes(opts.difficulty)) rec.clearedDifficulties.push(opts.difficulty);
+  if (comboRankIndex(opts.peakComboRank) > comboRankIndex(rec.bestComboRank)) rec.bestComboRank = opts.peakComboRank;
+  if (rec.bestTimeSec === null || opts.elapsedSec < rec.bestTimeSec) rec.bestTimeSec = Math.round(opts.elapsedSec);
+
+  let unlockedNextChapterId: string | null = null;
+  const following = nextChapterAfter(ch.id);
+  if (following && !next.chapters[following.id]!.unlocked) {
+    next.chapters[following.id]!.unlocked = true;
+    unlockedNextChapterId = following.id;
+  }
+
+  const comboBonus = 1 + comboRankIndex(opts.peakComboRank) * 0.1;
+  const starBonus = 1 + (starEval.stars - 1) * 0.15;
+  const firstBonus = firstClear ? 1.35 : 1.0;
+
+  const xpGained = Math.round(ch.rewards.xp * diff.xpMult * comboBonus * starBonus * firstBonus);
+  const shardsGained = Math.round(ch.rewards.shards * diff.shardMult * comboBonus * (1 + power.shardBonus));
+  const oreGained = Math.round(ch.rewards.ore * diff.oreMult * starBonus);
+  const sealsGained = (firstClear ? ch.rewards.seals : Math.max(1, Math.floor(ch.rewards.seals / 2))) + diff.sealBonus;
+
+  const xpAward = awardCampaignXp(next.xp, xpGained);
+  next.xp = xpAward.after.totalXp;
+  next.shards += shardsGained;
+  next.ore += oreGained;
+  next.seals += sealsGained;
+  next.totalKills += Math.max(0, Math.floor(opts.kills));
+  next.bossesSlain += 1;
+  if (opts.peakComboCount > next.highestCombo) next.highestCombo = opts.peakComboCount;
+  next.lastChapterId = unlockedNextChapterId ?? ch.id;
+  next.lastDifficulty = opts.difficulty;
+
+  const upgradedTier: ChestTier =
+    opts.difficulty === 'mythic'
+      ? 'mythic'
+      : opts.difficulty === 'heroic' && ch.rewards.chestTier === 'iron'
+        ? 'gilded'
+        : ch.rewards.chestTier;
+
+  const chestAwarded: PendingChest = {
+    id: `chest_${++next.nextUid}`,
+    tier: upgradedTier,
+    label: `${ch.boss.name} Reliquary`,
+    seed: (opts.seed ^ (next.nextUid * 2654435761)) >>> 0,
+    ...(firstClear || opts.difficulty === 'mythic' ? { guaranteedTemplateId: ch.boss.trophyRelicTemplateId } : {}),
+  };
+  next.unopenedChests.push(chestAwarded);
+
+  return {
+    save: next,
+    outcome: {
+      chapterId: ch.id,
+      difficulty: opts.difficulty,
+      stars: starEval.stars,
+      starReasons: starEval.reasons,
+      firstClear,
+      unlockedNextChapterId,
+      xpAward,
+      shardsGained,
+      oreGained,
+      sealsGained,
+      chestAwarded,
+    },
+  };
+};
+
+/** Opens a queued Reliquary Chest from `save.unopenedChests` and adds its loot to inventory. */
+export const unsealPendingChest = (
+  save: CampaignSave,
+  chestId: string,
+): { save: CampaignSave; result: ChestOpenResult | null } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.unopenedChests.findIndex((c) => c.id === chestId);
+  if (idx < 0) return { save: next, result: null };
+  const [chest] = next.unopenedChests.splice(idx, 1);
+  const power = powerProfileOf(next);
+  const result = openReliquaryChest({
+    tier: chest!.tier,
+    seed: chest!.seed,
+    pity: next.pity,
+    uidCounter: next.nextUid,
+    luckBoost: power.rarityLuck,
+    guaranteedTemplateId: chest!.guaranteedTemplateId,
+  });
+  next.nextUid = result.nextUidCounter;
+  next.shards += result.bonusShards;
+  next.ore += result.bonusOre;
+  for (const item of result.items) {
+    if (next.inventory.length < MAX_INVENTORY_ITEMS) {
+      next.inventory.push(item);
+    } else {
+      const y = salvageYield(item);
+      next.shards += y.shards;
+      next.ore += y.ore;
+    }
+  }
+  return { save: next, result };
+};
+
+export const investTalent = (save: CampaignSave, id: TalentId): CampaignSave => {
+  const next = cleanCampaignSave(save);
+  const lv = levelFromXp(next.xp).level;
+  if (!canInvestTalent(lv, next.talents, id)) return next;
+  next.talents[id] = (next.talents[id] ?? 0) + 1;
+  return next;
+};
+
+export const respecTalents = (save: CampaignSave): CampaignSave => {
+  const next = cleanCampaignSave(save);
+  next.talents = {};
+  return next;
+};
+
+export const equipRelic = (save: CampaignSave, uid: string): CampaignSave => {
+  const next = cleanCampaignSave(save);
+  const item = next.inventory.find((i) => i.uid === uid);
+  if (!item) return next;
+  next.equipped[item.slot] = item.uid;
+  return next;
+};
+
+export const temperRelic = (save: CampaignSave, uid: string): { save: CampaignSave; ok: boolean } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, ok: false };
+  const item = next.inventory[idx]!;
+  const cost = forgeUpgradeCost(item);
+  if (!cost) return { save: next, ok: false };
+  if (next.shards < cost.shards || next.ore < cost.ore || next.seals < cost.seals) return { save: next, ok: false };
+  next.shards -= cost.shards;
+  next.ore -= cost.ore;
+  next.seals -= cost.seals;
+  next.inventory[idx] = { ...item, upgradeLevel: item.upgradeLevel + 1 };
+  return { save: next, ok: true };
+};
+
+export const salvageRelicItem = (save: CampaignSave, uid: string): { save: CampaignSave; shards: number; ore: number } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, shards: 0, ore: 0 };
+  const item = next.inventory[idx]!;
+  if (next.equipped[item.slot] === item.uid) return { save: next, shards: 0, ore: 0 };
+  const y = salvageYield(item);
+  next.inventory.splice(idx, 1);
+  next.shards += y.shards;
+  next.ore += y.ore;
+  return { save: next, ...y };
+};
+
+export const craftChestAtForge = (save: CampaignSave, tier: ChestTier, seed: number): { save: CampaignSave; chest: PendingChest | null } => {
+  const next = cleanCampaignSave(save);
+  const cost = CRAFT_CHEST_COSTS[tier];
+  if (next.shards < cost.shards || next.ore < cost.ore || next.seals < cost.seals) return { save: next, chest: null };
+  next.shards -= cost.shards;
+  next.ore -= cost.ore;
+  next.seals -= cost.seals;
+  const chest: PendingChest = {
+    id: `chest_${++next.nextUid}`,
+    tier,
+    label: `Forged ${tier[0]!.toUpperCase()}${tier.slice(1)} Reliquary`,
+    seed: (seed ^ (next.nextUid * 1597334677)) >>> 0,
+  };
+  next.unopenedChests.push(chest);
+  return { save: next, chest };
+};
+
+export const claimStarMilestone = (save: CampaignSave, milestoneId: string): { save: CampaignSave; claimed: boolean } => {
+  const next = cleanCampaignSave(save);
+  const ms = STAR_MILESTONES.find((m) => m.id === milestoneId);
+  if (!ms || next.claimedMilestones.includes(ms.id)) return { save: next, claimed: false };
+  if (totalCampaignStars(next) < ms.starsRequired) return { save: next, claimed: false };
+  next.claimedMilestones.push(ms.id);
+  next.shards += ms.shards;
+  next.ore += ms.ore;
+  next.seals += ms.seals;
+  next.unopenedChests.push({
+    id: `chest_${++next.nextUid}`,
+    tier: ms.chestTier,
+    label: `${ms.title} Trophy Reliquary`,
+    seed: (ms.starsRequired * 7919 + next.nextUid * 104729) >>> 0,
+  });
+  return { save: next, claimed: true };
+};
+
+/** Sanitizes untrusted JSON into a valid, bounded `CampaignSave`. */
+export const cleanCampaignSave = (raw: unknown): CampaignSave => {
+  const out = defaultCampaignSave();
+  if (!isObject(raw)) return out;
+
+  out.xp = wholeUpTo(raw.xp, 1e9);
+  out.shards = wholeUpTo(raw.shards, 1e9);
+  out.ore = wholeUpTo(raw.ore, 1e9);
+  out.seals = wholeUpTo(raw.seals, 1e9);
+  out.totalKills = wholeUpTo(raw.totalKills, 1e9);
+  out.bossesSlain = wholeUpTo(raw.bossesSlain, 1e9);
+  out.highestCombo = wholeUpTo(raw.highestCombo, 1e6);
+  out.nextUid = Math.max(10, wholeUpTo(raw.nextUid, 1e9));
+
+  if (typeof raw.lastChapterId === 'string' && out.chapters[raw.lastChapterId]) {
+    out.lastChapterId = raw.lastChapterId;
+  }
+  if (raw.lastDifficulty === 'story' || raw.lastDifficulty === 'heroic' || raw.lastDifficulty === 'mythic') {
+    out.lastDifficulty = raw.lastDifficulty;
+  }
+
+  if (isObject(raw.talents)) {
+    for (const id of TALENT_IDS) {
+      const v = wholeUpTo(raw.talents[id], 3);
+      if (v > 0) out.talents[id] = v;
+    }
+  }
+
+  if (Array.isArray(raw.inventory)) {
+    const cleanItems: RelicItem[] = [];
+    const seenUid = new Set<string>();
+    for (const entry of raw.inventory) {
+      if (cleanItems.length >= MAX_INVENTORY_ITEMS || !isObject(entry)) continue;
+      const uid = typeof entry.uid === 'string' && entry.uid.length > 0 && entry.uid.length < 48 ? entry.uid : null;
+      const tpl = typeof entry.templateId === 'string' ? RELIC_TEMPLATE_BY_ID[entry.templateId] : undefined;
+      const rarity = typeof entry.rarity === 'string' && (RELIC_RARITIES as readonly string[]).includes(entry.rarity) ? (entry.rarity as RelicRarity) : null;
+      if (!uid || seenUid.has(uid) || !tpl || !rarity) continue;
+      seenUid.add(uid);
+      const base = instantiateRelic(tpl, rarity, uid, 0.5);
+      const upgradeLevel = wholeUpTo(entry.upgradeLevel, 10);
+      cleanItems.push({ ...base, upgradeLevel });
+    }
+    if (cleanItems.length > 0) out.inventory = cleanItems;
+  }
+
+  out.equipped = {};
+  if (isObject(raw.equipped)) {
+    const validUids = new Set(out.inventory.map((i) => i.uid));
+    for (const slot of RELIC_SLOTS) {
+      const uid = raw.equipped[slot];
+      if (typeof uid === 'string' && validUids.has(uid)) {
+        const match = out.inventory.find((i) => i.uid === uid);
+        if (match && match.slot === slot) out.equipped[slot] = uid;
+      }
+    }
+  }
+
+  if (isObject(raw.chapters)) {
+    for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+      const ch = CAMPAIGN_CHAPTERS[i]!;
+      const c = raw.chapters[ch.id];
+      if (!isObject(c)) continue;
+      const bestStars = Math.min(3, wholeUpTo(c.bestStars, 3)) as 0 | 1 | 2 | 3;
+      const diffs = Array.isArray(c.clearedDifficulties)
+        ? [...new Set(c.clearedDifficulties.filter((d): d is CampaignDifficulty => d === 'story' || d === 'heroic' || d === 'mythic'))]
+        : [];
+      const rank = typeof c.bestComboRank === 'string' && (COMBO_RANKS as readonly string[]).includes(c.bestComboRank)
+        ? (c.bestComboRank as ComboRank)
+        : 'D';
+      const time = typeof c.bestTimeSec === 'number' && Number.isFinite(c.bestTimeSec) && c.bestTimeSec > 0 && c.bestTimeSec < 36000
+        ? Math.round(c.bestTimeSec)
+        : null;
+      out.chapters[ch.id] = {
+        unlocked: i === 0 || Boolean(c.unlocked) || bestStars > 0,
+        bestStars,
+        clearedDifficulties: diffs,
+        bestComboRank: rank,
+        bestTimeSec: time,
+        clears: wholeUpTo(c.clears, 1e6),
+      };
+    }
+  }
+
+  if (Array.isArray(raw.unopenedChests)) {
+    out.unopenedChests = [];
+    for (const c of raw.unopenedChests) {
+      if (out.unopenedChests.length >= 24 || !isObject(c)) continue;
+      const tier = c.tier === 'iron' || c.tier === 'gilded' || c.tier === 'sovereign' || c.tier === 'mythic' ? c.tier : null;
+      const id = typeof c.id === 'string' && c.id.length > 0 && c.id.length < 48 ? c.id : null;
+      const label = typeof c.label === 'string' && c.label.length > 0 && c.label.length < 80 ? c.label : 'Reliquary Chest';
+      if (!tier || !id) continue;
+      out.unopenedChests.push({
+        id,
+        tier,
+        label,
+        seed: wholeUpTo(c.seed, 0xffffffff),
+        ...(typeof c.guaranteedTemplateId === 'string' && RELIC_TEMPLATE_BY_ID[c.guaranteedTemplateId]
+          ? { guaranteedTemplateId: c.guaranteedTemplateId }
+          : {}),
+      });
+    }
+  }
+
+  if (isObject(raw.pity)) {
+    out.pity = {
+      legendaryMisses: wholeUpTo(raw.pity.legendaryMisses, 50),
+      mythicMisses: wholeUpTo(raw.pity.mythicMisses, 50),
+    };
+  }
+
+  if (Array.isArray(raw.claimedMilestones)) {
+    const validMs = new Set(STAR_MILESTONES.map((m) => m.id));
+    out.claimedMilestones = [...new Set(raw.claimedMilestones.filter((id): id is string => typeof id === 'string' && validMs.has(id)))];
+  }
+
+  return out;
+};
+
+export const bestRelicInSlot = (save: CampaignSave, slot: RelicSlot): RelicItem | null => {
+  const candidates = save.inventory.filter((i) => i.slot === slot);
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity) || b.upgradeLevel - a.upgradeLevel);
+  return candidates[0] ?? null;
+};

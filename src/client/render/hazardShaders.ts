@@ -157,9 +157,12 @@ export interface TelegraphDecalOptions {
 
 const TELEGRAPH_VERT = /* glsl */ `
 varying vec2 vUv;
+varying vec3 vViewVec;
 void main() {
   vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vViewVec = -mv.xyz;
+  gl_Position = projectionMatrix * mv;
 }
 `;
 
@@ -174,12 +177,21 @@ uniform float uOpacity;
 uniform vec3 uColor;
 uniform vec3 uHotColor;
 varying vec2 vUv;
+varying vec3 vViewVec;
 
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float r = length(p);
   float prog = clamp(uProgress, 0.0, 1.0);
   float shape = floor(uShape + 0.5);
+
+  // Prevent 1-pixel bright horizon line artifacts when a ground telegraph is viewed edge-on from afar.
+  float viewDist = length(vViewVec);
+  vec3 viewDir = viewDist > 1e-4 ? (vViewVec / viewDist) : vec3(0.0, 1.0, 0.0);
+  float grazingFade = smoothstep(0.035, 0.16, abs(viewDir.y));
+  float distFade = 1.0 - smoothstep(42.0, 74.0, viewDist);
+  float visFade = grazingFade * distFade;
+  if (visFade < 0.01) discard;
 
   float mask = 0.0;
   float border = 0.0;
@@ -241,7 +253,7 @@ void main() {
   // Dark ink backing under border & stripes keeps contrast sharp on sunlit golden stone.
   float baseAlpha = mask * (0.18 + 0.16 * stripe);
   float fillAlpha = fillMask * (0.34 + 0.24 * stripe + 0.18 * imminent);
-  float alpha = clamp((baseAlpha + fillAlpha + border * 0.88 + waveFront * 0.72) * uOpacity, 0.0, 0.96);
+  float alpha = clamp((baseAlpha + fillAlpha + border * 0.88 + waveFront * 0.72) * uOpacity * visFade, 0.0, 0.96);
 
   vec3 darkInk = vec3(0.06, 0.04, 0.03);
   vec3 fillCol = mix(darkInk, uColor * (1.05 + 0.35 * imminent), 0.42 + 0.58 * stripe);
@@ -359,23 +371,25 @@ void main() {
   float y = clamp(vUv.y, 0.0, 1.0);
   float rise = uTime * uSpeed;
 
-  // Dual helical rising wind-thermal ribbons + fine buoyant turbulence.
-  float strandA = pow(0.5 + 0.5 * sin(vUv.x * 18.84956 + y * 9.5 - rise * 4.2), 5.0);
-  float strandB = pow(0.5 + 0.5 * sin(vUv.x * 31.4159 - y * 6.5 - rise * 5.6), 7.0);
-  vec4 n = texture2D(billowMap, vec2(vUv.x * 2.4 + y * 0.45, y * 1.6 - rise * 0.65));
-  float wisps = smoothstep(0.26, 0.84, n.r * 0.55 + n.g * 0.45);
+  // Sleek helical rising thermal wind ribbons & rising ember motes (zero solid curtain blowout).
+  float strandA = pow(max(0.0, 0.5 + 0.5 * sin(vUv.x * 18.84956 + y * 11.0 - rise * 4.4)), 9.5);
+  float strandB = pow(max(0.0, 0.5 + 0.5 * sin(vUv.x * 31.4159 - y * 8.0 - rise * 5.8)), 13.0);
+  vec4 n = texture2D(billowMap, vec2(vUv.x * 3.0 + y * 0.35, y * 1.9 - rise * 0.85));
+  float spark = smoothstep(0.76, 0.96, n.r * n.g * 1.65);
+  float airVeil = smoothstep(0.42, 0.88, n.b) * 0.12;
 
-  // Soft silhouette fade on cylinder walls + smooth ground/crest taper.
+  // Soft silhouette fade on cylinder walls + smooth ground/crest taper so no hard cylinder edge shows.
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-  float edgeSoft = smoothstep(0.06, 0.58, facing);
-  float verticalFade = smoothstep(0.0, 0.16, y) * (1.0 - smoothstep(0.72, 1.0, y));
+  float edgeSoft = pow(smoothstep(0.14, 0.76, facing), 1.35);
+  float verticalFade = smoothstep(0.0, 0.2, y) * (1.0 - smoothstep(0.68, 1.0, y));
 
-  float body = (strandA * 0.75 + strandB * 0.55 + wisps * 0.32) * edgeSoft * verticalFade;
-  float alpha = clamp(body * uIntensity, 0.0, 0.82);
-  if (alpha < 0.005) discard;
+  float body = (strandA * 0.62 + strandB * 0.44 + spark * 0.78 + airVeil) * edgeSoft * verticalFade;
+  float alpha = clamp(body * uIntensity * 0.58, 0.0, 0.55);
+  if (alpha < 0.004) discard;
 
-  vec3 col = mix(uTint, uHot, clamp(strandA * 0.65 + y * 0.35, 0.0, 1.0));
-  gl_FragColor = vec4(col * (1.0 + strandB * 0.55), alpha);
+  vec3 col = mix(uTint, uHot, clamp(strandA * 0.55 + spark * 0.85 + y * 0.25, 0.0, 1.0));
+  // Premultiply by alpha for clean AdditiveBlending without blowing out into solid white X-blobs.
+  gl_FragColor = vec4(col * alpha * (0.95 + spark * 0.65), alpha);
 }
 `;
 

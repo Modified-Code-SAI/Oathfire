@@ -35,6 +35,7 @@ import { type WorldShade, bakeWorldShade, showWorldShade } from './worldShade';
 import { setHeroDarks, setHeroRelief } from './heroSurface';
 import { DEFAULT_MOOD, type Mood } from './mood';
 import {
+  type BossVisualStyle,
   RaidActors,
   type RaidSceneState,
   type RaidSealRenderState,
@@ -129,6 +130,7 @@ export interface RaidDetonationInput {
 /** Per-frame input bundle for `RealWorldVisuals.syncRaidVisuals()`. */
 export interface RaidVisualsFrame {
   readonly raid?: RaidSceneState | RaidSnapshot | null;
+  readonly bossStyle?: BossVisualStyle | null;
   readonly shrines?: readonly (RaidShrineRenderState | EmberSurgeShrine)[];
   readonly telegraphs?: readonly RaidTelegraphInput[];
   readonly updrafts?: readonly RaidUpdraftInput[];
@@ -164,6 +166,7 @@ const toRaidSceneState = (
   raid: RaidSceneState | RaidSnapshot | null | undefined,
   extraShrines: readonly (RaidShrineRenderState | EmberSurgeShrine)[] | undefined,
   friendTeam: number,
+  bossStyle?: BossVisualStyle | null,
 ): RaidSceneState | null => {
   const shrines: RaidShrineRenderState[] = [];
   if (extraShrines) {
@@ -202,6 +205,7 @@ const toRaidSceneState = (
     const showBoss = snap.stage === 'boss' || snap.stage === 'extraction' || snap.stage === 'victory' || snap.stage === 'defeat';
     return {
       boss: showBoss ? snap.boss : null,
+      bossStyle: bossStyle ?? null,
       mobs: snap.mobs,
       shrines,
       seals,
@@ -211,6 +215,7 @@ const toRaidSceneState = (
   const sceneState = raid as RaidSceneState;
   return {
     ...sceneState,
+    bossStyle: bossStyle ?? sceneState.bossStyle ?? null,
     shrines: shrines.length > 0 ? [...(sceneState.shrines ?? []), ...shrines] : sceneState.shrines,
     friendTeam: sceneState.friendTeam ?? friendTeam,
   };
@@ -269,7 +274,7 @@ export class RaidOverlay {
     const friendTeam = frame.friendTeam ?? 0;
 
     // 1. Raid Actors (Boss, up to 16 Mobs, Shrines, Seals) — strictly lazy!
-    const sceneState = toRaidSceneState(frame.raid, frame.shrines, friendTeam);
+    const sceneState = toRaidSceneState(frame.raid, frame.shrines, friendTeam, frame.bossStyle);
     if (sceneState) {
       this.ensureActors().sync(sceneState, frame.alpha ?? 1, dt);
     } else if (this.actors) {
@@ -511,10 +516,10 @@ export const buildCrucibleHazards = (): {
 
   CRUCIBLE_LAYOUT.updrafts.forEach((spot, idx) => {
     const ribbon = createUpdraftRibbonMesh(CRUCIBLE_LAYOUT.updraftRadius, CRUCIBLE_LAYOUT.updraftHeight, {
-      tint: 0xffd699,
-      hot: 0xfff5dc,
-      speed: 1.55,
-      intensity: 0.78,
+      tint: 0xff9a44,
+      hot: 0xffe4a8,
+      speed: 1.65,
+      intensity: 0.62,
     });
     ribbon.name = `crucible_updraft_${idx}`;
     ribbon.position.set(spot.x, spot.y, spot.z);
@@ -673,34 +678,52 @@ const makeEmberMotes = (strength: number, count = 720, seed = 41): { points: THR
   };
 };
 
-let sharedBrazierHaloMat: THREE.MeshBasicMaterial | null = null;
-const brazierHaloMaterial = (): THREE.MeshBasicMaterial => {
+let sharedBrazierHaloMat: THREE.ShaderMaterial | null = null;
+/**
+ * Custom GLSL Gaussian light-pool shader (`lightPoolFalloff(r, sigma = 0.42)` from v02-02)
+ * with exact zero value & zero slope at `r = 1.0`, eliminating hard glowing circle edges
+ * while carrying warm firelight atmosphere even on Low quality tiers.
+ */
+const brazierHaloMaterial = (): THREE.ShaderMaterial => {
   if (!sharedBrazierHaloMat) {
-    let map: THREE.CanvasTexture | null = null;
-    if (typeof document !== 'undefined') {
-      const c = document.createElement('canvas');
-      c.width = c.height = 64;
-      const ctx = c.getContext('2d');
-      if (ctx) {
-        const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-        g.addColorStop(0, 'rgba(255, 168, 72, 0.55)');
-        g.addColorStop(0.38, 'rgba(255, 118, 36, 0.24)');
-        g.addColorStop(1, 'rgba(255, 80, 16, 0.0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, 64, 64);
-        map = new THREE.CanvasTexture(c);
-        map.colorSpace = THREE.SRGBColorSpace;
-      }
-    }
-    sharedBrazierHaloMat = new THREE.MeshBasicMaterial({
-      map,
-      color: 0xffa654,
+    sharedBrazierHaloMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(1.0, 0.56, 0.2) },
+        uStrength: { value: 0.52 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          #ifdef USE_INSTANCING
+            vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+          #else
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+          #endif
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          float r = length(vUv * 2.0 - 1.0);
+          if (r >= 1.0) discard;
+          float gauss = exp(-(r * r) / (2.0 * 0.42 * 0.42));
+          float taper = 1.0 - smoothstep(0.5, 1.0, r);
+          float k = gauss * taper * uStrength;
+          if (k < 0.003) discard;
+          gl_FragColor = vec4(uColor * k, k);
+        }
+      `,
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     sharedBrazierHaloMat.name = 'brazier-bounce';
   }
@@ -1524,19 +1547,38 @@ export const buildRealWorld = (
         break;
       }
       case 'lowwall':
+        // Grounded base plinth dado kills naked 90-degree wall-to-cobblestone joins.
+        solid.add('dressed', box(w + 0.14, 0.22, d + 0.14), V(p.x, p.y - h / 2 + 0.11, p.z), { tint: 0xc2b8aa });
         solid.add('wall', box(w, h - 0.14, d), V(p.x, p.y - 0.07, p.z), { gradient: [0.84, 1] });
-        solid.add('dressed', box(w + 0.12, 0.15, d + 0.14), V(p.x, p.y + piece.half.y - 0.075, p.z), {});
+        solid.add('dressed', box(w + 0.14, 0.16, d + 0.16), V(p.x, p.y + piece.half.y - 0.08, p.z), {});
         break;
       case 'pillar': {
         const foot = p.y - h / 2;
-        solid.add('dressed', box(w + 0.2, 0.36, d + 0.2), V(p.x, foot + 0.18, p.z), { tint: 0xd6cfc3 });
-        solid.add('wall', box(w, h - 0.6, d), V(p.x, foot + 0.36 + (h - 0.6) / 2, p.z), { gradient: [0.84, 1.02] });
-        solid.add('dressed', box(w + 0.18, 0.24, d + 0.18), V(p.x, foot + h - 0.12, p.z), {});
+        // Tiered gothic pedestal skirt + chamfer collar + cornice capital eliminate boxy rectangle silhouettes.
+        solid.add('dressed', box(w + 0.44, 0.22, d + 0.44), V(p.x, foot + 0.11, p.z), { tint: 0xc0b6a8 });
+        solid.add('dressed', box(w + 0.24, 0.34, d + 0.24), V(p.x, foot + 0.36, p.z), { tint: 0xd4ccbe });
+        solid.add('wall', box(w, Math.max(0.2, h - 0.72), d), V(p.x, foot + 0.46 + Math.max(0.2, h - 0.72) / 2, p.z), { gradient: [0.80, 1.03] });
+        if (h >= 4.0) {
+          // Sculpted mid-shaft stone band & corner pilaster ribs add architectural rhythm & shadow ribs.
+          solid.add('dressed', box(w + 0.14, 0.2, d + 0.14), V(p.x, foot + h * 0.52, p.z), { tint: 0xcbc2b4 });
+          solid.add('dressed', box(w + 0.1, Math.max(0.2, h - 1.2), Math.max(0.2, d * 0.28)), V(p.x, foot + h * 0.52, p.z), { tint: 0xd8d0c2 });
+          solid.add('dressed', box(Math.max(0.2, w * 0.28), Math.max(0.2, h - 1.2), d + 0.1), V(p.x, foot + h * 0.52, p.z), { tint: 0xd8d0c2 });
+        }
+        solid.add('dressed', box(w + 0.2, 0.2, d + 0.2), V(p.x, foot + h - 0.28, p.z), { tint: 0xd2c9ba });
+        solid.add('dressed', box(w + 0.36, 0.22, d + 0.36), V(p.x, foot + h - 0.11, p.z), { tint: 0xded6c8 });
         break;
       }
       case 'lintel': {
-        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3 });
-        solid.add('dressed', box(0.9, h + 0.4, d + 0.14), V(p.x, p.y + 0.1, p.z), { tint: 0xcfc6b6 });
+        // Sculpted archway lintel with upper cornice lip, beveled keystone, and twin corbel shoulders.
+        solid.add('dressed', box(w, h, d), p, { tint: 0xe6dfd3, gradient: [0.86, 1.04] });
+        solid.add('dressed', box(w + 0.18, 0.18, d + 0.24), V(p.x, top - 0.09, p.z), { tint: 0xede6d8 });
+        solid.add('dressed', box(0.95, h + 0.44, d + 0.22), V(p.x, p.y + 0.08, p.z), { tint: 0xc8beae });
+        const corbelSpan = Math.max(0.8, (w > d ? w : d) * 0.42);
+        if (w >= d && w > 2.4) {
+          for (const sx of [-1, 1]) {
+            solid.add('dressed', box(0.48, h * 0.62, d + 0.18), V(p.x + sx * corbelSpan, p.y - h * 0.18, p.z), { tint: 0xc6bcac });
+          }
+        }
         // Fire bowls on the ends, as solid as they look (see `fireBowlsOf`).
         for (const b of fireBowlsOf(piece)) {
           brazier(b);
@@ -2182,28 +2224,29 @@ export const buildRealWorld = (
   if (bounce > 0) {
     bowlFlames.material.uniforms.flameStrength!.value = 1 + 0.45 * bounce;
     bowlFlames.size(1 + 0.12 * bounce, 1 + 0.18 * bounce);
-    // Warm emissive bounce glow around dusk/twilight braziers (Bellgarth, Hewnhollow) without adding dynamic lights.
-    if (bowlFires.length > 0) {
-      const haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-      const halos = new THREE.InstancedMesh(haloGeo, brazierHaloMaterial(), bowlFires.length);
-      const haloColor = new THREE.Color(1, 0.62, 0.24).multiplyScalar(0.75 + 0.55 * bounce);
-      const hm = new THREE.Matrix4();
-      const hs = new THREE.Vector3();
-      const hq = new THREE.Quaternion();
-      const hp = new THREE.Vector3();
-      bowlFires.forEach((spot, i) => {
-        const radius = (4.2 + spot.width * 2.2) * (0.85 + 0.35 * bounce);
-        hp.set(spot.x, Math.max(0.04, spot.y - 0.52), spot.z);
-        hs.set(radius, 1, radius);
-        hm.compose(hp, hq, hs);
-        halos.setMatrixAt(i, hm);
-        halos.setColorAt(i, haloColor);
-      });
-      halos.count = bowlFires.length;
-      halos.name = 'brazier-bounce';
-      halos.renderOrder = 4;
-      group.add(halos);
-    }
+  }
+  // Soft Gaussian warm firelight bounce pools under braziers across every map (carries hearth mood on Low tier too).
+  const poolPower = Math.max(0.36, bounce);
+  if (bowlFires.length > 0) {
+    const haloGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const haloMat = brazierHaloMaterial();
+    haloMat.uniforms.uStrength!.value = 0.26 + 0.26 * poolPower;
+    const halos = new THREE.InstancedMesh(haloGeo, haloMat, bowlFires.length);
+    const hm = new THREE.Matrix4();
+    const hs = new THREE.Vector3();
+    const hq = new THREE.Quaternion();
+    const hp = new THREE.Vector3();
+    bowlFires.forEach((spot, i) => {
+      const radius = (4.0 + spot.width * 2.2) * (0.85 + 0.3 * poolPower);
+      hp.set(spot.x, Math.max(0.04, spot.y - 0.52), spot.z);
+      hs.set(radius, 1, radius);
+      hm.compose(hp, hq, hs);
+      halos.setMatrixAt(i, hm);
+    });
+    halos.count = bowlFires.length;
+    halos.name = 'brazier-bounce';
+    halos.renderOrder = 4;
+    group.add(halos);
   }
   group.add(bowlFlames.mesh);
 

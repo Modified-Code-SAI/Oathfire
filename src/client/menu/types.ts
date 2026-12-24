@@ -12,7 +12,7 @@ import type { LadderChange } from '../ladder/ladder';
 import type { MatchedChange } from '../match/matched';
 import type { Game, Settings } from '../settings';
 
-export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
+export type MenuPage = 'campaign' | 'forge' | 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 /** Tactile UI & HUD foley cue kinds (wired to `audio.uiSound` in Wave 2 / M4). */
@@ -64,6 +64,8 @@ export interface MenuCallbacks {
   onTrial?(what: 'start' | 'again' | 'stay' | 'list', hero: HeroId): void;
   /** The menu-only Codex drawer opened or closed. */
   onCodex?(open: boolean): void;
+  /** Called whenever a dynamic Campaign or Hearth Forge menu page is shown so it can render live state. */
+  onRenderPage?(page: MenuPage, container: HTMLElement): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */

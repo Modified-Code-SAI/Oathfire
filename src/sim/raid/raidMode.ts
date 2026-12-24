@@ -73,6 +73,12 @@ export interface RaidModeOptions {
   respawnEmbers?: number;
   /** Optional clock override in ticks (defaults to 12 minutes). */
   clockTicks?: number;
+  /** Optional Campaign chapter & difficulty scaling for the Boss and Mob waves. */
+  bossScale?: { hpMult?: number; damageMult?: number; staggerMult?: number };
+  mobScale?: { hpMult?: number; damageMult?: number };
+  sealNames?: readonly [string, string];
+  customSealWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
+  customBossWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
 }
 
 /** Deterministic seeded pick of `count` distinct Oath Boons. */
@@ -100,6 +106,8 @@ export class RaidMode {
   private readonly layout: CrucibleLayout;
   private readonly seatCount: number;
   private readonly seed: number;
+  private readonly customSealWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
+  private readonly customBossWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
 
   private stage: RaidStage = 'seals';
   private tick = 0;
@@ -140,6 +148,8 @@ export class RaidMode {
     this.seatCount = options.seatCount ?? (options.variant === 'pvpve' ? 6 : this.humanCount);
     this.seed = options.seed ?? 1337;
     this.layout = options.layout ?? CRUCIBLE_LAYOUT;
+    this.customSealWaves = options.customSealWaves;
+    this.customBossWaves = options.customBossWaves;
 
     this.clockTicks =
       options.clockTicks ??
@@ -154,16 +164,19 @@ export class RaidMode {
       thronePos: this.layout.bossThrone,
       throneRadius: this.layout.throneRadius,
       sanctumPillars: this.layout.sanctumPillars,
+      bossScale: options.bossScale,
     });
 
-    const mobHpMult = this.variant === 'pvpve' ? 1.25 : 0.9 + this.humanCount * 0.11;
-    const mobDmgMult = this.variant === 'pvpve' ? 1.1 : 0.94 + this.humanCount * 0.06;
+    const mobHpMult =
+      (this.variant === 'pvpve' ? 1.25 : 0.9 + this.humanCount * 0.11) * (options.mobScale?.hpMult ?? 1);
+    const mobDmgMult =
+      (this.variant === 'pvpve' ? 1.1 : 0.94 + this.humanCount * 0.06) * (options.mobScale?.damageMult ?? 1);
     this.mobs = new MobManager({ hpMult: mobHpMult, damageMult: mobDmgMult });
 
     this.seals = [
       {
         id: 'west',
-        name: 'Kiln Aqueduct Seal',
+        name: options.sealNames?.[0] ?? 'Kiln Aqueduct Seal',
         pos: clone(this.layout.sealWest),
         radius: RAID_TUNING.sealRadius,
         progress: 0,
@@ -174,7 +187,7 @@ export class RaidMode {
       },
       {
         id: 'east',
-        name: 'Ossuary Cloister Seal',
+        name: options.sealNames?.[1] ?? 'Ossuary Cloister Seal',
         pos: clone(this.layout.sealEast),
         radius: RAID_TUNING.sealRadius,
         progress: 0,
@@ -478,14 +491,33 @@ export class RaidMode {
       this.sealsSpawned = true;
       const w = this.layout.sealWest;
       const e = this.layout.sealEast;
-      const initialGuards: MobSpawnRequest[] = [
-        { kind: 'cinderThrall', pos: v3(w.x - 1.5, w.y, w.z - 2.5), yaw: Math.PI },
-        { kind: 'cinderThrall', pos: v3(w.x + 1.5, w.y, w.z + 2.5), yaw: 0 },
-        { kind: 'ashguardBulwark', pos: v3(w.x, w.y, w.z + 1.2), yaw: Math.PI },
-        { kind: 'cinderThrall', pos: v3(e.x - 1.5, e.y, e.z - 2.5), yaw: Math.PI },
-        { kind: 'cinderThrall', pos: v3(e.x + 1.5, e.y, e.z + 2.5), yaw: 0 },
-        { kind: 'pyreWarden', pos: v3(e.x, e.y, e.z - 1.5), yaw: Math.PI },
-      ];
+      const initialGuards: MobSpawnRequest[] = [];
+      if (this.customSealWaves && this.customSealWaves.length > 0) {
+        const anchors = [w, e];
+        this.customSealWaves.forEach((wave, wi) => {
+          const anchor = anchors[wi % anchors.length]!;
+          let slotIdx = 0;
+          for (const entry of wave) {
+            for (let k = 0; k < entry.count; k++) {
+              const ang = (slotIdx++ / 6) * Math.PI * 2;
+              initialGuards.push({
+                kind: entry.kind,
+                pos: v3(anchor.x + Math.cos(ang) * 2.4, anchor.y, anchor.z + Math.sin(ang) * 2.4),
+                yaw: Math.PI,
+              });
+            }
+          }
+        });
+      } else {
+        initialGuards.push(
+          { kind: 'cinderThrall', pos: v3(w.x - 1.5, w.y, w.z - 2.5), yaw: Math.PI },
+          { kind: 'cinderThrall', pos: v3(w.x + 1.5, w.y, w.z + 2.5), yaw: 0 },
+          { kind: 'ashguardBulwark', pos: v3(w.x, w.y, w.z + 1.2), yaw: Math.PI },
+          { kind: 'cinderThrall', pos: v3(e.x - 1.5, e.y, e.z - 2.5), yaw: Math.PI },
+          { kind: 'cinderThrall', pos: v3(e.x + 1.5, e.y, e.z + 2.5), yaw: 0 },
+          { kind: 'pyreWarden', pos: v3(e.x, e.y, e.z - 1.5), yaw: Math.PI },
+        );
+      }
       this.mobs.spawnWave(initialGuards, events);
     }
 
@@ -635,10 +667,17 @@ export class RaidMode {
       [6.5, -5.5],
       [0, 7.5],
     ];
-    const composition: readonly ('cinderThrall' | 'ashguardBulwark' | 'pyreWarden' | 'oathHound')[] =
-      waveIdx % 2 === 0
-        ? ['cinderThrall', 'cinderThrall', 'ashguardBulwark', 'pyreWarden', 'oathHound']
-        : ['cinderThrall', 'oathHound', 'oathHound', 'ashguardBulwark', 'pyreWarden'];
+    const custom = this.customBossWaves?.[waveIdx % Math.max(1, this.customBossWaves?.length ?? 1)];
+    const composition: ('cinderThrall' | 'ashguardBulwark' | 'pyreWarden' | 'oathHound')[] = [];
+    if (custom && custom.length > 0) {
+      for (const entry of custom) {
+        for (let k = 0; k < entry.count; k++) composition.push(entry.kind);
+      }
+    } else if (waveIdx % 2 === 0) {
+      composition.push('cinderThrall', 'cinderThrall', 'ashguardBulwark', 'pyreWarden', 'oathHound');
+    } else {
+      composition.push('cinderThrall', 'oathHound', 'oathHound', 'ashguardBulwark', 'pyreWarden');
+    }
 
     const requests: MobSpawnRequest[] = composition.map((kind, i) => {
       const [ox, oz] = ringOffsets[i % ringOffsets.length]!;

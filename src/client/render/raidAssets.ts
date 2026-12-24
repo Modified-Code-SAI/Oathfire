@@ -567,6 +567,20 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, weaponPivot, new THREE.ConeGeometry(0.22, 0.56, 4), p.obsidian, 'sword_tip', [0, 2.84, 0], [0, Math.PI / 4, 0], [1, 1, 0.38]);
   addMesh(ctx, weaponPivot, new THREE.BoxGeometry(0.085, 2.15, 0.1), p.emberCore, 'sword_ember_vein', [0, 1.38, 0], [0, 0, 0], [1, 1, 1], true);
 
+  // Flowing 3-panel Cathedral War-Cape + Dorsal Spine Crests + Orbiting Rune Shards (distinct dark-fantasy silhouette)
+  const capePivot = new THREE.Group();
+  capePivot.name = 'tail_pivot';
+  capePivot.position.set(0, 1.32, -0.44);
+  bodyPivot.add(capePivot);
+  addMesh(ctx, capePivot, hexPlateGeometry(1.18, 2.25, 0.05), p.cloth, 'war_cape_center', [0, -1.12, -0.14], [0.16, 0, 0]);
+  for (const side of [-1, 1] as const) {
+    addMesh(ctx, capePivot, hexPlateGeometry(0.56, 1.92, 0.045), p.cloth, `war_cape_wing_${side}`, [side * 0.62, -0.96, -0.06], [0.14, side * 0.24, side * -0.12]);
+    addMesh(ctx, capePivot, new THREE.BoxGeometry(0.06, 1.75, 0.055), p.bronze, `war_cape_trim_${side}`, [side * 0.84, -0.94, -0.04], [0.14, side * 0.24, side * -0.12]);
+    // Towering cathedral back-spires rising behind shoulder gorget
+    addMesh(ctx, bodyPivot, new THREE.ConeGeometry(0.14, 0.92, 5), p.obsidian, `back_spire_${side}`, [side * 0.52, 1.72, -0.34], [-0.28, 0, side * -0.32]);
+    addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.11, 0), p.emberRune, `orbit_rune_${side}`, [side * 1.48, 1.85, -0.15], [0, 0, 0], [0.85, 1.5, 0.85], true);
+  }
+
   return {
     root,
     bodyPivot,
@@ -577,6 +591,7 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
     weaponPivot,
     legLeft,
     legRight,
+    tailPivot: capePivot,
     weakpointCore,
     weakpointHalo,
     auraNodes: ctx.auraNodes,

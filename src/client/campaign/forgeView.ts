@@ -1,0 +1,299 @@
+// Hearth Forge (5-Slot Relic Equipment, +0..+10 Tempering, Salvage, Chest Crafting, Pity Tracker)
+// & 12-Node Oath Talent Constellation UI.
+
+import './campaign.css';
+import {
+  CRAFT_CHEST_COSTS,
+  type ChestTier,
+  PITY_RULES,
+  RARITY_SPECS,
+  RELIC_SETS,
+  RELIC_SLOTS,
+  RELIC_SLOT_LABELS,
+  type RelicItem,
+  TALENT_LIST,
+  type TalentId,
+  type TalentPath,
+  canInvestTalent,
+  equippedRelicMap,
+  forgeUpgradeCost,
+  rarityIndex,
+  relicStatsAtLevel,
+  salvageYield,
+  spentTalentPoints,
+  totalTalentPointsForLevel,
+} from '../../sim/campaign';
+import { esc } from '../text';
+import type { CampaignStore } from './store';
+
+export interface ForgeCallbacks {
+  onOpenChests: () => void;
+  onForgeSound?: (kind: 'temper' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
+}
+
+const formatRelicStats = (item: RelicItem): string => {
+  const s = relicStatsAtLevel(item);
+  const parts: string[] = [];
+  if (s.power > 0) parts.push(`+${Math.round(s.power * 100)}% Power`);
+  if (s.maxHp > 0) parts.push(`+${s.maxHp} HP`);
+  if (s.armor > 0) parts.push(`+${s.armor} Armor`);
+  if (s.stagger > 0) parts.push(`+${Math.round(s.stagger * 100)}% Stagger`);
+  if (s.critChance > 0) parts.push(`+${Math.round(s.critChance * 100)}% Crit`);
+  if (s.critMult > 0) parts.push(`+${Math.round(s.critMult * 100)}% Crit Dmg`);
+  if (s.cooldownRate > 0) parts.push(`+${Math.round(s.cooldownRate * 100)}% Haste`);
+  if (s.moveSpeed > 0) parts.push(`+${Math.round(s.moveSpeed * 100)}% Speed`);
+  if (s.lifesteal > 0) parts.push(`+${Math.round(s.lifesteal * 100)}% Leech`);
+  if (s.shardBonus > 0) parts.push(`+${Math.round(s.shardBonus * 100)}% Shards`);
+  return parts.join(' · ') || 'Base Relic';
+};
+
+let activeSubTab: 'forge' | 'talents' = 'forge';
+
+export const renderForgePage = (
+  container: HTMLElement,
+  store: CampaignStore,
+  cb: ForgeCallbacks,
+): void => {
+  const save = store.get();
+  const lv = store.level();
+  const power = store.power();
+  const equipped = equippedRelicMap(save);
+  const totalPts = totalTalentPointsForLevel(lv.level);
+  const spentPts = spentTalentPoints(save.talents);
+  const availPts = Math.max(0, totalPts - spentPts);
+  const chests = save.unopenedChests.length;
+
+  const sortedVault = [...save.inventory].sort(
+    (a, b) =>
+      (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0) ||
+      rarityIndex(b.rarity) - rarityIndex(a.rarity) ||
+      b.upgradeLevel - a.upgradeLevel,
+  );
+
+  const renderForgeTab = (): string => `
+    <div class="forge-layout">
+      <div class="forge-card">
+        <h3>Equipped Oath Relics &amp; Stats</h3>
+        <div class="stat-strip">
+          <div class="stat-cell"><span>Power</span><b>${Math.round(power.damageMult * 100)}%</b></div>
+          <div class="stat-cell"><span>Bonus HP</span><b>+${power.maxHpBonus}</b></div>
+          <div class="stat-cell"><span>Armor DR</span><b>${Math.round(power.damageReduction * 100)}%</b></div>
+          <div class="stat-cell"><span>PRD Crit</span><b>${Math.round(power.critChance * 100)}%</b></div>
+          <div class="stat-cell"><span>Stagger</span><b>${Math.round(power.staggerMult * 100)}%</b></div>
+          <div class="stat-cell"><span>Haste</span><b>${Math.round(power.cooldownRate * 100)}%</b></div>
+          <div class="stat-cell"><span>Leech</span><b>${Math.round(power.lifesteal * 100)}%</b></div>
+          <div class="stat-cell"><span>Shard Luck</span><b>+${Math.round(power.shardBonus * 100)}%</b></div>
+        </div>
+
+        ${
+          power.activeSets.length > 0
+            ? `<div class="war-rewards">${power.activeSets
+                .map((s) => {
+                  const def = RELIC_SETS[s.setId];
+                  return `<span class="cmp-pill" style="border-color:${def.accent}"><b>${esc(def.name)} (${s.count}/4)</b> ${s.fourPiece ? esc(def.fourPieceLabel) : esc(def.twoPieceLabel)}</span>`;
+                })
+                .join('')}</div>`
+            : `<p class="relic-meta" style="margin:0">Equip 2 or 4 Relics from the same Order (Sunsworn, Cinderbound, Nightfang, Sovereign) to awaken Set Bonuses.</p>`
+        }
+
+        <div class="slot-list">
+          ${RELIC_SLOTS.map((slot) => {
+            const item = equipped[slot];
+            if (!item) {
+              return `<div class="relic-row" style="--rar:#6c6258">
+                <div><div class="relic-name">${esc(RELIC_SLOT_LABELS[slot])}</div><div class="relic-meta">Empty Slot &mdash; Unseal Reliquaries to claim gear</div></div>
+              </div>`;
+            }
+            const rSpec = RARITY_SPECS[item.rarity];
+            const cost = forgeUpgradeCost(item);
+            const canAfford =
+              cost !== null &&
+              save.shards >= cost.shards &&
+              save.ore >= cost.ore &&
+              save.seals >= cost.seals;
+            return `<div class="relic-row" style="--rar:${rSpec.color}">
+              <div>
+                <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
+                <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}</div>
+                <div class="relic-stats">${esc(formatRelicStats(item))}</div>
+              </div>
+              <div class="relic-btns">
+                ${
+                  cost
+                    ? `<button type="button" class="mini-btn" data-temper="${esc(item.uid)}"${canAfford ? '' : ' disabled'} title="Cost: ${cost.shards} Shards, ${cost.ore} Ore${cost.seals > 0 ? `, ${cost.seals} Seals` : ''}">Temper +1 (${cost.shards}S/${cost.ore}O${cost.seals ? `/${cost.seals}C` : ''})</button>`
+                    : `<span class="cmp-pill">MAX +${item.upgradeLevel}</span>`
+                }
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="forge-card">
+        <h3>Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
+        <div class="vault-list">
+          ${sortedVault
+            .map((item) => {
+              const rSpec = RARITY_SPECS[item.rarity];
+              const isEq = save.equipped[item.slot] === item.uid;
+              const y = salvageYield(item);
+              return `<div class="relic-row" style="--rar:${rSpec.color}">
+                <div>
+                  <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
+                  <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
+                  <div class="relic-stats">${esc(formatRelicStats(item))}</div>
+                </div>
+                <div class="relic-btns">
+                  ${isEq ? `<span class="cmp-pill">Equipped</span>` : `<button type="button" class="mini-btn" data-equip="${esc(item.uid)}">Equip</button><button type="button" class="mini-btn ghost" data-salvage="${esc(item.uid)}" title="Salvage for +${y.shards} Shards, +${y.ore} Ore">Salvage (+${y.shards}S)</button>`}
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+
+        <h3>Forge Reliquary Chests</h3>
+        <div class="craft-row">
+          {CRAFT_BTNS}
+        </div>
+        <div class="pity-bar">
+          <span>Legendary Pity: <b>${save.pity.legendaryMisses}/${PITY_RULES.legendaryHardCap}</b></span>
+          <span>Mythic Pity: <b>${save.pity.mythicMisses}/${PITY_RULES.mythicHardCap}</b></span>
+        </div>
+      </div>
+    </div>`.replace(
+    '{CRAFT_BTNS}',
+    (['iron', 'gilded', 'sovereign', 'mythic'] as const)
+      .map((tier) => {
+        const c = CRAFT_CHEST_COSTS[tier];
+        const ok = save.shards >= c.shards && save.ore >= c.ore && save.seals >= c.seals;
+        return `<button type="button" class="mini-btn" data-craft="${tier}"${ok ? '' : ' disabled'}>${tier.toUpperCase()}<br><small>${c.shards}S${c.ore ? ` ${c.ore}O` : ''}${c.seals ? ` ${c.seals}C` : ''}</small></button>`;
+      })
+      .join(''),
+  );
+
+  const renderTalentsTab = (): string => {
+    const paths: ReadonlyArray<{ id: TalentPath; title: string; subtitle: string }> = [
+      { id: 'flame', title: 'Path of Flame', subtitle: 'Power, Stagger & Execution' },
+      { id: 'stone', title: 'Path of Stone', subtitle: 'Armor EHP, Leech & Phoenix Vow' },
+      { id: 'wind', title: 'Path of Wind', subtitle: 'Haste, PRD Crit & Relic Luck' },
+    ];
+    return `
+      <div class="cmp-head" style="margin-bottom:0.75em">
+        <div class="cmp-currencies">
+          <span class="cmp-pill power">Available Oath Points: <b>${availPts}</b> (Spent ${spentPts}/${totalPts})</span>
+          <span class="relic-meta">Earn +1 Oath Point every Campaign Level (up to Lv 50).</span>
+        </div>
+        <button type="button" class="mini-btn ghost" data-respec="true"${spentPts === 0 ? ' disabled' : ''}>Free Respec</button>
+      </div>
+      <div class="talent-grid">
+        ${paths
+          .map((p) => {
+            const nodes = TALENT_LIST.filter((t) => t.path === p.id);
+            return `<div class="talent-col ${p.id}">
+              <h3>${esc(p.title)}</h3>
+              <span class="relic-meta">${esc(p.subtitle)}</span>
+              ${nodes
+                .map((t) => {
+                  const cur = Math.floor(save.talents[t.id] ?? 0);
+                  const canBuy = canInvestTalent(lv.level, save.talents, t.id);
+                  const cls = ['talent-node', cur > 0 ? 'invested' : '', cur >= t.maxRank ? 'maxed' : ''].filter(Boolean).join(' ');
+                  return `<button type="button" class="${cls}" data-talent="${t.id}"${canBuy ? '' : ' disabled'}>
+                    <div class="talent-top"><b>${esc(t.name)}</b><span class="talent-pips">${cur}/${t.maxRank}</span></div>
+                    <div class="talent-per">${esc(t.perRankLabel)}</div>
+                    <div class="talent-desc">${esc(t.summary)}</div>
+                  </button>`;
+                })
+                .join('')}
+            </div>`;
+          })
+          .join('')}
+      </div>`;
+  };
+
+  container.innerHTML = `
+    <div class="cmp-head">
+      <div class="cmp-lv-wrap">
+        <div class="cmp-lv-seal">${lv.level}</div>
+        <div class="cmp-xp-col">
+          <div class="cmp-xp-row"><span>Hearth Forge</span><em>Power ${power.powerScore}</em></div>
+          <div class="cmp-xp-track"><i style="width:${Math.round(lv.fraction * 100)}%"></i></div>
+        </div>
+      </div>
+      <div class="cmp-currencies">
+        <span class="cmp-pill">Shards <b>${save.shards.toLocaleString()}</b></span>
+        <span class="cmp-pill">Ore <b>${save.ore.toLocaleString()}</b></span>
+        <span class="cmp-pill">Seals <b>${save.seals}</b></span>
+        <button type="button" class="cmp-chest-cta" data-forge-chests="true"${chests === 0 ? ' disabled' : ''}>
+          ${chests > 0 ? `Unseal Reliquary (${chests})` : 'No Reliquaries'}
+        </button>
+      </div>
+    </div>
+
+    <div class="forge-subtabs">
+      <button type="button" data-subtab="forge" class="${activeSubTab === 'forge' ? 'on' : ''}">Hearth Forge &amp; Relics</button>
+      <button type="button" data-subtab="talents" class="${activeSubTab === 'talents' ? 'on' : ''}">Oath Talent Constellation${availPts > 0 ? ` (+${availPts})` : ''}</button>
+    </div>
+
+    ${activeSubTab === 'forge' ? renderForgeTab() : renderTalentsTab()}`;
+
+  container.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeSubTab = btn.dataset.subtab as 'forge' | 'talents';
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-equip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.equip(btn.dataset.equip!);
+      cb.onForgeSound?.('equip');
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-temper]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.temper(btn.dataset.temper!)) {
+        cb.onForgeSound?.('temper');
+        renderForgePage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-salvage]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.salvage(btn.dataset.salvage!);
+      cb.onForgeSound?.('salvage');
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-craft]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const chest = store.craftChest(btn.dataset.craft as ChestTier);
+      if (chest) {
+        cb.onForgeSound?.('craft');
+        cb.onOpenChests();
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-talent]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.invest(btn.dataset.talent as TalentId)) {
+        cb.onForgeSound?.('talent');
+        renderForgePage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-respec]')?.addEventListener('click', () => {
+    store.respec();
+    cb.onForgeSound?.('salvage');
+    renderForgePage(container, store, cb);
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-forge-chests]')?.addEventListener('click', () => {
+    if (store.get().unopenedChests.length > 0) cb.onOpenChests();
+  });
+};

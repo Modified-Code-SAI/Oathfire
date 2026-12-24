@@ -1,0 +1,259 @@
+// Live In-Game Campaign HUD Layer:
+// - Right-side Kinetic Style & Combo Rank (D -> C -> B -> A -> S -> SS -> OATHBOUND)
+// - Bottom-left Campaign Level, Power Score & glowing XP bar
+// - Non-blocking Diegetic Story Transmission radio queue (>=2.0s throttle, subtitles ON by default)
+// - Floating Field Loot Pickup toasts & Mid-Battle Level-Up burst banner
+// - Post-Chapter Victory Celebration & Story Epilogue overlay with Star Rating & Chest Launch
+
+import './campaign.css';
+import {
+  type ChapterClearOutcome,
+  type ComboRank,
+  type ComboSnapshot,
+  RARITY_SPECS,
+  type RelicRarity,
+  type StoryDialogueLine,
+  chapterById,
+  nextChapterAfter,
+} from '../../sim/campaign';
+import { esc } from '../text';
+
+const RADIO_MIN_GAP_SEC = 2.0;
+const RADIO_SHOW_SEC = 5.4;
+
+export interface CampaignVictoryActions {
+  onOpenChest: () => void;
+  onNextChapter: (chapterId: string) => void;
+  onWarTable: () => void;
+}
+
+export class CampaignHudOverlay {
+  readonly el: HTMLDivElement;
+  readonly victoryEl: HTMLDivElement;
+
+  private readonly comboEl: HTMLElement;
+  private readonly comboRankEl: HTMLElement;
+  private readonly comboSubEl: HTMLElement;
+  private readonly comboBarEl: HTMLElement;
+  private readonly xpLevelEl: HTMLElement;
+  private readonly xpPowerEl: HTMLElement;
+  private readonly xpBarEl: HTMLElement;
+  private readonly radioEl: HTMLElement;
+  private readonly radioSpeakerEl: HTMLElement;
+  private readonly radioRoleEl: HTMLElement;
+  private readonly radioBodyEl: HTMLElement;
+  private readonly toastsEl: HTMLElement;
+  private readonly levelupEl: HTMLElement;
+  private readonly levelupTitleEl: HTMLElement;
+  private readonly levelupSubEl: HTMLElement;
+
+  private lastRank: ComboRank = 'D';
+  private popTimer = 0;
+  private levelupTimer = 0;
+  private readonly radioQueue: StoryDialogueLine[] = [];
+  private radioActiveSec = 0;
+  private radioCooldownSec = 0;
+  private readonly toasts: Array<{ el: HTMLElement; age: number }> = [];
+
+  constructor(root: HTMLElement) {
+    this.el = document.createElement('div');
+    this.el.className = 'cmp-hud hidden';
+    this.el.innerHTML = `
+      <div class="cmp-radio" aria-live="polite">
+        <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
+        <p class="cmp-radio-body"></p>
+      </div>
+      <div class="cmp-combo">
+        <div class="cmp-combo-rank">D</div>
+        <div class="cmp-combo-sub">0 HITS &middot; &times;1.00</div>
+        <div class="cmp-combo-bar"><i></i></div>
+      </div>
+      <div class="cmp-hud-xp">
+        <b class="cx-lv">LV 1</b>
+        <div class="cmp-hud-xp-bar"><i></i></div>
+        <span class="cx-pow">PWR 100</span>
+      </div>
+      <div class="cmp-loot-toasts"></div>
+      <div class="cmp-levelup" aria-live="polite">
+        <b>LEVEL UP!</b>
+        <span>+1 OATH TALENT POINT</span>
+      </div>`;
+    root.appendChild(this.el);
+
+    this.victoryEl = document.createElement('div');
+    this.victoryEl.className = 'cmp-victory hidden';
+    root.appendChild(this.victoryEl);
+
+    this.comboEl = this.el.querySelector('.cmp-combo')!;
+    this.comboRankEl = this.el.querySelector('.cmp-combo-rank')!;
+    this.comboSubEl = this.el.querySelector('.cmp-combo-sub')!;
+    this.comboBarEl = this.el.querySelector('.cmp-combo-bar i')!;
+    this.xpLevelEl = this.el.querySelector('.cx-lv')!;
+    this.xpPowerEl = this.el.querySelector('.cx-pow')!;
+    this.xpBarEl = this.el.querySelector('.cmp-hud-xp-bar i')!;
+    this.radioEl = this.el.querySelector('.cmp-radio')!;
+    this.radioSpeakerEl = this.el.querySelector('.cr-spk')!;
+    this.radioRoleEl = this.el.querySelector('.cr-role')!;
+    this.radioBodyEl = this.el.querySelector('.cmp-radio-body')!;
+    this.toastsEl = this.el.querySelector('.cmp-loot-toasts')!;
+    this.levelupEl = this.el.querySelector('.cmp-levelup')!;
+    this.levelupTitleEl = this.levelupEl.querySelector('b')!;
+    this.levelupSubEl = this.levelupEl.querySelector('span')!;
+  }
+
+  setVisible(on: boolean): void {
+    this.el.classList.toggle('hidden', !on);
+  }
+
+  reset(): void {
+    this.lastRank = 'D';
+    this.popTimer = 0;
+    this.levelupTimer = 0;
+    this.radioQueue.length = 0;
+    this.radioActiveSec = 0;
+    this.radioCooldownSec = 0;
+    this.comboEl.classList.remove('on', 'pop');
+    this.radioEl.classList.remove('on');
+    this.levelupEl.classList.remove('on');
+    for (const t of this.toasts) t.el.remove();
+    this.toasts.length = 0;
+    this.hideVictory();
+  }
+
+  setProgress(level: number, xpFraction: number, powerScore: number): void {
+    this.xpLevelEl.textContent = `LV ${level}`;
+    this.xpPowerEl.textContent = `PWR ${powerScore}`;
+    this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;
+  }
+
+  setCombo(snap: ComboSnapshot): void {
+    const active = snap.count > 0 && snap.timerSec > 0;
+    this.comboEl.classList.toggle('on', active);
+    if (!active) return;
+    this.comboEl.style.setProperty('--cr', snap.spec.color);
+    this.comboRankEl.textContent = snap.rank;
+    this.comboSubEl.textContent = `${snap.count} HITS · ×${snap.rewardMult.toFixed(2)}`;
+    const pct = Math.max(0, Math.min(100, (snap.timerSec / snap.maxTimerSec) * 100));
+    this.comboBarEl.style.width = `${pct.toFixed(1)}%`;
+    if (snap.rank !== this.lastRank) {
+      this.lastRank = snap.rank;
+      this.comboEl.classList.remove('pop');
+      void this.comboEl.offsetWidth;
+      this.comboEl.classList.add('pop');
+      this.popTimer = 0.36;
+    }
+  }
+
+  queueTransmission(line: StoryDialogueLine, priority = false): void {
+    if (priority) {
+      this.radioQueue.unshift(line);
+      if (this.radioActiveSec > 0.6) this.radioActiveSec = 0.25;
+      return;
+    }
+    if (this.radioQueue.length >= 3) this.radioQueue.shift();
+    this.radioQueue.push(line);
+  }
+
+  showLootToast(text: string, rarity: RelicRarity = 'rare'): void {
+    const pill = document.createElement('div');
+    pill.className = 'cmp-loot-pill';
+    pill.style.setProperty('--rar', RARITY_SPECS[rarity].color);
+    pill.textContent = text;
+    this.toastsEl.appendChild(pill);
+    this.toasts.push({ el: pill, age: 0 });
+    while (this.toasts.length > 4) {
+      const oldest = this.toasts.shift();
+      oldest?.el.remove();
+    }
+  }
+
+  showLevelUp(newLevel: number, points = 1): void {
+    this.levelupTitleEl.textContent = `LEVEL ${newLevel} REACHED!`;
+    this.levelupSubEl.textContent = `+${points} OATH TALENT POINT${points > 1 ? 'S' : ''} · POWER INCREASED`;
+    this.levelupEl.classList.add('on');
+    this.levelupTimer = 3.4;
+  }
+
+  update(dt: number): void {
+    const safeDt = Math.max(0, Math.min(0.1, dt));
+    if (this.popTimer > 0) {
+      this.popTimer -= safeDt;
+      if (this.popTimer <= 0) this.comboEl.classList.remove('pop');
+    }
+    if (this.levelupTimer > 0) {
+      this.levelupTimer -= safeDt;
+      if (this.levelupTimer <= 0) this.levelupEl.classList.remove('on');
+    }
+    if (this.radioActiveSec > 0) {
+      this.radioActiveSec -= safeDt;
+      if (this.radioActiveSec <= 0) {
+        this.radioEl.classList.remove('on');
+        this.radioCooldownSec = RADIO_MIN_GAP_SEC;
+      }
+    } else if (this.radioCooldownSec > 0) {
+      this.radioCooldownSec -= safeDt;
+    } else if (this.radioQueue.length > 0) {
+      const next = this.radioQueue.shift()!;
+      this.radioEl.style.setProperty('--spk', next.accent);
+      this.radioSpeakerEl.textContent = next.speaker;
+      this.radioRoleEl.textContent = next.role;
+      this.radioBodyEl.textContent = next.text;
+      this.radioEl.classList.add('on');
+      this.radioActiveSec = RADIO_SHOW_SEC;
+    }
+
+    for (let i = this.toasts.length - 1; i >= 0; i--) {
+      const t = this.toasts[i]!;
+      t.age += safeDt;
+      if (t.age >= 2.8) {
+        t.el.remove();
+        this.toasts.splice(i, 1);
+      }
+    }
+  }
+
+  showVictory(outcome: ChapterClearOutcome, actions: CampaignVictoryActions): void {
+    const ch = chapterById(outcome.chapterId);
+    const nextCh = nextChapterAfter(ch.id);
+    const stars = '★'.repeat(outcome.stars) + '☆'.repeat(3 - outcome.stars);
+
+    this.victoryEl.innerHTML = `
+      <div class="cmp-victory-card">
+        <p class="war-act">${esc(ch.actTitle)} &middot; VICTORY</p>
+        <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
+        <div class="cmp-stars" aria-label="${outcome.stars} of 3 Stars">${stars}</div>
+        <div class="war-rewards" style="justify-content:center">
+          ${outcome.starReasons.map((r) => `<span class="cmp-pill"><b>✓</b> ${esc(r)}</span>`).join('')}
+        </div>
+        <p class="war-line" style="max-width:36em;font-style:italic;color:#dfd4c2">“${esc(ch.epilogue)}”</p>
+        <div class="cmp-currencies" style="justify-content:center">
+          <span class="cmp-pill power">XP <b>+${outcome.xpAward.xpAdded}</b>${outcome.xpAward.levelsGained > 0 ? ` (LV ${outcome.xpAward.newLevel}!)` : ''}</span>
+          <span class="cmp-pill">Shards <b>+${outcome.shardsGained}</b></span>
+          <span class="cmp-pill">Ore <b>+${outcome.oreGained}</b></span>
+          <span class="cmp-pill">Seals <b>+${outcome.sealsGained}</b></span>
+        </div>
+        <div class="cmp-victory-actions">
+          <button type="button" class="cmp-chest-cta" data-v-chest="true">Unseal ${esc(outcome.chestAwarded.label)}</button>
+          ${nextCh ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.5em;font-size:1.05em" data-v-next="${esc(nextCh.id)}">Next: Ch ${nextCh.index} &rsaquo;</button>` : ''}
+          <button type="button" class="mini-btn ghost" data-v-map="true">War Table</button>
+        </div>
+      </div>`;
+
+    this.victoryEl.classList.remove('hidden');
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-chest]')?.addEventListener('click', () => actions.onOpenChest());
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-next]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLButtonElement).dataset.vNext!;
+      this.hideVictory();
+      actions.onNextChapter(id);
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onWarTable();
+    });
+  }
+
+  hideVictory(): void {
+    this.victoryEl.classList.add('hidden');
+    this.victoryEl.innerHTML = '';
+  }
+}

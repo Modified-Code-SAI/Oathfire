@@ -72,7 +72,7 @@ const movesHtml = (keys: Keys): string => {
 };
 
 /** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
-const PAGES: readonly MenuPage[] = ['play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
+const PAGES: readonly MenuPage[] = ['campaign', 'forge', 'play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
 
 export class Menu {
   readonly el: HTMLDivElement;
@@ -519,6 +519,14 @@ export class Menu {
       button.addEventListener('click', () => {
         const s = this.settings;
         const target = button.dataset.blade;
+        if (target === 'campaign') {
+          this.go('campaign');
+          return;
+        }
+        if (target === 'forge') {
+          this.go('forge');
+          return;
+        }
         if (target === 'heroes') {
           this.go('heroes');
           return;
@@ -711,12 +719,20 @@ export class Menu {
     this.preview.setActive(view === 'pages' && this.page === 'heroes');
   }
 
-  /** The title gives way to the Play page. */
+  /** The title gives way to the Campaign War Table (or Play page). */
   private begin(): void {
     if (this.view !== 'title' || !this.ready_) return;
     this.callbacks.onUi?.('press');
     this.callbacks.onUiSound?.('click');
-    this.go('play');
+    this.go('campaign');
+  }
+
+  /** Re-renders the active dynamic page (Campaign War Table or Hearth Forge) in place. */
+  refreshPage(): void {
+    if (this.page === 'campaign' || this.page === 'forge') {
+      const el = this.q<HTMLElement>(`.m-page[data-page="${this.page}"]`);
+      if (el) this.callbacks.onRenderPage?.(this.page, el);
+    }
   }
 
   /** Opens a page under the tabs. */
@@ -726,6 +742,10 @@ export class Menu {
     this.showChallenges();
     if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)));
     if (page === 'trials') this.showTrials();
+    if (page === 'campaign' || page === 'forge') {
+      const pageEl = this.q<HTMLElement>(`.m-page[data-page="${page}"]`);
+      if (pageEl) this.callbacks.onRenderPage?.(page, pageEl);
+    }
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);

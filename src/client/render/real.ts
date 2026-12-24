@@ -377,7 +377,10 @@ const FRAG_COLOR = /* glsl */ `
     #endif
     vec3 c = realSide(realColor, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + cY * gRealWeights.y + realSide(realColor, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
     gRealArm = realSide(realArm, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + armY * gRealWeights.y + realSide(realArm, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
-    diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
+    float drift = realDrift(vRealPos);
+    // Subtle warm/cool artisanal stonework chroma drift breaks large-wall & cobblestone repetition.
+    vec3 stoneTint = vec3(1.0 + drift * 0.045, 1.0 + drift * 0.01, 1.0 - drift * 0.05);
+    diffuseColor.rgb *= c * (1.0 + drift * realBlotch) * stoneTint;
   }
 #endif
 #ifdef REAL_WEATHER

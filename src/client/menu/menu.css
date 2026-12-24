@@ -43,11 +43,11 @@
 /* The picture held up while the world loads, then the smoke the menu's words sit on. */
 .m-backdrop {
   position: absolute; right: 4%; bottom: 0; height: 92%; max-width: 60%; object-fit: contain; object-position: right bottom;
-  opacity: 0.95; transition: opacity 0.9s; pointer-events: none;
+  opacity: 0.95; transition: opacity 0.28s ease-out; pointer-events: none;
   -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent);
 }
 .menu::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none; transition: opacity 0.9s;
+  content: ''; position: absolute; inset: 0; pointer-events: none; transition: opacity 0.32s ease-out;
   background: radial-gradient(ellipse at 70% 40%, color-mix(in srgb, var(--hero, #ff7a2a) 22%, #2a1d14), #0c0805 75%);
 }
 .menu.world-up .m-backdrop, .menu.world-up::before { opacity: 0; }
@@ -55,14 +55,20 @@
 .m-veil { position: absolute; inset: 0; pointer-events: none; transition: background 0.35s, backdrop-filter 0.35s; }
 .menu[data-view='title'] .m-veil {
   background:
-    radial-gradient(ellipse 120% 90% at 64% 48%, transparent 40%, rgba(8, 5, 3, 0.55) 100%),
-    linear-gradient(90deg, rgba(8, 5, 3, 0.62) var(--inset), rgba(8, 5, 3, 0.18) calc(var(--inset) + var(--frame) * 0.46), transparent calc(var(--inset) + var(--frame) * 0.62));
+    radial-gradient(ellipse 115% 88% at 66% 48%, transparent 38%, rgba(13, 10, 18, 0.52) 100%),
+    linear-gradient(90deg,
+      rgba(13, 10, 18, 0.82) 0%,
+      rgba(13, 10, 18, 0.70) calc(var(--inset) + var(--frame) * 0.16),
+      rgba(13, 10, 18, 0.48) calc(var(--inset) + var(--frame) * 0.30),
+      rgba(13, 10, 18, 0.22) calc(var(--inset) + var(--frame) * 0.44),
+      rgba(13, 10, 18, 0.05) calc(var(--inset) + var(--frame) * 0.54),
+      rgba(13, 10, 18, 0.00) calc(var(--inset) + var(--frame) * 0.64));
 }
 .menu[data-view='pages'] .m-veil, .menu[data-view='summary'] .m-veil {
   background:
-    linear-gradient(180deg, rgba(8, 5, 3, 0.72), rgba(8, 5, 3, 0) calc(var(--top) + 2em)),
-    linear-gradient(90deg, rgba(10, 7, 5, 0.6) 0, rgba(10, 7, 5, 0.9) var(--inset), rgba(10, 7, 5, 0.82) calc(var(--edge) + var(--panel) - 6em), rgba(10, 7, 5, 0.25) calc(var(--edge) + var(--panel) + 8em), transparent calc(var(--edge) + var(--panel) + 18em)),
-    radial-gradient(ellipse 34em 18em at calc(100% - var(--inset)) 100%, rgba(8, 5, 3, 0.7), transparent);
+    linear-gradient(180deg, rgba(13, 10, 18, 0.78), rgba(13, 10, 18, 0) calc(var(--top) + 2.4em)),
+    linear-gradient(90deg, rgba(13, 10, 18, 0.72) 0, rgba(13, 10, 18, 0.90) var(--inset), rgba(13, 10, 18, 0.84) calc(var(--edge) + var(--panel) - 5em), rgba(13, 10, 18, 0.36) calc(var(--edge) + var(--panel) + 7em), transparent calc(var(--edge) + var(--panel) + 17em)),
+    radial-gradient(ellipse 38em 20em at calc(100% - var(--inset)) 100%, rgba(13, 10, 18, 0.76), transparent);
 }
 .menu[data-page='settings'][data-view='pages'] .m-veil { background-color: rgba(8, 5, 3, 0.35); }
 .menu[data-view='pause'] .m-veil, .menu[data-view='loading'] .m-veil {
@@ -87,6 +93,32 @@
 
 .m-title { inset: 0; display: grid; grid-template-rows: 1fr auto; padding: 0 var(--edge) 3.2em; pointer-events: none; }
 .m-title > * { pointer-events: auto; }
+/* Subtle floating screen-space golden hearth embers on the live Title Screen (zero GPU/light cost). */
+.t-embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none !important; z-index: 1; }
+.t-embers i {
+  position: absolute; bottom: -4%; width: 4px; height: 4px; border-radius: 50%;
+  background: radial-gradient(circle, #fff4c8 0%, #ff9d3b 55%, transparent 100%);
+  box-shadow: 0 0 8px rgba(255, 146, 48, 0.85); opacity: 0;
+  animation: t-ember-rise 9s linear infinite;
+}
+.t-embers i:nth-child(1) { left: 8%; animation-duration: 7.5s; animation-delay: -1s; }
+.t-embers i:nth-child(2) { left: 16%; width: 3px; height: 3px; animation-duration: 10.2s; animation-delay: -4s; }
+.t-embers i:nth-child(3) { left: 24%; animation-duration: 8.4s; animation-delay: -6.5s; }
+.t-embers i:nth-child(4) { left: 34%; width: 5px; height: 5px; animation-duration: 11s; animation-delay: -2.2s; }
+.t-embers i:nth-child(5) { left: 45%; width: 3px; height: 3px; animation-duration: 8.8s; animation-delay: -5.1s; }
+.t-embers i:nth-child(6) { left: 56%; animation-duration: 9.6s; animation-delay: -7.8s; }
+.t-embers i:nth-child(7) { left: 64%; width: 3px; height: 3px; animation-duration: 7.8s; animation-delay: -0.6s; }
+.t-embers i:nth-child(8) { left: 72%; width: 5px; height: 5px; animation-duration: 10.5s; animation-delay: -3.4s; }
+.t-embers i:nth-child(9) { left: 81%; animation-duration: 8.2s; animation-delay: -6.0s; }
+.t-embers i:nth-child(10) { left: 88%; width: 3px; height: 3px; animation-duration: 9.4s; animation-delay: -2.8s; }
+.t-embers i:nth-child(11) { left: 12%; width: 3px; height: 3px; animation-duration: 12s; animation-delay: -8.5s; }
+.t-embers i:nth-child(12) { left: 49%; width: 4px; height: 4px; animation-duration: 11.4s; animation-delay: -4.9s; }
+@keyframes t-ember-rise {
+  0% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0; }
+  12% { opacity: 0.78; }
+  55% { transform: translate3d(26px, -55vh, 0) scale(1); opacity: 0.55; }
+  100% { transform: translate3d(-14px, -108vh, 0) scale(0.4); opacity: 0; }
+}
 .t-mark { align-self: center; justify-self: start; margin: 0 0 6vh calc(var(--frame) * 0.03); }
 .t-mark h1 {
   margin: 0; font: 700 7.2em/0.95 var(--display); letter-spacing: 0.1em; text-transform: uppercase;
@@ -100,8 +132,8 @@
 .t-mark { max-width: calc(var(--frame) * 0.97 - 2 * var(--pad)); --name-fits: calc((var(--frame) * 0.97 - 2 * var(--pad)) / 6.3); }
 .t-mark h1 { font-size: min(7.2em, var(--name-fits)); }
 .t-mark p {
-  margin: 0.9em 0 0 0.3em; font: 800 1.05em var(--body); letter-spacing: 0.42em; text-transform: uppercase; color: var(--gold); text-wrap: balance;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8); animation: t-rise 1.4s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  margin: 0.9em 0 0 0.3em; max-width: 31em; font: 800 0.96em/1.45 var(--body); letter-spacing: 0.32em; text-transform: uppercase; color: #f6d582; text-wrap: balance;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.85); animation: t-rise 1.4s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .t-mark::after { content: ''; display: block; width: 18em; height: 1px; margin: 1.4em 0 0 0.3em; background: linear-gradient(90deg, var(--gold), transparent); }
 @keyframes t-rise { from { opacity: 0; transform: translateY(0.4em); } }
@@ -474,7 +506,15 @@
 .m-who i { font: 800 0.72em var(--body); font-style: normal; letter-spacing: 0.18em; text-transform: uppercase; color: var(--hero); }
 .m-who em { font: 800 0.72em var(--body); font-style: normal; letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); }
 .menu[data-page='heroes'] .m-who em { visibility: hidden; }
-.m-what { margin: 0.2em 0 0; text-align: right; font: 800 0.8em var(--body); letter-spacing: 0.18em; text-transform: uppercase; color: var(--gold); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9); }
+.m-what {
+  margin: 0.2em 0 0; justify-self: end; padding: 0.24em 0.72em; border-radius: 3px;
+  font: 800 0.8em var(--body); letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--gold-bright, #ffe6a3);
+  background: rgba(13, 10, 18, 0.78);
+  border: 1px solid rgba(217, 180, 90, 0.34);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
 .menu .play {
   display: block; width: 100%; padding: 0.55em 0 0.6em; cursor: pointer;
   font: 700 1.75em var(--display); letter-spacing: 0.2em; text-transform: uppercase; color: #fff6e0; background: linear-gradient(180deg, #ff9d42, #e2601f 55%, #b9421a);

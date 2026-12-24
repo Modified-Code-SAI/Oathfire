@@ -1,0 +1,73 @@
+# Oathfire: Chronicles of the Ashen Crown — AAA Living Design Package
+
+## 1. High Concept & Commercial Positioning
+**Oathfire** evolves from an 8-hero arena shooter with a single raid vertical slice into a **complete, ready-to-sell Fantasy Action-RPG & Hero Shooter** featuring:
+- **6-Act / 12-Chapter Story Campaign** (*Chronicles of the First Hearth*) spanning all 6 Realms (`Vowbridge`, `Bellgarth`, `Harrowmill`, `Fanewood`, `Hewnhollow`, `The Ashen Crucible`) across **3 Difficulty Tiers** (`Story`, `Heroic`, `Mythic` = 36 star-rated missions + Endless Mythic Hunts), totaling **12–20+ hours** of replayable campaign & buildcraft progression.
+- **6 Distinct Story Bosses** culminating in Malrik, The Ashen Sovereign, each with bespoke mechanics, phase mood shifts, voice/herald story transmissions, and unique Trophy Relics.
+- **Deep Persistent RPG Progression** (strictly scoped to Campaign / PvE Raid / Gauntlet so 5v5 competitive PvP remains 100% pure):
+  - **Account & Hero Leveling (Levels 1–50)** using a calibrated polynomial curve (`120 + 65 * L^1.75`).
+  - **12-Node Oath Talent Constellation** (3 Paths: *Flame*, *Stone*, *Wind* × 3 Ranks each) with hyperbolic EHP armor (`armor / (armor + 100)`) and PRD crit procs (`v01-04` exact C-constants).
+  - **5-Slot Relic Equipment + 4 Named 2pc/4pc Set Bonuses + Hearth Forge (+0 to +10 Upgrades)** driven by 2-stage hierarchical loot tables with transparent **Soft+Hard Pity** (`Legendary` soft pity @ 6 chests, hard pity @ 10; `Mythic` soft pity @ 14, hard pity @ 20) and duplicate salvage conversion.
+- **Dopamine-Hit Combat & Reward Loop**:
+  - Live **Style & Combo Rank** (`D → C → B → A → S → SS → OATHBOUND`) scaling XP/Shard multipliers (`1.0× → 2.5×`).
+  - **3D In-World Rarity Light-Beam Relic Drops** & **Interactive Runed Reliquary Chest Unsealing Ceremony** with rarity shockwaves, harmonic WebAudio fanfares, stat-delta cards, and 1-click Equip/Salvage.
+  - **Diegetic Story Transmissions** (`>= 2.0s` throttled, zero modal pause, subtitles ON by default).
+
+## 2. Core Loops & Pacing Targets
+- **Micro Loop (5–20 s):** Aim/cast → Elemental Primer → Oath Detonation / Perfect Oathstep → Style Combo escalation → In-world glowing Shard & Relic drops.
+- **Mission Loop (4–12 min):** War Table Briefing → Multi-stage Encounter (Seals / Hold / Escort / Hunt → Mid-Mission Oath Boon Draft → Boss Fight) → 1–3 Star Rating → XP/Level-Up Cascade → Interactive Reliquary Chest Opening → Next Chapter Unlock.
+- **Macro Loop (Hours):** Level Heroes (1→50) → Invest Talent Constellation Points → Equip & Set-Match 5 Relic Slots → Salvage & Forge Upgrades (+0→+10) → Push Heroic & Mythic 3-Star Clears → Unlock Mythic Crown Relics & Codex Chronicles.
+- **TTK / TTE Anchors:** Trash mobs `1.5–3.0 s`, Elites `10–22 s`, Story Bosses `75–180 s`; first Level-Up inside `2–4 min`, first Forge upgrade inside `6–10 min`, first Set Bonus inside `20–30 min`.
+
+## 3. Economy, Progression & Balance Math
+- **Currencies:**
+  - `Ember Shards` (Faucet: kills, mission clears, star milestones, salvage; Hard Sink: Forge upgrades, Talent reforging, Reliquary Keys). Target `S/F ∈ [0.80, 1.05]` through Act V.
+  - `Sunfire Ore` (Faucet: elite/boss drops, salvaging Rare+ relics; Hard Sink: +4 to +10 weapon/relic tempering).
+  - `Crown Seals` (Faucet: Boss first-clears, 3-Star Act mastery, Heroic/Mythic clears; Hard Sink: Mythic Crown Relic awakening & masterwork tempering).
+- **Orthogonal Power Buckets (capped at 4 multiplicative buckets):**
+  1. `Power` (additive flat/percent damage from Level + Flame Talents + Relic Power)
+  2. `Conditional` (Weakpoint / Stagger / Detonation / Execute bonuses)
+  3. `Crit Expectation` (PRD C-constant proc chance × Crit Damage)
+  4. `Tempo` (Cooldown Haste + Move Speed, strictly clamped to physical caps)
+- **Survivability:** Hyperbolic EHP `mitigation = armor / (armor + 100)` guarantees linear EHP gain per point with zero immortality cliff.
+- **Verification Gate:** 10,000-seed headless Monte Carlo economy & pity validator in Vitest verifying `0` NaNs, `p90/p10 <= 2.4`, and exact pity guarantees.
+
+## 4. 6-Act / 12-Chapter Story Campaign Map
+| Act | Realm (`mapId`) | Ch | Title | Encounter Type | Story Boss |
+| :-: | :--- | :-: | :--- | :--- | :--- |
+| **I** | Vowbridge (`vowbridge`) | 1 | The Night the Span Fell | Siege Defense + Boss | Vorn the Bridgebreaker |
+| **I** | Vowbridge (`vowbridge`) | 2 | Embers on the River | Seal Breach + Boss | Kaelith, Kiln-Herald |
+| **II** | Bellgarth (`bellgarth`) | 3 | Vespers of Ash | Cloister Purge + Boss | Inquisitor Veyl |
+| **II** | Bellgarth (`bellgarth`) | 4 | The Shattered Nave | 3-Wave Survival + Boss | Arch-Bellringer Morvath |
+| **III** | Harrowmill (`harrowmill`) | 5 | Scorched Furrows | Triple Seal Hunt + Boss | Cinder-Matriarch Ostra |
+| **III** | Harrowmill (`harrowmill`) | 6 | The Kiln-Master's Toll | Assault + Boss | Forgemaster Tharn |
+| **IV** | Fanewood (`fanewood`) | 7 | Hollow Canopy | Brook Cleansing + Boss | Blightstalker Fenris |
+| **IV** | Fanewood (`fanewood`) | 8 | The Elder Bough | Sanctuary Hold + Boss | Sylvan Revenant Caelum |
+| **V** | Hewnhollow (`hewnhollow`) | 9 | Chains of the Deep Cut | Quarry Sabotage + Boss | Warden-Captain Drek |
+| **V** | Hewnhollow (`hewnhollow`) | 10 | The Quarry Reckoning | Champion Gauntlet + Boss | General Korvath |
+| **VI** | Ashen Crucible (`crucible`) | 11 | Gates of the Crucible | Twin Seal Siege + Boss | Kiln-Sentinel Vaelor |
+| **VI** | Ashen Crucible (`crucible`) | 12 | Throne of the Ashen Sovereign | 3-Phase Finale | Malrik, The Ashen Sovereign |
+
+## 5. Visual Direction, Worldcraft, Lighting & Anti-Flatness Targets
+- **Art Style:** Painted Golden-Hour & Volcanic-Dusk Stylized PBR — warm sunlit stone vs. cool slate-violet shadows, crisp hero silhouettes (`1.2–1.65×` rim boost), high-contrast emissive spells & rarity loot beams.
+- **Immediate Live Audit Fixes:**
+  1. Remove PvP `FIRST TO 50` score bar during Co-op Raid & Campaign; replace with Mission Objective + Combo Rank + Hero Level/XP bar.
+  2. Eliminate the 1px red horizontal artifact across doorways (clipping/distance fog fade on ground telegraphs & lava shoreline).
+  3. Overhaul Thermal Updraft ribbons into sleek translucent rising amber-ember air threads (zero blown-out white X-blobs).
+  4. Transform The Ashen Crucible into an authentic Volcanic Obsidian Cathedral (`quarry_wall` basalt, scorched ash-slate masonry, crimson-dusk volcanic sky, upward lava bounce, denser drifting embers).
+  5. Fix Play page 720p overflow and low-contrast bottom-right match summary text via 6-stop feathered directional scrims & backing pills.
+- **Worldcraft & Shader Elevations:**
+  - Kill naked 90° wall/pillar-to-ground joins with architectural **plinth bases, stone capitals, cornice moldings, contact AO skirts, and wall-foot weathering**.
+  - Add **multiplicative Gaussian light pools** (`lightPoolFalloff`) under every brazier, seal, shrine, and loot beam (carrying full mood even on Low quality!).
+  - Add **world-space macro-weathering & height-lerp mortar contrast** in `real.ts` to banish cobblestone & brick tiling repetition.
+  - Upgrade **haze & aerial perspective** with subtle vertical height-fog pooling in valleys/moats and clean AgX-inspired highlight roll-off + anti-banding dither.
+  - Sculpt **rich multi-part gothic cathedral armor, horned crowns, glowing hearths, and distinct visual identities** for all 6 Campaign Bosses + **3D Rarity Light-Beam Relics & Runed Reliquary Chests**.
+
+## 6. UI, Audio & Accessibility Contracts
+- **Anti-SaaS Flagship UI:** Live-canvas Title Screen with 6-stop feathered left scrim, subtle floating screen-space embers, 9-slice ornate gold filigree borders, `#0D0A12` tinted off-blacks, `#F2EFE9` warm parchment off-white, `tabular-nums`, and immediate **Continue Campaign / Begin Campaign** CTA.
+- **Interactive Screens:** War Table Realm Map (6 connected realms, chapter selection, difficulty, stars, lore briefing), Oath Tree (interactive 3-path constellation), Hearth Forge (5-slot paper-doll equipment + inventory + salvage + +10 temper anvil with visual sparks), and Reliquary Chest Opening Ceremony.
+- **Dopamine Audio Suite:** Procedural + Foley layered WebAudio cues for Level-Up Fanfare, Chest Shake/Crack/Rarity Explosion, Combo Rank-Up Ascending Chimes, Forge Anvil Hammer+Quench, and Story Transmission Horn.
+- **XAG / Accessibility:** `>= 4.5:1` contrast, colorblind-safe shape markers + rarity labels, subtitles ON by default, Reduced Motion honors zero shockwave/camera shake/chest flash, full keyboard + controller navigation with zero focus traps.
+
+## 7. QA & Continuous Verification Loop
+- Every milestone passes: `npm run typecheck`, full `npm test` (existing 2,811+ tests + new Campaign/Economy/MonteCarlo/UI/Render suites), `npm run build` (`dist/` production bundle), and **live browser screenshot inspection** across Title, War Table, Hearth Forge, Chest Opening, Vowbridge, Bellgarth, and Ashen Crucible Boss Fight.
