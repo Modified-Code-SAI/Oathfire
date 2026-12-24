@@ -21,8 +21,10 @@ import {
   type CampaignDifficulty,
   ComboTracker,
   OATH_DEEDS,
+  RARITY_SPECS,
   RELIC_INSCRIPTIONS,
   RELIC_SETS,
+  RELIC_TEMPLATE_BY_ID,
   type RelicRarity,
   type RelicSetId,
   campaignLayoutFor,
@@ -2373,14 +2375,49 @@ const start = async (): Promise<void> => {
     sentinel: 'Break Kiln-Sentinel Vaelor’s exposed solar reactor during Crater Slam wind-up and flank its orbiting aegis.',
     sovereign: 'Duck behind Sanctum pillars during Solar Beam and chain Elemental Detonations to shatter Malrik’s Aegis.',
   };
+  const BOSS_ARCHETYPE_NAMES: Readonly<Record<string, string>> = {
+    warlord: 'Siege Warlord',
+    kilnHerald: 'Flame Seraph',
+    inquisitor: 'Choir Inquisitor',
+    forgemaster: 'Slag Forgemaster',
+    blightstalker: 'Alpha Wolf-Behemoth',
+    revenant: 'Elder Root-Warden',
+    sentinel: 'Sanctum Automaton',
+    sovereign: 'Ashen Colossus',
+  };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     if (config.campaign) {
       const ch = chapterById(config.campaign.chapterId);
+      const mk = config.campaign.difficulty === 'mythic' ? Math.max(0, config.campaign.mythicKey ?? 0) : 0;
       const diffLbl =
-        config.campaign.difficulty === 'mythic' && (config.campaign.mythicKey ?? 0) > 0
-          ? `Mythic +${config.campaign.mythicKey}`
+        config.campaign.difficulty === 'mythic' && mk > 0
+          ? `Mythic +${mk}`
           : config.campaign.difficulty.toUpperCase();
+      const diffMult = config.campaign.difficulty === 'mythic' ? 1.82 : config.campaign.difficulty === 'heroic' ? 1.38 : 1.0;
+      const recPower = Math.round((85 + ch.recommendedLevel * 22) * diffMult * (1 + mk * 0.14));
+      const pw = config.campaign.power;
+      const ratio = pw.powerScore / Math.max(1, recPower);
+      const readiness: { label: string; cls: 'dominant' | 'ready' | 'challenging' | 'perilous' } =
+        ratio >= 1.15
+          ? { label: 'Dominant', cls: 'dominant' }
+          : ratio >= 0.9
+            ? { label: 'Ready', cls: 'ready' }
+            : ratio >= 0.72
+              ? { label: 'Challenging', cls: 'challenging' }
+              : { label: 'Perilous', cls: 'perilous' };
+      const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
+      const setDef = topSet ? RELIC_SETS[topSet.setId] : null;
+      const save = campaignStore.get();
+      const chRec = save.chapters[ch.id];
+      const tpl = RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId];
+      const tplSpec = tpl ? RARITY_SPECS[tpl.minRarity] : null;
+      const ownsTrophy = Boolean(tpl && save.inventory.some((i) => i.templateId === tpl.id));
+      const fmtSec = (sec: number): string => `${Math.floor(sec / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}`;
+      const bestText =
+        chRec && chRec.bestTimeSec !== null
+          ? `Best ${fmtSec(chRec.bestTimeSec)} ${'★'.repeat(chRec.bestStars)}`
+          : 'First Expedition';
       return {
         map: ch.realmId,
         name: ch.title,
@@ -2388,7 +2425,27 @@ const start = async (): Promise<void> => {
         boss: `Boss: ${ch.boss.name} — ${ch.boss.title}`,
         quote: ch.boss.entranceLine,
         tip: BOSS_LOAD_TIPS[ch.boss.archetype],
-        step,
+        step: step === 'Raising the map' ? `Raising ${ch.realmName}` : step,
+        briefing: {
+          archetype: ch.boss.archetype,
+          archetypeLabel: BOSS_ARCHETYPE_NAMES[ch.boss.archetype] ?? 'Chapter Boss',
+          accentHex: `#${ch.boss.accentHex.toString(16).padStart(6, '0')}`,
+          playerPower: pw.powerScore,
+          recommendedPower: recPower,
+          readinessLabel: readiness.label,
+          readinessCls: readiness.cls,
+          ...(setDef && topSet ? { orderLabel: `${setDef.name} ${Math.min(4, topSet.count)}/4`, orderAccent: setDef.accent } : {}),
+          ...(tpl && tplSpec
+            ? {
+                trophyName: tpl.name,
+                trophyRarityLabel: `${tplSpec.label}+`,
+                trophyColor: tplSpec.color,
+                trophyOwned: ownsTrophy,
+              }
+            : {}),
+          parText: fmtSec(ch.starParSec),
+          bestText,
+        },
       };
     }
     const game = config.game ?? 'skirmish';
@@ -4257,6 +4314,7 @@ const start = async (): Promise<void> => {
     raidHud.update(worldDt, matchPlayed);
     const inCampaignOrRaid = Boolean(session.config.campaign || raidView);
     campaignHud.setVisible(running && !intro.active && inCampaignOrRaid);
+    campaignHud.setShowXp(Boolean(session.config.campaign));
     if (inCampaignOrRaid) {
       combo.step(worldDt);
       const comboSnap = combo.snapshot();
@@ -4873,8 +4931,20 @@ const start = async (): Promise<void> => {
       },
       play,
       pause() { setRunning(false); },
-      previewLoading(chapterId: string, difficulty: CampaignDifficulty = 'heroic') {
-        menu.loading(loadingFor({ mode: 'skirmish', game: 'raid', hero: settings.hero, body: settings.body, campaign: { chapterId, difficulty, power: campaignStore.power(settings.hero) } }, 'Raising Fanewood'));
+      previewLoading(chapterId: string, difficulty: CampaignDifficulty = 'heroic', mythicKey = 0) {
+        const ch = chapterById(chapterId);
+        menu.loading(
+          loadingFor(
+            {
+              mode: 'skirmish',
+              game: 'raid',
+              hero: settings.hero,
+              body: settings.body,
+              campaign: { chapterId, difficulty, mythicKey, power: campaignStore.power(settings.hero) },
+            },
+            `Raising ${ch.realmName}`,
+          ),
+        );
       },
       cmd(c: Partial<InputCmd>) { debugCmd = c; },
       /** Holds the scoreboard up, or lets it go. */

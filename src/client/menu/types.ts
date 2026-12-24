@@ -121,6 +121,25 @@ export interface PauseInfo {
   cost?: string;
 }
 
+/** Optional right-anchored Chronicles Campaign Boss Briefing Dossier rendered on Chapter loading screens. */
+export interface LoadingBriefing {
+  archetype: string;
+  archetypeLabel: string;
+  accentHex: string;
+  playerPower: number;
+  recommendedPower: number;
+  readinessLabel: string;
+  readinessCls: 'dominant' | 'ready' | 'challenging' | 'perilous';
+  orderLabel?: string;
+  orderAccent?: string;
+  trophyName?: string;
+  trophyRarityLabel?: string;
+  trophyColor?: string;
+  trophyOwned?: boolean;
+  parText: string;
+  bestText: string;
+}
+
 /** What a loading screen shows while a map is raised or a server answers. */
 export interface LoadingInfo {
   /** The map's id, for its picture, or '' for none. */
@@ -137,4 +156,6 @@ export interface LoadingInfo {
   quote?: string;
   /** Optional Chapter-specific tactical boss tip overriding the random general tip. */
   tip?: string;
+  /** Optional right-anchored Boss Briefing & Power Readiness dossier card for Chronicles chapters. */
+  briefing?: LoadingBriefing;
 }

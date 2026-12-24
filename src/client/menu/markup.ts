@@ -185,4 +185,5 @@ export const menuMarkup = (): string => `
           <p class="l-step"></p>
           <p class="l-tip"></p>
         </div>
+        <aside class="l-card hidden" aria-label="Encounter Briefing"></aside>
       </section>`;

@@ -210,6 +210,11 @@ export class CampaignHudOverlay {
     this.el.classList.toggle('hidden', !on);
   }
 
+  /** Shows the top-left Campaign Level/Power strip strictly during Chronicles Campaign chapters (hidden in standard Raid). */
+  setShowXp(show: boolean): void {
+    this.xpWrapEl.classList.toggle('hidden', !show);
+  }
+
   reset(): void {
     this.lastRank = 'D';
     this.popTimer = 0;

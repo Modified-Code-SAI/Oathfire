@@ -63,6 +63,17 @@ const LEAVE_WAIT = 4000;
 /** The action each of a hero's five buttons is pressed with (keys.ts). */
 const SLOT_ACTION: Record<AbilitySlot, Action> = { primary: 'fire', alt: 'alt', q: 'q', f: 'f', ult: 'ult' };
 
+const BOSS_CREST_SVG: Readonly<Record<string, string>> = {
+  warlord: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 4L29 9V18C29 24.8 24.2 30.2 18 32.5C11.8 30.2 7 24.8 7 18V9L18 4Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M18 9V27M11 16H25" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="18" cy="16" r="2.6" fill="#fff6df"/></svg>`,
+  kilnHerald: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 4L23 13L33 11L26 20L30 30L18 25L6 30L10 20L3 11L13 13L18 4Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="4.2" fill="currentColor"/><circle cx="18" cy="18" r="2" fill="#fff6df"/></svg>`,
+  inquisitor: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 5C12.5 5 9 10 9 16L7 26H29L27 16C27 10 23.5 5 18 5Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M14 29H22M18 10V22M14 15H22" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  forgemaster: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 13H29L26 20H10L7 13ZM12 20H24L27 29H9L12 20Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M18 6V13M13 8L18 13L23 8" stroke="#fff6df" stroke-width="2" stroke-linecap="round"/></svg>`,
+  blightstalker: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M6 12L13 7L18 13L23 7L30 12L26 27L18 32L10 27L6 12Z" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M13 18L16 20L13 21M23 18L20 20L23 21" stroke="#fff6df" stroke-width="2" stroke-linecap="round"/></svg>`,
+  revenant: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 31V11M18 16L10 8M18 16L26 8M18 22L8 16M18 22L28 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="18" cy="10" r="3.4" fill="#fff6df" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  sentinel: `<svg viewBox="0 0 36 36" aria-hidden="true"><polygon points="18,4 30,18 18,32 6,18" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="2.2" fill="#fff6df"/></svg>`,
+  sovereign: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 26L8 11L14 17L18 6L22 17L28 11L31 26H5ZM7 29H29V32H7V29Z" fill="currentColor"/><circle cx="18" cy="18" r="2.8" fill="#fff6df"/></svg>`,
+};
+
 /** How to move, jump, see the scores and open the menu, with the keys as the player has them, or the controller's buttons. */
 const movesHtml = (keys: Keys): string => {
   const pad = shownPad();
@@ -1148,6 +1159,37 @@ export class Menu {
     quoteEl.classList.toggle('hidden', !info.quote);
     this.q('.l-step').textContent = info.step;
     this.q('.l-tip').textContent = info.tip ? info.tip : sayKeys(this.tips.next(), this.settings.keys);
+    const cardEl = this.q<HTMLElement>('.l-card');
+    const b = info.briefing;
+    if (b) {
+      const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const crest = BOSS_CREST_SVG[b.archetype] ?? BOSS_CREST_SVG.sovereign!;
+      const orderHtml = b.orderLabel
+        ? `<div class="lc-row"><span>Active Order</span><strong class="lc-order" style="--lc-o:${esc(b.orderAccent ?? '#f2b632')}">&#9733; ${esc(b.orderLabel)}</strong></div>`
+        : '';
+      const trophyHtml = b.trophyName
+        ? `<div class="lc-row"><span>Boss Trophy</span><strong style="color:${esc(b.trophyColor ?? '#ffb844')}">${esc(b.trophyName)} <em class="lc-tag${b.trophyOwned ? ' owned' : ''}">${b.trophyOwned ? '&#10003; Owned' : esc(b.trophyRarityLabel ?? 'Drop')}</em></strong></div>`
+        : '';
+      cardEl.style.setProperty('--lc-accent', b.accentHex);
+      cardEl.innerHTML = `
+        <div class="lc-head">
+          <div class="lc-crest">${crest}</div>
+          <div>
+            <p class="lc-eyebrow">Encounter Briefing</p>
+            <h3 class="lc-arch">${esc(b.archetypeLabel)}</h3>
+          </div>
+        </div>
+        <div class="lc-rows">
+          <div class="lc-row"><span>Combat Power</span><strong>${b.playerPower.toLocaleString()} <i class="lc-dim">/ Rec ${b.recommendedPower.toLocaleString()}</i> <em class="lc-ready ${esc(b.readinessCls)}">${esc(b.readinessLabel)}</em></strong></div>
+          ${orderHtml}
+          ${trophyHtml}
+          <div class="lc-row"><span>3&#9733; Par &amp; Best</span><strong>${esc(b.parText)} <i class="lc-dim">&middot;</i> ${esc(b.bestText)}</strong></div>
+        </div>`;
+      cardEl.classList.remove('hidden');
+    } else {
+      cardEl.innerHTML = '';
+      cardEl.classList.add('hidden');
+    }
     this.loadingEl.classList.add('on');
     this.setView('loading');
   }

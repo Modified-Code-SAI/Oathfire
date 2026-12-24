@@ -1129,6 +1129,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.cmp-hud-xp.hidden {
+  display: none;
+}
+
 .cmp-hud-xp b {
   color: #ffcf6e;
 }
