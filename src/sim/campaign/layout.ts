@@ -25,9 +25,8 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
     southHold.z * 0.62,
   );
 
-  // Check if a candidate XZ position at ground `y` is clear of solid pedestals/pillars/shrine bowls (radius 1.75 m).
-  const isClearOfObstacles = (x: number, y: number, z: number): boolean => {
-    const pad = 1.75;
+  // Check if a candidate XZ position at ground `y` is clear of solid pedestals/pillars/shrine bowls.
+  const isClearOfObstacles = (x: number, y: number, z: number, pad = 1.75): boolean => {
     for (const p of map.pieces) {
       if (p.shape === 'box') {
         const minY = p.pos.y - p.half.y;
@@ -44,8 +43,26 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
     return true;
   };
 
+  const clearSpotNear = (anchor: { x: number; y: number; z: number }): ReturnType<typeof v3> => {
+    const offsets: readonly [number, number][] = [
+      [0, 0],
+      [0, 3.2], [0, -3.2], [3.2, 0], [-3.2, 0],
+      [2.6, 2.6], [-2.6, 2.6], [2.6, -2.6], [-2.6, -2.6],
+      [0, 5.2], [0, -5.2], [5.2, 0], [-5.2, 0],
+      [4.2, 4.2], [-4.2, 4.2], [4.2, -4.2], [-4.2, -4.2],
+    ];
+    for (const pad of [2.8, 1.75] as const) {
+      for (const [dx, dz] of offsets) {
+        if (isClearOfObstacles(anchor.x + dx, anchor.y, anchor.z + dz, pad)) {
+          return v3(anchor.x + dx, anchor.y, anchor.z + dz);
+        }
+      }
+    }
+    return clone(anchor);
+  };
+
   // Valley realms place a tall central stone fire-bowl right on `center` ([0, y, 0]).
-  // Anchor the Story Boss Throne in an open sightline clear of the shrine pedestal so the Boss never clips masonry!
+  // Anchor the Story Boss Throne and both Oath Seals in guaranteed open sightlines clear of masonry!
   const throneCandidates = [
     v3(center.x, center.y, center.z - 6.5),
     v3(center.x, center.y, center.z + 6.5),
@@ -55,6 +72,8 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
     clone(center),
   ];
   const bossThrone = throneCandidates.find((c) => isClearOfObstacles(c.x, c.y, c.z)) ?? v3(center.x, center.y, center.z - 6.5);
+  const sealWest = clearSpotNear(southHold);
+  const sealEast = clearSpotNear(northHold);
 
   // Extract up to 4 real pillar/wall cover blocks near the central arena so Solar Beam LOS works naturally.
   const coverCandidates: CruciblePillarCover[] = [];
@@ -79,8 +98,8 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
   }
 
   return {
-    sealWest: clone(southHold),
-    sealEast: clone(northHold),
+    sealWest,
+    sealEast,
     boonDais: daisPos,
     bossThrone,
     updrafts: [

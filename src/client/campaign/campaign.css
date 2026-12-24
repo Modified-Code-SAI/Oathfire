@@ -1532,7 +1532,19 @@
   }
 }
 
-/* Next-Level Temper Stat Preview inside Hearth Forge */
+/* Next-Level Temper Stat Preview & Relic Passive Fantasy Pill inside Hearth Forge */
+.relic-passive {
+  display: inline-block;
+  margin-left: 0.4em;
+  padding: 0.06em 0.42em;
+  border-radius: 3px;
+  font: 600 0.68em/1.2 var(--body);
+  font-style: italic;
+  color: #ffe8a8;
+  background: rgba(255, 198, 86, 0.12);
+  border: 1px solid rgba(255, 198, 86, 0.34);
+  vertical-align: middle;
+}
 .relic-next {
   margin-top: 0.14em;
   font: 600 0.72em/1.2 var(--body);

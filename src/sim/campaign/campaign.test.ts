@@ -13,6 +13,7 @@ import {
   TALENT_IDS,
   armorMitigation,
   awardCampaignXp,
+  campaignLayoutFor,
   canInvestTalent,
   claimStarMilestone,
   cleanCampaignSave,
@@ -56,6 +57,30 @@ describe('Oathfire 6-Act / 12-Chapter Campaign Registry', () => {
       realms.add(ch.realmId);
     }
     expect(realms.size).toBe(6);
+  });
+
+  it('places both Oath Seals and the Boss Throne clear of solid masonry across all 6 realms', () => {
+    for (const realmId of ['vowbridge', 'bellgarth', 'harrowmill', 'fanewood', 'hewnhollow', 'crucible'] as const) {
+      const map = ALL_MAPS[realmId]!;
+      const layout = campaignLayoutFor(map);
+      for (const spot of [layout.sealWest, layout.sealEast, layout.bossThrone]) {
+        for (const p of map.pieces) {
+          if (p.shape === 'box') {
+            const minY = p.pos.y - p.half.y;
+            const maxY = p.pos.y + p.half.y;
+            if (maxY <= spot.y + 0.35 || minY >= spot.y + 4.2) continue;
+            const inside = Math.abs(spot.x - p.pos.x) < p.half.x + 1.0 && Math.abs(spot.z - p.pos.z) < p.half.z + 1.0;
+            expect(inside, `${realmId} spot (${spot.x},${spot.z}) clipped box (${p.pos.x},${p.pos.z})`).toBe(false);
+          } else if (p.shape === 'cylinder') {
+            const minY = p.pos.y - p.halfHeight;
+            const maxY = p.pos.y + p.halfHeight;
+            if (maxY <= spot.y + 0.35 || minY >= spot.y + 4.2) continue;
+            const inside = Math.hypot(spot.x - p.pos.x, spot.z - p.pos.z) < p.radius + 1.0;
+            expect(inside, `${realmId} spot (${spot.x},${spot.z}) clipped cylinder (${p.pos.x},${p.pos.z})`).toBe(false);
+          }
+        }
+      }
+    }
   });
 });
 

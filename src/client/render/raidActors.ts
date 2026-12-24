@@ -218,7 +218,7 @@ class BossActor {
   private readonly eclipseCrownFlames: THREE.Group;
   private readonly eclipseFlameMat: THREE.MeshBasicMaterial;
   private readonly solarBeamMesh: THREE.Mesh;
-  private readonly solarBeamMat: THREE.MeshBasicMaterial;
+  private readonly solarBeamMat: THREE.ShaderMaterial;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -336,18 +336,51 @@ class BossActor {
     }
     this.group.add(this.eclipseCrownFlames);
 
-    // Sweeping 360-degree Solar Beam lance anchored at the chest furnace
-    const beamGeo = new THREE.CylinderGeometry(0.24, 0.52, 26, 12, 1, true);
+    // Sweeping 360-degree volumetric Solar Beam lance anchored at the chest furnace
+    const beamGeo = new THREE.CylinderGeometry(0.26, 0.62, 26, 16, 1, true);
     beamGeo.rotateX(Math.PI / 2);
     beamGeo.translate(0, 0, 13.5);
     this.ownedGeometries.push(beamGeo);
-    this.solarBeamMat = new THREE.MeshBasicMaterial({
-      color: 0xffd268,
+    this.solarBeamMat = new THREE.ShaderMaterial({
+      name: 'boss_solar_beam_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.85 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float core = pow(ndv, 1.4);
+          float plasma = 0.72 + 0.28 * sin(vUv.y * 28.0 - uTime * 22.0 + sin(vUv.x * 12.56) * 1.5);
+          float endFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
+          vec3 col = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.96, 0.76), pow(ndv, 2.2));
+          float alpha = clamp(core * plasma * endFade * uOpacity, 0.0, 0.95);
+          if (alpha < 0.005) discard;
+          gl_FragColor = vec4(col * (1.1 + core * 0.5) * alpha, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.85,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.solarBeamMat);
     this.solarBeamMesh = new THREE.Mesh(beamGeo, this.solarBeamMat);
@@ -522,7 +555,8 @@ class BossActor {
     if (beamActive) {
       const widthPulse = 0.88 + 0.22 * Math.sin(this.clock * 28);
       this.solarBeamMesh.scale.set(widthPulse, widthPulse, 1);
-      this.solarBeamMat.opacity = 0.72 + 0.2 * Math.sin(this.clock * 20);
+      this.solarBeamMat.uniforms.uTime!.value = this.clock;
+      this.solarBeamMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 20);
     }
 
     // Death collapse & fade
@@ -967,18 +1001,17 @@ class ShrineActor {
   }
 }
 
-/** Sculpted 3D Oath Seal monument with ground progress ring and vertical capture beacon. */
+/** Sculpted 3D Oath Seal monument with artisanal GLSL radial capture ring & volumetric rune beacon. */
 class SealActor {
   readonly group = new THREE.Group();
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly coreCrystal: THREE.Mesh;
   private readonly outerRing: THREE.Mesh;
-  private readonly progressRing: THREE.Mesh;
   private readonly beaconMesh: THREE.Mesh;
   private readonly runeMat: THREE.MeshStandardMaterial;
-  private readonly ringMat: THREE.MeshBasicMaterial;
-  private readonly beaconMat: THREE.MeshBasicMaterial;
+  private readonly ringMat: THREE.ShaderMaterial;
+  private readonly beaconMat: THREE.ShaderMaterial;
   private clock = 0;
 
   constructor(readonly id: string) {
@@ -1023,53 +1056,127 @@ class SealActor {
     this.coreCrystal.position.y = 1.65;
     this.group.add(this.coreCrystal);
 
-    // Outer static capture boundary ring + inner scaling progress ring
-    const outerGeo = new THREE.RingGeometry(0.95, 1.0, 48);
-    outerGeo.rotateX(-Math.PI / 2);
-    this.ownedGeometries.push(outerGeo);
-    this.ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffa63d,
+    // Artisanal GLSL Oath Seal Ground Capture Ring (feathered runic perimeter + live clockwise progress arc!)
+    const ringGeo = new THREE.PlaneGeometry(2.14, 2.14);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ownedGeometries.push(ringGeo);
+    this.ringMat = new THREE.ShaderMaterial({
+      name: 'seal_ring_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uBroken: { value: 0 },
+        uOpacity: { value: 0.72 },
+        uColor: { value: new THREE.Color(0xff9429) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uProgress;
+        uniform float uBroken;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.18) discard;
+          // Clockwise normalized angle [0..1] starting at +Z
+          float ang = atan(p.x, -p.y);
+          float normAng = fract(ang / 6.2831853 + 1.0);
+
+          // Soft feathered outer boundary band + 16 carved runic ticks
+          float rim = exp(-pow((r - 0.89) / 0.036, 2.0));
+          float halo = exp(-pow((r - 0.89) / 0.095, 2.0)) * 0.42;
+          float ticks = 0.72 + 0.28 * pow(0.5 + 0.5 * cos(ang * 16.0 - uTime * 0.65), 4.0);
+
+          // Live clockwise progress sweep arc + blazing leading head
+          float arcMask = step(normAng, max(uProgress, 0.0001)) * (1.0 - uBroken);
+          float arcBand = exp(-pow((r - 0.82) / 0.048, 2.0)) * arcMask;
+          float innerFill = smoothstep(0.86, 0.35, r) * 0.22 * uProgress * (1.0 - uBroken);
+          float headDist = abs(normAng - uProgress);
+          headDist = min(headDist, 1.0 - headDist);
+          float leadSpark = exp(-pow(headDist / 0.025, 2.0)) * exp(-pow((r - 0.84) / 0.07, 2.0)) * step(0.01, uProgress) * (1.0 - uBroken);
+
+          float edgeFade = (1.0 - smoothstep(0.93, 1.0, r)) * smoothstep(0.18, 0.32, r);
+          float pulse = 0.9 + 0.1 * sin(uTime * 3.4);
+          float strength = ((rim * ticks + halo) * pulse + arcBand * 1.15 + innerFill + leadSpark * 1.5) * edgeFade;
+
+          vec3 hot = mix(uColor, vec3(1.0, 0.94, 0.72), clamp(arcBand * 0.6 + leadSpark * 0.95 + rim * 0.25, 0.0, 1.0));
+          float alpha = clamp(strength * uOpacity, 0.0, 0.9);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(hot * alpha * 1.12, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.65,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.ringMat);
-    this.outerRing = new THREE.Mesh(outerGeo, this.ringMat);
+    this.outerRing = new THREE.Mesh(ringGeo, this.ringMat);
     this.outerRing.position.y = 0.06;
     this.group.add(this.outerRing);
 
-    const innerGeo = new THREE.RingGeometry(0.22, 0.96, 48);
-    innerGeo.rotateX(-Math.PI / 2);
-    this.ownedGeometries.push(innerGeo);
-    const innerMat = new THREE.MeshBasicMaterial({
-      color: 0xffc65c,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    this.ownedMaterials.push(innerMat);
-    this.progressRing = new THREE.Mesh(innerGeo, innerMat);
-    this.progressRing.position.y = 0.05;
-    this.group.add(this.progressRing);
-
-    // Translucent vertical light column marking the Seal across the Crucible
-    const beaconGeo = new THREE.CylinderGeometry(0.18, 0.48, 12, 12, 1, true);
+    // Volumetric feathered vertical light column marking the Seal across the arena
+    const beaconGeo = new THREE.CylinderGeometry(0.22, 0.56, 13.5, 16, 1, true);
     this.ownedGeometries.push(beaconGeo);
-    this.beaconMat = new THREE.MeshBasicMaterial({
-      color: 0xff9a2e,
+    this.beaconMat = new THREE.ShaderMaterial({
+      name: 'seal_beacon_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.28 },
+        uColor: { value: new THREE.Color(0xff9a2e) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float limb = pow(ndv, 1.55);
+          float vFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+          float wisps = 0.68 + 0.32 * sin(vUv.y * 16.0 - uTime * 3.8 + sin(vUv.x * 18.84) * 1.4);
+          vec3 col = mix(uColor, vec3(1.0, 0.92, 0.68), limb * 0.45);
+          float alpha = clamp(limb * vFade * wisps * uOpacity, 0.0, 0.78);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.1, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.24,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.beaconMat);
     this.beaconMesh = new THREE.Mesh(beaconGeo, this.beaconMat);
-    this.beaconMesh.position.y = 6.2;
+    this.beaconMesh.position.y = 6.9;
     this.group.add(this.beaconMesh);
   }
 
@@ -1100,17 +1207,18 @@ class SealActor {
     this.runeMat.emissiveIntensity = broken ? 0.4 : 1.7 + progress * 2.2 + (state.contested ? 0.9 * Math.sin(this.clock * 14) : 0);
 
     this.outerRing.scale.setScalar(radius);
-    this.ringMat.color.setHex(colorHex);
-    this.ringMat.opacity = broken ? 0.22 : 0.55 + 0.18 * Math.sin(this.clock * (state.contested ? 12 : 3.5));
-
-    const fillScale = Math.max(0.05, radius * progress);
-    this.progressRing.visible = !broken && progress > 0.01;
-    this.progressRing.scale.setScalar(fillScale);
-    (this.progressRing.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+    this.ringMat.uniforms.uTime!.value = this.clock;
+    this.ringMat.uniforms.uProgress!.value = progress;
+    this.ringMat.uniforms.uBroken!.value = broken ? 1 : 0;
+    this.ringMat.uniforms.uOpacity!.value = broken
+      ? 0.36
+      : 0.72 + 0.16 * Math.sin(this.clock * (state.contested ? 12 : 3.5));
+    (this.ringMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
 
     this.beaconMesh.visible = !broken;
-    this.beaconMat.color.setHex(colorHex);
-    this.beaconMat.opacity = 0.14 + progress * 0.26;
+    this.beaconMat.uniforms.uTime!.value = this.clock;
+    this.beaconMat.uniforms.uOpacity!.value = 0.24 + progress * 0.36;
+    (this.beaconMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
   }
 
   dispose(): void {

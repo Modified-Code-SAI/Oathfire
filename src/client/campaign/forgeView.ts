@@ -152,9 +152,9 @@ export const renderForgePage = (
             const nextPreview = cost
               ? formatRelicStats({ ...item, upgradeLevel: item.upgradeLevel + 1 })
               : null;
-            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}">
+            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
-                <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
+                <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
                 <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}</div>
                 <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                 ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
@@ -206,9 +206,9 @@ export const renderForgePage = (
                         else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
                       }
                     }
-                    return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}">
+                    return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
                       <div>
-                        <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''} ${deltaHtml}</div>
+                        <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''} ${deltaHtml}</div>
                         <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
                         <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                       </div>

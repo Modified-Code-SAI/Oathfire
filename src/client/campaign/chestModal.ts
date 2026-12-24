@@ -11,6 +11,8 @@ import {
   type RelicItem,
   type RelicRarity,
   type RelicSlot,
+  equippedRelicMap,
+  relicScoreOf,
   relicStatsAtLevel,
 } from '../../sim/campaign';
 import { esc } from '../text';
@@ -178,8 +180,13 @@ export class ReliquaryChestModal {
 
   private renderRevealed(label: string, res: ChestOpenResult): void {
     const save = this.store.get();
+    const eqMap = equippedRelicMap(save);
     const more = save.unopenedChests.length;
     const topSpec = RARITY_SPECS[res.highestRarity];
+    const upgrades = res.items.filter((item) => {
+      const cur = eqMap[item.slot];
+      return !cur || relicScoreOf(item) > relicScoreOf(cur);
+    });
 
     this.el.innerHTML = `
       <div class="chest-stage" style="border-color:${topSpec.color}">
@@ -193,11 +200,22 @@ export class ReliquaryChestModal {
             .map((item, idx) => {
               const rSpec = RARITY_SPECS[item.rarity];
               const equipped = save.equipped[item.slot] === item.uid;
+              const curInSlot = eqMap[item.slot];
+              let deltaHtml = '';
+              if (!equipped) {
+                if (!curInSlot) deltaHtml = `<span class="cmp-delta new">NEW SLOT &#9650;</span>`;
+                else {
+                  const diff = relicScoreOf(item) - relicScoreOf(curInSlot);
+                  if (diff > 0) deltaHtml = `<span class="cmp-delta up">+${diff} PWR &#9650;</span>`;
+                  else if (diff < 0) deltaHtml = `<span class="cmp-delta down">${diff} PWR &#9660;</span>`;
+                  else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
+                }
+              }
               return `<div class="loot-card" style="--rar:${rSpec.color};animation-delay:${idx * 90}ms">
                 <div class="loot-head">
                   <div class="loot-emblem">${renderSlotEmblemSvg(item.slot, rSpec.color)}</div>
                   <div>
-                    <div class="loot-rar">${esc(rSpec.label)} &middot; ${esc(RELIC_SLOT_LABELS[item.slot])}</div>
+                    <div class="loot-rar">${esc(rSpec.label)} &middot; ${esc(RELIC_SLOT_LABELS[item.slot])} ${deltaHtml}</div>
                     <h3 class="loot-title">${esc(item.name)}</h3>
                   </div>
                 </div>
@@ -213,6 +231,7 @@ export class ReliquaryChestModal {
             .join('')}
         </div>
         <div class="cmp-victory-actions">
+          ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true">Equip All Upgrades (${upgrades.length})</button>` : ''}
           ${more > 0 ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.8em" data-next-chest="true">Unseal Next (${more})</button>` : ''}
           <button type="button" class="mini-btn" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>
         </div>
@@ -224,6 +243,20 @@ export class ReliquaryChestModal {
         this.cb.onSound?.('equip');
         btn.disabled = true;
         btn.textContent = 'Equipped';
+      });
+    });
+
+    this.el.querySelector<HTMLButtonElement>('[data-equip-upgrades]')?.addEventListener('click', (e) => {
+      if (this.store.autoEquipBest() > 0) this.cb.onSound?.('equip');
+      const b = e.currentTarget as HTMLButtonElement;
+      b.disabled = true;
+      b.textContent = 'Upgrades Equipped';
+      const nowEq = this.store.get().equipped;
+      this.el.querySelectorAll<HTMLButtonElement>('[data-loot-equip]').forEach((eb) => {
+        if (Object.values(nowEq).includes(eb.dataset.lootEquip!)) {
+          eb.disabled = true;
+          eb.textContent = 'Equipped';
+        }
       });
     });
 
