@@ -1,6 +1,6 @@
-// Five bespoke sculpted dark-fantasy PBR procedural 3D Boss Archetypes for Oathfire's
-// 6-Act Chronicles Campaign (`warlord`, `kilnHerald`, `inquisitor`, `forgemaster`, `blightstalker`),
-// complementing Malrik's `sovereign` rig in `raidAssets.ts`.
+// Six bespoke sculpted dark-fantasy PBR procedural 3D Boss Archetypes for Oathfire's
+// 6-Act Chronicles Campaign (`warlord`, `kilnHerald`, `inquisitor`, `forgemaster`, `blightstalker`, `sentinel`),
+// complementing Malrik's `sovereign` rig in `raidAssets.ts` (7 unique 3D Boss silhouettes total).
 // Every rig conforms strictly to `RaidRigInstance` & `RaidRigParts` so full attack kinematics,
 // Stagger kneel, Phase 1/2/3 flares, hit flash, Fresnel silhouette rim, and contact shadows work seamlessly.
 
@@ -606,6 +606,110 @@ const buildBlightstalkerRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): Rai
   };
 };
 
+// ---------------------------------------------------------------------------
+// 6. SENTINEL — Levitating Sanctum Automaton with Gyro-Reactor, Cyclops Visor & Solar Halberd
+// ---------------------------------------------------------------------------
+const buildSentinelRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigParts => {
+  const p = makePalette(ctx, opts?.armorHex ?? 0x262936, opts?.accentHex ?? 0xff6a24, 0x2a1820, 0xe8b854);
+  p.armor.metalness = 0.82;
+  p.armor.roughness = 0.26;
+  const root = new THREE.Group();
+  root.name = 'boss_sentinel';
+  const contactShadow = makeContactShadow(ctx, 1.55, 1.55, 0.56);
+  root.add(contactShadow);
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.name = 'body_pivot';
+  bodyPivot.position.set(0, 2.08, 0);
+  root.add(bodyPivot);
+
+  // Lower floating tapered obsidian chassis pedestal + gilded stabilizer ribs + twin glowing containment rings (grounded reach -> y = 0.08)
+  part(ctx, bodyPivot, new THREE.ConeGeometry(0.68, 1.48, 14), p.armor, 'chassis_keel', [0, -0.96, 0], [Math.PI, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.54, 0.06, 10, 24), p.trim, 'chassis_belt_upper', [0, -0.52, 0], [Math.PI / 2, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.36, 0.045, 8, 20), p.core, 'chassis_rune_mid', [0, -0.98, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.96, 0.065, 10, 28), p.trim, 'hover_gyro_outer', [0, -1.66, 0], [Math.PI / 2, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.72, 0.05, 8, 24), p.core, 'hover_gyro_inner', [0, -1.82, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+
+  // Segmented floating armored torso framing an exposed blazing solar-furnace reactor core
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.96, 0.54, 1.15, 12), p.armor, 'reactor_frame', [0, 0.56, 0]);
+  for (const side of [-1, 1] as const) {
+    part(ctx, bodyPivot, shieldPlate(0.62, 1.18, 0.22), p.armor, `chest_valve_${side}`, [side * 0.58, 0.62, 0.42], [0, side * 0.34, 0]);
+    part(ctx, bodyPivot, shieldPlate(0.66, 0.16, 0.24), p.trim, `chest_trim_${side}`, [side * 0.6, 1.14, 0.44], [0, side * 0.34, 0]);
+  }
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.42, 1), p.core, 'solar_reactor_core', [0, 0.64, 0.56], [0, 0, 0], [0.95, 1.32, 0.72], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.58, 0.05, 10, 28), p.rune, 'solar_reactor_ring', [0, 0.64, 0.68], [0, 0, 0], [1, 1, 1], true);
+
+  // Dorsal Twin Reactor Pylons + Orbiting Aegis Plates on tailPivot (sways dynamically!)
+  const tailPivot = new THREE.Group();
+  tailPivot.name = 'tail_pivot';
+  tailPivot.position.set(0, 0.92, -0.46);
+  bodyPivot.add(tailPivot);
+  for (const side of [-1, 1] as const) {
+    part(ctx, tailPivot, new THREE.CylinderGeometry(0.16, 0.24, 1.72, 10), p.armor, `reactor_pylon_${side}`, [side * 0.74, 0.42, -0.22], [-0.18, 0, side * -0.26]);
+    part(ctx, tailPivot, new THREE.ConeGeometry(0.18, 0.54, 8), p.core, `pylon_tip_${side}`, [side * 0.98, 1.44, -0.38], [-0.18, 0, side * -0.26], [1, 1, 1], true);
+    part(ctx, tailPivot, shieldPlate(0.58, 0.96, 0.1), p.trim, `dorsal_aegis_${side}`, [side * 1.48, 0.04, 0.04], [0, side * -0.45, side * -0.14]);
+  }
+
+  // Cyclops Monolith Automaton Head + Twin Rotating Astrolabe Crown Halo
+  const headPivot = new THREE.Group();
+  headPivot.name = 'head_pivot';
+  headPivot.position.set(0, 1.36, 0.06);
+  bodyPivot.add(headPivot);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.28, 0.36, 0.62, 12), p.armor, 'sentinel_helm', [0, 0.3, 0]);
+  part(ctx, headPivot, new THREE.BoxGeometry(0.08, 0.78, 0.22), p.trim, 'helm_fin', [0, 0.44, 0.06]);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.16, 12, 10), p.core, 'cyclops_lens', [0, 0.34, 0.32], [0, 0, 0], [1.45, 0.52, 0.48], true);
+
+  const crownPivot = new THREE.Group();
+  crownPivot.name = 'crown_pivot';
+  crownPivot.position.set(0, 0.68, -0.06);
+  headPivot.add(crownPivot);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.76, 0.052, 10, 28), p.trim, 'astrolabe_outer', [0, 0.16, 0]);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.56, 0.036, 8, 24), p.core, 'astrolabe_inner', [0, 0.16, 0], [0.42, 0.3, 0], [1, 1, 1], true);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    part(ctx, crownPivot, new THREE.OctahedronGeometry(0.12, 0), p.core, `astrolabe_node_${i}`, [Math.cos(a) * 0.76, 0.16 + Math.sin(a) * 0.76, 0], [0, 0, 0], [1, 1, 1], true);
+  }
+
+  // Floating Magnetic Automaton Arms + Left Solar Aegis Buckler & Right Twin-Pronged Solar Halberd
+  const makeArm = (side: -1 | 1): THREE.Group => {
+    const arm = new THREE.Group();
+    arm.name = side < 0 ? 'arm_left' : 'arm_right';
+    arm.position.set(side * 1.18, 1.14, 0.04);
+    bodyPivot.add(arm);
+    part(ctx, arm, new THREE.SphereGeometry(0.42, 14, 10), p.armor, 'shoulder_orb', [side * 0.12, 0.14, 0]);
+    part(ctx, arm, new THREE.TorusGeometry(0.46, 0.045, 8, 20), p.core, 'shoulder_ring', [side * 0.12, 0.14, 0], [Math.PI / 2, side * 0.32, 0], [1, 1, 1], true);
+    part(ctx, arm, new THREE.CylinderGeometry(0.2, 0.16, 0.68, 12), p.armor, 'upper_arm', [side * 0.14, -0.38, 0]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.18, 0.24, 0.7, 12), p.trim, 'forearm', [side * 0.16, -1.04, 0.08], [-0.14, 0, 0]);
+    return arm;
+  };
+  const armLeft = makeArm(-1);
+  const armRight = makeArm(1);
+
+  const shieldPivot = new THREE.Group();
+  shieldPivot.name = 'shield_pivot';
+  shieldPivot.position.set(-0.32, -0.92, 0.26);
+  shieldPivot.rotation.set(0.08, -0.28, 0.06);
+  armLeft.add(shieldPivot);
+  part(ctx, shieldPivot, shieldPlate(1.12, 1.92, 0.12), p.armor, 'sentinel_aegis', [0, 0, 0]);
+  part(ctx, shieldPivot, new THREE.TorusGeometry(0.42, 0.055, 8, 20), p.core, 'aegis_ring', [0, 0.08, 0.12], [0, 0, 0], [1, 1, 1], true);
+
+  const weaponPivot = new THREE.Group();
+  weaponPivot.name = 'weapon_pivot';
+  weaponPivot.position.set(0.22, -1.32, 0.24);
+  weaponPivot.rotation.set(Math.PI * 0.22, 0, -0.24);
+  armRight.add(weaponPivot);
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.065, 0.075, 3.6, 10), p.dark, 'halberd_shaft', [0, 1.15, 0]);
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.36, 0.052, 8, 20), p.trim, 'halberd_ring', [0, 2.72, 0]);
+  for (const s of [-1, 1] as const) {
+    part(ctx, weaponPivot, new THREE.ConeGeometry(0.16, 1.24, 8), p.core, `halberd_prong_${s}`, [s * 0.28, 3.22, 0], [0, 0, s * -0.16], [0.75, 1, 0.5], true);
+  }
+
+  return {
+    root, bodyPivot, headPivot, crownPivot, armLeft, armRight, weaponPivot, shieldPivot, tailPivot,
+    weakpointCore, weakpointHalo, auraNodes: ctx.auraNodes, emissiveMaterials: ctx.emissiveMaterials, contactShadow, skin: ctx.skin,
+  };
+};
+
 /**
  * Instantiates a signature sculpted PBR 3D Boss rig matching the Campaign Boss's archetype.
  * `'sovereign'` delegates directly to Malrik's cathedral colossus rig in `raidAssets.ts`.
@@ -648,6 +752,10 @@ export const createCampaignBossRig = (
     case 'blightstalker':
       parts = buildBlightstalkerRig(ctx, options);
       height = 3.8;
+      break;
+    case 'sentinel':
+      parts = buildSentinelRig(ctx, options);
+      height = 4.35;
       break;
   }
 

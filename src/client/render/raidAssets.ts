@@ -853,16 +853,18 @@ const buildPyreWardenRig = (ctx: RigBuilderCtx): RaidRigParts => {
   bodyPivot.position.set(0, 0.88, 0);
   root.add(bodyPivot);
 
-  // Ceremonial obsidian & burgundy armored surcoat
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.32, 0.25, 0.64, 8), p.obsidian, 'torso', [0, 0.38, 0]);
+  // Ceremonial obsidian & burgundy armored surcoat + flared cathedral cassock skirt
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.33, 0.26, 0.64, 12), p.obsidian, 'torso', [0, 0.38, 0]);
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.56, 0.52, 0.12), p.obsidian, 'chest_plate', [0, 0.42, 0.18]);
   addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.28, 0.1, 0.05), p.emberRune, 'chest_runes', [0, 0.46, 0.26], [0, 0, 0], [1, 1, 1], true);
-  // Split ceremonial skirt flaps
-  addMesh(ctx, bodyPivot, hexPlateGeometry(0.26, 0.56, 0.05), p.cloth, 'tabard_front', [0, -0.22, 0.24], [0.06, 0, 0]);
+  // Flared cathedral robe skirt & gilded trim hem (rich silhouette instead of bare straight pipes)
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.28, 0.44, 0.72, 12, 1, true), p.cloth, 'cassock_skirt', [0, -0.32, 0]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.43, 0.028, 8, 20), p.bronze, 'cassock_hem', [0, -0.66, 0], [Math.PI / 2, 0, 0]);
+  addMesh(ctx, bodyPivot, hexPlateGeometry(0.26, 0.58, 0.05), p.cloth, 'tabard_front', [0, -0.24, 0.26], [0.06, 0, 0]);
   for (const side of [-1, 1] as const) {
     addMesh(ctx, bodyPivot, hexPlateGeometry(0.34, 0.72, 0.06), p.cloth, `coat_panel_${side}`, [side * 0.3, -0.32, -0.02], [0, side * 0.3, side * -0.14]);
   }
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.29, 0.31, 0.1, 8), p.bronze, 'belt', [0, 0.06, 0]);
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.29, 0.31, 0.1, 12), p.bronze, 'belt', [0, 0.06, 0]);
 
   // Tall horned cathedral mitre helm (smooth 12-seg dark-steel + gilded mitre, reaches ~1.95 m)
   const headPivot = new THREE.Group();

@@ -4057,7 +4057,7 @@ const start = async (): Promise<void> => {
         const padY = Math.max(88, height * 0.11);
         const projectWaypoint = (id: string, label: string, pos: { x: number; y: number; z: number }, kind: 'seal' | 'boss'): void => {
           const distM = Math.hypot(pos.x - hero.pos.x, pos.z - hero.pos.z);
-          wpProj.set(pos.x, pos.y + (kind === 'boss' ? 4.4 : 2.8), pos.z);
+          wpProj.set(pos.x, pos.y + (kind === 'boss' ? 5.4 : 2.8), pos.z);
           wpProj.project(gfx.camera);
           const behind = wpProj.z > 1;
           let sx = (wpProj.x * 0.5 + 0.5) * width;
@@ -4067,6 +4067,8 @@ const start = async (): Promise<void> => {
             sy = height - padY;
           }
           const offscreen = behind || sx < padX || sx > width - padX || sy < padY || sy > height - padY;
+          // Suppress close-range on-screen boss diamond so the boss's face & crown silhouette stay unobstructed
+          if (kind === 'boss' && !offscreen && distM < 24) return;
           sx = Math.max(padX, Math.min(width - padX, sx));
           sy = Math.max(padY, Math.min(height - padY, sy));
           markers.push({ id, label, distM, x: sx, y: sy, kind, offscreen });

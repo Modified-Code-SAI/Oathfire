@@ -9,6 +9,7 @@ const ALL_ARCHETYPES: readonly BossVisualArchetype[] = [
   'inquisitor',
   'forgemaster',
   'blightstalker',
+  'sentinel',
   'sovereign',
 ];
 

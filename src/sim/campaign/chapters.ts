@@ -21,6 +21,7 @@ export type BossVisualArchetype =
   | 'inquisitor'
   | 'forgemaster'
   | 'blightstalker'
+  | 'sentinel'
   | 'sovereign';
 
 export type ChestTier = 'iron' | 'gilded' | 'sovereign' | 'mythic';
@@ -696,7 +697,7 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapter[] = Object.freeze([
       id: 'sentinel_vaelor',
       name: 'Kiln-Sentinel Vaelor',
       title: 'Automaton of the Molten Moat',
-      archetype: 'forgemaster',
+      archetype: 'sentinel',
       accentHex: 0xff6220,
       armorHex: 0x22191c,
       scale: 1.14,

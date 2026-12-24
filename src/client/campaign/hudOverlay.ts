@@ -517,6 +517,7 @@ export class CampaignHudOverlay {
       inquisitor: 'Save an Elemental Detonation for the Oath Aegis shield, then focus the choir weakpoint.',
       forgemaster: 'Break Stagger during Cataclysm Nova wind-up to interrupt the arena blast and expose the furnace core.',
       blightstalker: 'Sidestep straight-line lunges and stack Cinderbound or Sunsworn 2pc bonuses at the Hearth Forge.',
+      sentinel: 'Break the floating Automaton’s solar core during Crater Slam wind-up and flank its orbiting aegis shield.',
       sovereign: 'Duck behind Sanctum pillars during Solar Beam and save Detonations to crack the Ashen Aegis.',
     };
     const tip = tipByArchetype[ch.boss.archetype] ?? 'Temper your Weapon Crest or invest Oath Talents at the Hearth Forge to raise Power.';

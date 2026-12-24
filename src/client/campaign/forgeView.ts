@@ -65,6 +65,7 @@ const ARCHETYPE_LABELS: Record<string, string> = {
   inquisitor: 'Choir Inquisitor',
   forgemaster: 'Slag Forgemaster',
   blightstalker: 'Alpha Wolf-Behemoth',
+  sentinel: 'Sanctum Automaton',
   sovereign: 'Ashen Colossus',
 };
 
