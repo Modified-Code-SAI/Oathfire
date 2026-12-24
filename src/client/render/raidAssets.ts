@@ -308,7 +308,7 @@ const createContactShadow = (ctx: RigBuilderCtx, radiusX: number, radiusZ = radi
       void main() {
         float r2 = dot(vUv, vUv);
         if (r2 >= 1.0) discard;
-        float a = pow(1.0 - r2, 1.65) * uDarkness;
+        float a = pow(max(0.0, 1.0 - r2), 1.65) * uDarkness;
         gl_FragColor = vec4(0.0, 0.0, 0.0, a);
       }`,
     transparent: true,

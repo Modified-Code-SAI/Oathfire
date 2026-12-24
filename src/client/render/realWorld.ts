@@ -609,7 +609,7 @@ export const buildCrucibleHazards = (): {
           float ang = atan(p.y, p.x);
           float core = exp(-pow((r - uMid) / uBand, 2.0));
           float crisp = exp(-pow((r - (uMid + uBand * 0.35)) / (uBand * 0.28), 2.0)) * 0.65;
-          float runes = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(ang * 16.0 - uTime * 1.15), 2.5);
+          float runes = 0.68 + 0.32 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 16.0 - uTime * 1.15)), 2.5);
           float edge = (1.0 - smoothstep(0.86, 1.0, r)) * smoothstep(0.08, 0.25, r);
           float alpha = clamp((core * runes + crisp) * edge * uOpacity, 0.0, 0.85);
           if (alpha < 0.004) discard;

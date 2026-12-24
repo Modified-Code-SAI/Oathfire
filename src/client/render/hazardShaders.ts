@@ -92,7 +92,7 @@ void main() {
   float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
   float shoreNoise = (nB.r - 0.5) * uShoreWidth * 0.45;
   float shore = 1.0 - smoothstep(0.0, max(0.02, uShoreWidth), edgeDist + shoreNoise);
-  float shoreRim = pow(shore, 1.85) * (0.85 + 0.25 * sin(uTime * 3.2 + wp.x * 5.0));
+  float shoreRim = pow(max(0.0, shore), 1.85) * (0.85 + 0.25 * sin(uTime * 3.2 + wp.x * 5.0));
 
   float heat = clamp((cracks * 1.25 + magmaPool * 0.52) * heatPulse, 0.0, 1.0);
   vec3 col = mix(uCoolCrust, uMoltenMid, smoothstep(0.12, 0.62, heat));
@@ -380,7 +380,7 @@ void main() {
 
   // Soft silhouette fade on cylinder walls + smooth ground/crest taper so no hard cylinder edge shows.
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-  float edgeSoft = pow(smoothstep(0.14, 0.76, facing), 1.35);
+  float edgeSoft = pow(max(0.0, smoothstep(0.14, 0.76, facing)), 1.35);
   float verticalFade = smoothstep(0.0, 0.2, y) * (1.0 - smoothstep(0.68, 1.0, y));
 
   float body = (strandA * 0.62 + strandB * 0.44 + spark * 0.78 + airVeil) * edgeSoft * verticalFade;
@@ -482,7 +482,7 @@ varying vec3 vViewPos;
 void main() {
   float prog = clamp(uProgress, 0.0, 1.0);
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-  float fresnel = pow(1.0 - facing, mix(2.2, 1.25, uIsRing));
+  float fresnel = pow(max(0.0, 1.0 - facing), mix(2.2, 1.25, uIsRing));
   vec4 n = texture2D(billowMap, vec2(vUv.x * 3.2 + uTime * 0.6, vUv.y * 2.4 - prog * 1.8));
   float crackle = n.r * 0.6 + n.g * 0.4;
   float dissolve = smoothstep(prog * 1.15 - 0.18, prog * 1.15 + 0.22, crackle + (1.0 - prog) * 0.48);

@@ -284,7 +284,7 @@ class BossActor {
           float crispEdge = exp(-pow((r - 0.86) / 0.024, 2.0)) * 0.85;
 
           // 12 rotating runic spokes + organic flowing molten energy wave
-          float spokes = pow(0.5 + 0.5 * cos(ang * 12.0 + uTime * (1.4 + uStagger * 2.8)), 3.0);
+          float spokes = pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 + uTime * (1.4 + uStagger * 2.8))), 3.0);
           float swirl = 0.65 + 0.35 * sin(ang * 5.0 - uTime * 2.6 + r * 9.0);
           float crackle = 0.8 + 0.2 * sin(ang * 24.0 + uTime * 9.0) * uStagger;
 
@@ -426,10 +426,10 @@ class BossActor {
         varying vec3 vViewPos;
         void main() {
           float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
-          float core = pow(ndv, 1.15);
+          float core = pow(max(0.0, ndv), 1.15);
           float helix = 0.72 + 0.28 * sin(vUv.y * 34.0 - uTime * 26.0 + vUv.x * 18.85);
           float endFade = smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
-          vec3 col = mix(uColor, vec3(1.0, 0.97, 0.86), pow(ndv, 1.85));
+          vec3 col = mix(uColor, vec3(1.0, 0.97, 0.86), pow(max(0.0, ndv), 1.85));
           float alpha = clamp(core * helix * endFade * uOpacity, 0.0, 0.96);
           if (alpha < 0.005) discard;
           gl_FragColor = vec4(col * (1.35 + core * 0.75) * alpha, alpha);
@@ -1054,7 +1054,7 @@ class ShrineActor {
           float normAng = fract(ang / 6.2831853 + 1.0);
           float rim = exp(-pow((r - 0.88) / 0.042, 2.0));
           float glow = exp(-pow((r - 0.88) / 0.11, 2.0)) * 0.4;
-          float runes = 0.72 + 0.28 * pow(0.5 + 0.5 * cos(ang * 12.0 + uTime * 1.1), 3.0);
+          float runes = 0.72 + 0.28 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 + uTime * 1.1)), 3.0);
           float arc = exp(-pow((r - 0.81) / 0.048, 2.0)) * step(normAng, max(uProgress, 0.0001));
           float edge = (1.0 - smoothstep(0.92, 1.0, r)) * smoothstep(0.25, 0.42, r);
           float k = (rim * runes + glow + arc * 1.1) * edge;
@@ -1246,7 +1246,7 @@ class SealActor {
           // Soft feathered outer boundary band + 16 carved runic ticks
           float rim = exp(-pow((r - 0.89) / 0.036, 2.0));
           float halo = exp(-pow((r - 0.89) / 0.095, 2.0)) * 0.42;
-          float ticks = 0.72 + 0.28 * pow(0.5 + 0.5 * cos(ang * 16.0 - uTime * 0.65), 4.0);
+          float ticks = 0.72 + 0.28 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 16.0 - uTime * 0.65)), 4.0);
 
           // Live clockwise progress sweep arc + blazing leading head
           float arcMask = step(normAng, max(uProgress, 0.0001)) * (1.0 - uBroken);
@@ -1311,7 +1311,7 @@ class SealActor {
         varying vec3 vViewPos;
         void main() {
           float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
-          float limb = pow(ndv, 1.55);
+          float limb = pow(max(0.0, ndv), 1.55);
           float vFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
           float wisps = 0.68 + 0.32 * sin(vUv.y * 16.0 - uTime * 3.8 + sin(vUv.x * 18.84) * 1.4);
           vec3 col = mix(uColor, vec3(1.0, 0.92, 0.68), limb * 0.45);

@@ -144,8 +144,8 @@ const EBEAM_FRAG_BODY = /* glsl */ `#include <color_fragment>
 	float along = abs( dot( normalize( vEbAxis ), eye ) );
 	float side = sqrt( max( 1.0 - along * along, 0.0001 ) );
 	float facing = clamp( abs( dot( normalize( vEbNormal ), eye ) ) / side, 0.0, 1.0 );
-	float body = pow( facing, 1.35 ) * min( 1.0 / side, 1.55 );
-	float heart = pow( facing, 4.4 );
+	float body = pow( max( 0.0, facing ), 1.35 ) * min( 1.0 / side, 1.55 );
+	float heart = pow( max( 0.0, facing ), 4.4 );
 	// Dual scrolling helical plasma strands + fine noise surges along the length.
 	float distAlong = vEbUv.y * max( ebLength, 0.5 );
 	float helixA = 0.5 + 0.5 * sin( vEbUv.x * 12.56637 + distAlong * ebTwist - vfxTime * 11.0 );
@@ -155,7 +155,7 @@ const EBEAM_FRAG_BODY = /* glsl */ `#include <color_fragment>
 	float ends = smoothstep( 0.0, 0.035, vEbUv.y ) * ( 1.0 - smoothstep( 0.94, 1.0, vEbUv.y ) );
 	float near = 0.28 + 0.72 * smoothstep( 0.45, 2.3, length( vEbView ) );
 	vec3 col = mix( diffuseColor.rgb, ebHot, clamp( heart * 0.8 + bands * 0.35, 0.0, 1.0 ) );
-	col = mix( col, ${PALE} * 1.55, pow( heart, 1.5 ) * 0.75 );
+	col = mix( col, ${PALE} * 1.55, pow( max( 0.0, heart ), 1.5 ) * 0.75 );
 	float power = body * ( 0.45 + 1.15 * bands + 0.65 * surge ) * ends * near * 1.85;
 	diffuseColor.rgb = col * power;`;
 
@@ -226,14 +226,14 @@ varying vec2 vSrUv;
 
 const SHOCK_FRAG_BODY = /* glsl */ `#include <color_fragment>
 	float facing = abs( dot( normalize( vSrNormal ), normalize( vSrView ) ) );
-	float fresnel = 0.35 + 0.95 * pow( 1.0 - facing, 1.35 );
+	float fresnel = 0.35 + 0.95 * pow( max( 0.0, 1.0 - facing ), 1.35 );
 	vec4 n = texture2D( billowMap, vec2( vSrUv.x * 3.0 + vfxTime * 0.4, vSrUv.y * 2.0 - srAge * 1.4 ) );
 	float crackle = n.r * 0.6 + n.g * 0.4;
 	float dissolve = smoothstep( srAge * 1.15 - 0.15, srAge * 1.15 + 0.25, crackle + ( 1.0 - srAge ) * 0.45 );
 	float fade = pow( max( 0.0, 1.0 - srAge ), 1.45 );
 	float a = clamp( fresnel * dissolve * fade * diffuseColor.a, 0.0, 1.0 );
 	vec3 col = mix( diffuseColor.rgb, srHot, clamp( ( 1.0 - facing ) * 0.7 + crackle * 0.4, 0.0, 1.0 ) );
-	col = mix( col, ${PALE} * 1.5, clamp( pow( 1.0 - facing, 2.5 ) * ( 1.0 - srAge ), 0.0, 0.85 ) );
+	col = mix( col, ${PALE} * 1.5, clamp( pow( max( 0.0, 1.0 - facing ), 2.5 ) * ( 1.0 - srAge ), 0.0, 0.85 ) );
 	diffuseColor = vec4( col * a * 1.55, min( a * 0.62, 1.0 ) );`;
 
 export interface ShockRing {
@@ -324,7 +324,7 @@ const ZONE_FRAG_BODY = /* glsl */ `#include <color_fragment>
 		detail = r2 * 0.55 + r3 * 0.4 + spokes * 0.65 + ticks * 0.7;
 	} else if ( k < 1.5 ) {
 		// 1: Magma / Ember — glowing cracked magma veins & churning heat.
-		float ridge = pow( 1.0 - abs( n2 * 2.0 - 1.0 ), 4.2 );
+		float ridge = pow( max( 0.0, 1.0 - abs( n2 * 2.0 - 1.0 ) ), 4.2 );
 		float glow = smoothstep( 0.35, 0.85, n1 ) * ( 1.0 - r * 0.35 );
 		body = glow * 0.34 + innerRim * 0.5;
 		detail = ridge * ( 1.0 - smoothstep( 0.78, 0.98, r ) ) * 1.15;
@@ -337,7 +337,7 @@ const ZONE_FRAG_BODY = /* glsl */ `#include <color_fragment>
 	} else if ( k < 3.5 ) {
 		// 3: Necrotic / Blight — swirling spectral tendrils & pulsing ritual ring.
 		float swirl = sin( ang * 5.0 + r * 6.0 - vfxTime * 1.6 + n1 * 3.5 ) * 0.5 + 0.5;
-		float veins = pow( 1.0 - abs( n2 * 2.0 - 1.0 ), 4.0 ) * ( 1.0 - smoothstep( 0.82, 0.98, r ) );
+		float veins = pow( max( 0.0, 1.0 - abs( n2 * 2.0 - 1.0 ) ), 4.0 ) * ( 1.0 - smoothstep( 0.82, 0.98, r ) );
 		body = swirl * 0.28 * ( 1.0 - r * 0.3 ) + innerRim * 0.48;
 		detail = veins * 0.9 + ticks * 0.75;
 	} else if ( k < 4.5 ) {
@@ -348,12 +348,12 @@ const ZONE_FRAG_BODY = /* glsl */ `#include <color_fragment>
 		detail = ringB * 0.6 + ticks * 0.45;
 	} else if ( k < 5.5 ) {
 		// 5: Nature / Briar — dappled canopy light & woven thorny veins.
-		float vine = pow( 1.0 - abs( sin( ang * 6.0 + n1 * 3.0 ) ), 9.0 ) * smoothstep( 0.25, 0.92, r );
+		float vine = pow( max( 0.0, 1.0 - abs( sin( ang * 6.0 + n1 * 3.0 ) ) ), 9.0 ) * smoothstep( 0.25, 0.92, r );
 		body = ( 0.16 + 0.26 * n1 ) * ( 1.0 - smoothstep( 0.86, 1.0, r ) ) + innerRim * 0.45;
 		detail = vine * 0.75 + ticks * 0.5;
 	} else {
 		// 6: Storm / Water — expanding concentric ripples & electric rim shimmer.
-		float wave = pow( 0.5 + 0.5 * sin( r * 20.0 - vfxTime * 4.5 + n1 * 2.2 ), 3.0 ) * ( 1.0 - smoothstep( 0.75, 0.96, r ) );
+		float wave = pow( max( 0.0, 0.5 + 0.5 * sin( r * 20.0 - vfxTime * 4.5 + n1 * 2.2 ) ), 3.0 ) * ( 1.0 - smoothstep( 0.75, 0.96, r ) );
 		body = wave * 0.28 + innerRim * 0.45;
 		detail = wave * 0.55 + ticks * 0.65;
 	}
@@ -458,7 +458,7 @@ varying vec2 vUv;
 
 void main() {
 	float facing = abs( dot( normalize( vNormalView ), normalize( vViewPos ) ) );
-	float fresnel = pow( 1.0 - facing, 2.2 );
+	float fresnel = pow( max( 0.0, 1.0 - facing ), 2.2 );
 	float y = clamp( vLocalDir.y, 0.0, 1.0 );
 	float ang = atan( vLocalDir.z, vLocalDir.x );
 
@@ -575,7 +575,7 @@ varying vec2 vPaneUv;
 const PANE_FRAG_BODY = /* glsl */ `#include <color_fragment>
 	vec2 edge = min( vPaneUv, 1.0 - vPaneUv );
 	float border = exp( - min( edge.x, edge.y ) * 22.0 );
-	float diag = pow( 0.5 + 0.5 * sin( ( vPaneUv.x + vPaneUv.y ) * 6.0 - vfxTime * 2.2 ), 6.0 );
+	float diag = pow( max( 0.0, 0.5 + 0.5 * sin( ( vPaneUv.x + vPaneUv.y ) * 6.0 - vfxTime * 2.2 ) ), 6.0 );
 	float n = texture2D( billowMap, vPaneUv * 2.2 + vec2( 0.0, - vfxTime * 0.18 ) ).g;
 	float body = ( 0.16 + 0.22 * diag + 0.16 * n + border * 1.15 + paneStruck * 0.85 );
 	vec3 col = mix( diffuseColor.rgb, ${PALE}, clamp( border * 0.45 + paneStruck * 0.55, 0.0, 0.8 ) );

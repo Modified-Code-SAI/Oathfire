@@ -33,7 +33,7 @@ void main() {
   float r2 = dot(vAt, vAt);
   if (r2 >= 1.0) discard;
   // Soft all the way to the edge, brought to nothing at the rim.
-  float shade = pow(1.0 - r2, 1.6);
+  float shade = pow(max(0.0, 1.0 - r2), 1.6);
   shade *= vStrength * (1.0 - smoothstep(30.0, 55.0, vFar));
   gl_FragColor = vec4(0.0, 0.0, 0.0, shade);
 }`;

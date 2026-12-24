@@ -57,7 +57,7 @@ varying vec3 vViewPos;
 void main() {
   float y = clamp(vUv.y, 0.0, 1.0);
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPos)));
-  float core = pow(facing, 1.65);
+  float core = pow(max(0.0, facing), 1.65);
   float rise = 0.72 + 0.28 * sin(y * 16.0 - uTime * 5.2 + vUv.x * 6.2832);
   float vFade = smoothstep(0.0, 0.08, y) * pow(max(0.0, 1.0 - y), 1.45);
   float a = core * vFade * rise * uAlpha;
@@ -103,7 +103,7 @@ void main() {
   if (r > 1.0 || r < 0.35) discard;
   float ang = atan(p.y, p.x);
   float band = exp(-pow((r - 0.78) / 0.08, 2.0));
-  float ticks = 0.7 + 0.3 * pow(0.5 + 0.5 * cos(ang * 8.0 + uTime * 2.4), 3.0);
+  float ticks = 0.7 + 0.3 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 + uTime * 2.4)), 3.0);
   float edge = (1.0 - smoothstep(0.86, 1.0, r)) * smoothstep(0.35, 0.55, r);
   float a = clamp(band * ticks * edge * uAlpha, 0.0, 0.9);
   if (a < 0.004) discard;

@@ -61,14 +61,14 @@ void main() {
 		+ vec3( across.x, 0.0, across.y ) * gust * 0.45 * age
 		+ vec3( sin( t * 0.9 + seed * 6.2832 ), 0.4 * sin( t * 0.6 + seed * 11.0 ), cos( t * 0.7 + seed * 9.1 ) ) * 0.22 * age;
 	// Small as it leaves the mouth of the stack, so it is not cut flat by the stack's top, then spreading.
-	float wide = 0.5 * ( ${BORN.toFixed(2)} * ( 0.35 + 0.65 * smoothstep( 0.0, 0.1, age ) ) + ${(SPREAD - BORN).toFixed(2)} * pow( age, 0.7 ) ) * ( 0.8 + 0.4 * fract( seed * 7.31 ) );
+	float wide = 0.5 * ( ${BORN.toFixed(2)} * ( 0.35 + 0.65 * smoothstep( 0.0, 0.1, age ) ) + ${(SPREAD - BORN).toFixed(2)} * pow( max( 0.0, age ), 0.7 ) ) * ( 0.8 + 0.4 * fract( seed * 7.31 ) );
 	vec4 mvPosition = viewMatrix * vec4( at, 1.0 );
 	float far = - mvPosition.z;
 	mvPosition.xy += corner * wide;
 	gl_Position = projectionMatrix * mvPosition;
 	// Left out close to the eye.
 	// Thick as it leaves the stack, thinning fast as it spreads.
-	vSmoke = smokeStrength * 0.8 * smoothstep( 0.0, 0.02, age ) * pow( 1.0 - age, 1.2 ) / ( 1.0 + 3.0 * age )
+	vSmoke = smokeStrength * 0.8 * smoothstep( 0.0, 0.02, age ) * pow( max( 0.0, 1.0 - age ), 1.2 ) / ( 1.0 + 3.0 * age )
 		* smoothstep( 1.0 + wide, 4.0 + 2.0 * wide, length( at - cameraPosition ) );
 	vCorner = corner;
 	// The grain of the smoke turns slowly with the puff.
@@ -76,7 +76,7 @@ void main() {
 	vGrain = mat2( cos( turn ), sin( turn ), - sin( turn ), cos( turn ) ) * corner * 1.15 + vec2( seed * 37.0, seed * 19.0 );
 	vSunView = normalize( ( viewMatrix * vec4( smokeSun, 0.0 ) ).xyz );
 	float c = dot( normalize( at - cameraPosition ), smokeSun );
-	vForward = ( 1.0 - G * G ) / pow( 1.0 + G * G - 2.0 * G * c, 1.5 );
+	vForward = ( 1.0 - G * G ) / pow( max( 0.0001, 1.0 + G * G - 2.0 * G * c ), 1.5 );
 	#include <fog_vertex>
 }
 `;

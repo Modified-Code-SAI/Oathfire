@@ -54,7 +54,7 @@ const makeContactShadow = (ctx: BossCtx, rx: number, rz = rx, darkness = 0.66): 
       void main() {
         float r2 = dot(vUv, vUv);
         if (r2 >= 1.0) discard;
-        gl_FragColor = vec4(0.0, 0.0, 0.0, pow(1.0 - r2, 1.65) * uDarkness);
+        gl_FragColor = vec4(0.0, 0.0, 0.0, pow(max(0.0, 1.0 - r2), 1.65) * uDarkness);
       }`,
     transparent: true,
     depthWrite: false,

@@ -562,5 +562,29 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
     scanDir(renderDir);
     expect(offenders).toEqual([]);
   });
+
+  it('enforces GLSL ES 3.00 AS-26 non-negative pow(max(0.0, ...)) safety on custom fractional pow calls', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const watched = [
+      'actors.ts', 'beastHead.ts', 'billow.ts', 'bossArchetypes.ts', 'contactShade.ts',
+      'decals.ts', 'flame.ts', 'hazardShaders.ts', 'lightShapes.ts', 'lootDrops.ts',
+      'motes.ts', 'raidActors.ts', 'raidAssets.ts', 'realWorld.ts', 'rings.ts',
+      'smoke.ts', 'vfxShaders.ts', 'wards.ts',
+    ];
+    const offenders: string[] = [];
+    for (const file of watched) {
+      const lines = fs.readFileSync(path.resolve(process.cwd(), 'src/client/render', file), 'utf8').split('\n');
+      lines.forEach((line, idx) => {
+        if (!/\bpow\s*\(/.test(line) || /Math\.pow/.test(line)) return;
+        // Skip integer squares `exp(-pow(..., 2.0))` and already-guarded `pow(max/clamp/abs/saturate(...))`
+        if (/exp\s*\(\s*-\s*pow\s*\(/.test(line)) return;
+        if (/pow\s*\(\s*(max|clamp|abs|saturate)\s*\(/.test(line)) return;
+        if (/\bpow\s*\(\s*(crack|fine|y|vBandAt\.x)\s*,/.test(line)) return;
+        offenders.push(`${file}:${idx + 1} ${line.trim()}`);
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
 });
 

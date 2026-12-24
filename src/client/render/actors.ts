@@ -525,7 +525,7 @@ class HeroActor {
             float ang = atan(p.y, p.x);
             float outer = exp(-pow((r - 0.8) / 0.075, 2.0));
             float inner = exp(-pow((r - 0.62) / 0.045, 2.0)) * 0.55;
-            float runes = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(ang * 8.0 + uTime * 1.6), 3.0);
+            float runes = 0.68 + 0.32 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 + uTime * 1.6)), 3.0);
             float edge = (1.0 - smoothstep(0.88, 1.0, r)) * smoothstep(0.38, 0.54, r);
             float a = clamp((outer * runes + inner) * edge * uAlpha, 0.0, 0.72);
             if (a < 0.004) discard;
