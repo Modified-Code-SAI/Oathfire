@@ -218,13 +218,13 @@ describe('3D hero stage inertia, ability flourishes and light hygiene', () => {
 });
 
 describe('Left-Blade quick navigation, Raid cards, Codex trigger, and accessibility settings', () => {
-  it('registers raid, raidPvPvE, and crucible cards cleanly with inline crucible artwork', () => {
+  it('registers raid, raidPvPvE, and crucible cards cleanly with in-engine crucible photography', () => {
     expect(GAME_CARDS.raid.name).toBe('Siege of the Ashen Crown');
     expect(GAME_CARDS.raidPvPvE.name).toContain('Crownfall');
     const crucible = MAP_CARDS.find((m) => m.id === 'crucible');
     expect(crucible).toBeDefined();
     expect(crucible!.name).toBe('The Ashen Crucible');
-    expect(mapPicture('crucible')).toMatch(/^data:image\/svg\+xml/);
+    expect(mapPicture('crucible')).toMatch(/assets\/maps\/crucible\.webp$/);
     expect(whereText('raid', 'crucible')).toBe('Siege of the Ashen Crown · The Ashen Crucible');
     expect(whereText('raidPvPvE', 'crucible')).toBe('Crownfall (3v3vBoss) · The Ashen Crucible');
   });

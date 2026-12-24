@@ -9,15 +9,6 @@ import { esc } from '../text';
 /** A small mark, drawn in a box 48 by 48. */
 export const svg = (body: string, cls = ''): string => `<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true">${body}</svg>`;
 
-/** Inline painted SVG art for The Ashen Crucible so map cards and loading screens render crisply with zero 404s. */
-const CRUCIBLE_ART_SVG =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 160'%3E" +
-  "%3Cdefs%3E%3ClinearGradient id='sky' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%231c0d14'/%3E%3Cstop offset='.55' stop-color='%23591f16'/%3E%3Cstop offset='1' stop-color='%23ff7a2a'/%3E%3C/linearGradient%3E" +
-  "%3CradialGradient id='glow' cx='50%25' cy='85%25' r='55%25'%3E%3Cstop offset='0' stop-color='%23ffe082' stop-opacity='.95'/%3E%3Cstop offset='.5' stop-color='%23ff6a22' stop-opacity='.55'/%3E%3Cstop offset='1' stop-color='%23140a08' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E" +
-  "%3Crect width='320' height='160' fill='url(%23sky)'/%3E%3Crect width='320' height='160' fill='url(%23glow)'/%3E" +
-  "%3Cpath d='M0 160V92l34-18 18 12V46l24-14 14 16v42l22-6V32l48-20 48 20v52l22 6V48l14-16 24 14v40l18-12 34 18v68z' fill='%23160f0d'/%3E" +
-  "%3Cpath d='M138 118l22-56 22 56z' fill='%23ff9e42' opacity='.72'/%3E%3Crect y='136' width='320' height='24' fill='%23ff6a22' opacity='.82'/%3E%3Cpath d='M0 144q40-6 80 0t80 0 80 0 80 0v16H0z' fill='%23ffe082' opacity='.55'/%3E%3C/svg%3E";
-
 export interface MapCard {
   id: string;
   name: string;
@@ -45,9 +36,9 @@ export const whereText = (game: Game, map: string): string => {
   if (!isObjective(game)) return GAME_CARDS[game].name;
   return `${GAME_CARDS[game].name} on ${MAP_CARDS.find((m) => m.id === map)?.name ?? map}`;
 };
-export const mapPicture = (id: string): string => (id === 'crucible' ? CRUCIBLE_ART_SVG : `${import.meta.env.BASE_URL}assets/maps/${id}.webp`);
+export const mapPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}.webp`;
 /** A wide picture of a map, drawn by the game, for the screen shown while it is raised. */
-export const loadingPicture = (id: string): string => (id === 'crucible' ? CRUCIBLE_ART_SVG : `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`);
+export const loadingPicture = (id: string): string => `${import.meta.env.BASE_URL}assets/maps/${id}-wide.webp`;
 
 /** What can be played for in a match against bots or online, as the menu names and tells them. */
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {

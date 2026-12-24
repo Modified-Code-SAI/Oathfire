@@ -253,21 +253,40 @@
   .menu.in-match .m-top .account:has(.a-line.warn) .a-who { display: none; }
 }
 @container (max-width: 96em) {
-  .m-tabs button { padding: 0 0.6em; letter-spacing: 0.1em; }
-  .m-tabs button::after { left: 0.5em; right: 0.5em; }
+  .m-tabs button { padding: 0 0.52em; letter-spacing: 0.08em; }
+  .m-tabs button::after { left: 0.45em; right: 0.45em; }
 }
 @container (max-width: 84em) {
-  .m-brand { font-size: 1.5em; margin-right: -0.6em; }
-  .m-tabs { margin-right: -1em; }
+  .m-brand { font-size: 1.45em; margin-right: -0.5em; }
+  .m-tabs { gap: 0.08em; }
+  .m-tabs button { padding: 0 0.44em; font-size: 0.94em; letter-spacing: 0.06em; }
 }
 @container (max-width: 79em) {
   .menu.in-match .m-brand { display: none; }
 }
-@container (max-width: 70em) {
+@container (max-width: 72em) {
   .m-brand { display: none; }
+  .m-top { gap: 0.55em; }
+  .m-tabs button { padding: 0 0.38em; font-size: 0.88em; letter-spacing: 0.05em; }
+  .account .a-btn { padding: 0.25em 0.6em 0.25em 0.5em; font-size: 0.85em; gap: 0.4em; }
 }
-@container (max-width: 62em) {
-  .m-tabs button { padding: 0 0.4em; font-size: 1em; letter-spacing: 0.04em; }
+@container (max-width: 58em) {
+  .m-top { gap: 0.3em; }
+  .m-tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 0;
+  }
+  .m-tabs::-webkit-scrollbar { display: none; }
+  .m-tabs button { flex: none; padding: 0 0.23em; font-size: 0.67em; letter-spacing: 0.015em; }
+  .m-tabs button::after { left: 0.16em; right: 0.16em; bottom: 0.82em; }
+  .m-codex-badge { padding: 0.05em 0.22em; font-size: 0.64em; margin-left: 0.14em; }
+  .account .a-btn { padding: 0.18em 0.38em; font-size: 0.68em; gap: 0.28em; }
+}
+@media (max-width: 960px) {
+  .menu { --pad: 1.1em; font-size: clamp(12px, min(1.62vh, 1.68vw), 16px); }
 }
 
 /* ------------------------------------------------------------------ the pages */

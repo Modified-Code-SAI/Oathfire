@@ -10,3 +10,4 @@
   - harrowmill: eye `[6, 2.2, 16]`, looking at `[-13, 8, 0]` (the windmill)
   - fanewood: eye `[-4.5, 1.7, 34]`, looking at `[0, 4, 2]` (the old way through the precinct gate, up to the temple)
   - hewnhollow: eye `[13, 2.2, 34]`, looking at `[3, -1.5, 4]` (across the east pit from the haul road's head: the crane, the timber stair and the court)
+  - crucible: eye `[0, 6.2, 29]`, looking at `[0, 5.2, -22]` (the obsidian monolith hall, glowing volcanic fissure sanctum, twin braziers and caldera peaks)
