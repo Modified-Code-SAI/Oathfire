@@ -179,6 +179,8 @@ export const menuMarkup = (): string => `
         <div class="l-text">
           <p class="l-kind"></p>
           <h2 class="l-name"></h2>
+          <p class="l-boss hidden"></p>
+          <p class="l-quote hidden"></p>
           <div class="l-bar"><i></i></div>
           <p class="l-step"></p>
           <p class="l-tip"></p>

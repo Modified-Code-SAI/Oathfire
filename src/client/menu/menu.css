@@ -731,6 +731,10 @@
 .l-text { position: absolute; left: var(--edge); right: var(--edge); bottom: 3.2em; z-index: 1; display: grid; gap: 0.4em; max-width: 46em; }
 .l-kind { margin: 0; font: 800 0.95em var(--body); letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold); }
 .l-name { margin: 0; font: 700 4em/1 var(--display); letter-spacing: 0.08em; color: #fff6e0; text-shadow: 0 0.05em 0 rgba(0, 0, 0, 0.6), 0 0 0.4em rgba(0, 0, 0, 0.6); }
+.l-boss { margin: 0.35em 0 0; font: 700 1.05em/1.2 var(--display); letter-spacing: 0.14em; text-transform: uppercase; color: #ffba6b; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85); }
+.l-boss.hidden { display: none; }
+.l-quote { margin: 0.2em 0 0; font: italic 500 1.08em/1.38 var(--body); color: #f2e8d4; max-width: 38em; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9); }
+.l-quote.hidden { display: none; }
 .l-bar { position: relative; height: 0.3em; margin: 0.8em 0 0.2em; overflow: hidden; border-radius: 1em; background: rgba(12, 8, 6, 0.8); box-shadow: 0 0 0 1px rgba(217, 180, 90, 0.35); }
 .l-bar i { position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--fire), var(--gold-bright), transparent); animation: l-run 1.3s ease-in-out infinite; }
 @keyframes l-run { from { left: -30%; } to { left: 100%; } }

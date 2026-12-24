@@ -1119,8 +1119,14 @@ export class Menu {
     picture.classList.toggle('hero', !info.map);
     this.q('.l-kind').textContent = info.kind;
     this.q('.l-name').textContent = info.name;
+    const bossEl = this.q<HTMLElement>('.l-boss');
+    const quoteEl = this.q<HTMLElement>('.l-quote');
+    bossEl.textContent = info.boss ?? '';
+    bossEl.classList.toggle('hidden', !info.boss);
+    quoteEl.textContent = info.quote ? `“${info.quote}”` : '';
+    quoteEl.classList.toggle('hidden', !info.quote);
     this.q('.l-step').textContent = info.step;
-    this.q('.l-tip').textContent = sayKeys(this.tips.next(), this.settings.keys);
+    this.q('.l-tip').textContent = info.tip ? info.tip : sayKeys(this.tips.next(), this.settings.keys);
     this.loadingEl.classList.add('on');
     this.setView('loading');
   }

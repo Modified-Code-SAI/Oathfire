@@ -2250,11 +2250,33 @@ const start = async (): Promise<void> => {
     if (debug || pad.inUse || touch.isActive || input.usingDragFallback) setRunning(true);
     else input.lock();
   };
+  const BOSS_LOAD_TIPS: Readonly<Record<string, string>> = {
+    warlord: 'Flank past Siege Warlord shields or combine Burn + Storm to shatter Stagger posture for a 1.65× burst window.',
+    kilnHerald: 'Use Oathstep (F) through aerial flame sweeps and punish Kiln-Heralds during their descent recovery.',
+    inquisitor: 'Save an Elemental Detonation to shatter Oath Aegis shields, then focus the exposed Choir weakpoint.',
+    forgemaster: 'Fill the Stagger bar during Cataclysm Nova wind-up to interrupt the arena blast and expose the furnace core.',
+    blightstalker: 'Sidestep straight-line beast lunges and punish Blightstalker Fenris while his claws recover.',
+    revenant: 'Target the glowing emerald Living Heartwood between Caelum’s bark ribs and interrupt Eclipse casts.',
+    sentinel: 'Break Kiln-Sentinel Vaelor’s exposed solar reactor during Crater Slam wind-up and flank its orbiting aegis.',
+    sovereign: 'Duck behind Sanctum pillars during Solar Beam and chain Elemental Detonations to shatter Malrik’s Aegis.',
+  };
   /** What the loading screen says while the world for `config` is raised, or its room joined. */
   const loadingFor = (config: SessionConfig, step: string): LoadingInfo => {
     if (config.campaign) {
       const ch = chapterById(config.campaign.chapterId);
-      return { map: ch.realmId, name: `${ch.realmName} · ${ch.title}`, kind: ch.actTitle, step };
+      const diffLbl =
+        config.campaign.difficulty === 'mythic' && (config.campaign.mythicKey ?? 0) > 0
+          ? `Mythic +${config.campaign.mythicKey}`
+          : config.campaign.difficulty.toUpperCase();
+      return {
+        map: ch.realmId,
+        name: ch.title,
+        kind: `${ch.actTitle} · Chapter ${ch.index} · ${diffLbl}${config.campaign.bossRush ? ' · Boss Rush' : ''}`,
+        boss: `Boss: ${ch.boss.name} — ${ch.boss.title}`,
+        quote: ch.boss.entranceLine,
+        tip: BOSS_LOAD_TIPS[ch.boss.archetype],
+        step,
+      };
     }
     const game = config.game ?? 'skirmish';
     const map =
@@ -4146,14 +4168,29 @@ const start = async (): Promise<void> => {
       const offerKey = boonOffer.choices.join(',');
       if (offerKey !== activeBoonOfferKey) {
         activeBoonOfferKey = offerKey;
+        const cmpCh = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
+        const draftCards = toBoonCards(boonOffer.choices);
         boonDraft.open(
-          toBoonCards(boonOffer.choices),
+          draftCards,
           (pickedId) => {
             session.pickBoon(pickedId as BoonId);
             activeBoonOfferKey = '';
+            const pickedCard = draftCards.find((c) => c.id === pickedId);
+            if (session.config.campaign) {
+              dopamineAudio.playComboRankUp(5);
+              if (pickedCard) campaignHud.showLootToast(`Oath Boon: ${pickedCard.title ?? pickedId}!`, 'epic');
+            }
             if (running && !debug && !pad.inUse && !touch.isActive && !input.usingDragFallback) input.lock();
           },
-          { timeoutSec: boonOffer.deadlineSec },
+          {
+            timeoutSec: boonOffer.deadlineSec,
+            ...(cmpCh
+              ? {
+                  kicker: `CHAPTER ${cmpCh.index} · ${cmpCh.boss.name.toUpperCase()} APPROACHES`,
+                  heading: 'CLAIM YOUR OATH BOON',
+                }
+              : {}),
+          },
         );
         if (document.pointerLockElement) document.exitPointerLock();
       }
@@ -4541,6 +4578,9 @@ const start = async (): Promise<void> => {
       },
       play,
       pause() { setRunning(false); },
+      previewLoading(chapterId: string, difficulty: CampaignDifficulty = 'heroic') {
+        menu.loading(loadingFor({ mode: 'skirmish', game: 'raid', hero: settings.hero, body: settings.body, campaign: { chapterId, difficulty, power: campaignStore.power(settings.hero) } }, 'Raising Fanewood'));
+      },
       cmd(c: Partial<InputCmd>) { debugCmd = c; },
       /** Holds the scoreboard up, or lets it go. */
       board(on: boolean) { debugBoard = on; },

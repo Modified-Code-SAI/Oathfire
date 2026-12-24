@@ -129,4 +129,10 @@ export interface LoadingInfo {
   kind: string;
   /** What is happening: "Raising the map", "Finding your room". */
   step: string;
+  /** Optional Campaign Boss subtitle line shown beneath the Chapter title. */
+  boss?: string;
+  /** Optional Campaign Boss vow / lore quote shown on the Chapter loading screen. */
+  quote?: string;
+  /** Optional Chapter-specific tactical boss tip overriding the random general tip. */
+  tip?: string;
 }
