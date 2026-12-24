@@ -5,6 +5,7 @@
 import './campaign.css';
 import {
   type ChestOpenResult,
+  PITY_RULES,
   RARITY_SPECS,
   RELIC_SETS,
   RELIC_SLOT_LABELS,
@@ -14,6 +15,7 @@ import {
   equippedRelicMap,
   relicScoreOf,
   relicStatsAtLevel,
+  salvageYield,
 } from '../../sim/campaign';
 import { esc } from '../text';
 import type { CampaignStore } from './store';
@@ -80,7 +82,7 @@ const renderSlotEmblemSvg = (slot: RelicSlot, color: string): string => {
 };
 
 export interface ChestModalCallbacks {
-  onSound?: (kind: 'chest-shake' | 'chest-open' | 'equip', rarity?: RelicRarity) => void;
+  onSound?: (kind: 'chest-shake' | 'chest-open' | 'equip' | 'salvage', rarity?: RelicRarity) => void;
   onClosed?: () => void;
 }
 
@@ -142,6 +144,17 @@ export class ReliquaryChestModal {
     this.cb.onClosed?.();
   }
 
+  private renderPityStrip(): string {
+    const p = this.store.get().pity;
+    const legHot = p.legendaryMisses >= PITY_RULES.legendarySoftStart;
+    const mytHot = p.mythicMisses >= PITY_RULES.mythicSoftStart;
+    return `<div class="chest-pity" aria-label="Guaranteed Reliquary Pity Progress">
+      <span class="${legHot ? 'hot' : ''}">Legendary Guarantee <b>${p.legendaryMisses}/${PITY_RULES.legendaryHardCap}</b>${legHot ? ' · Boosted!' : ''}</span>
+      <i>&middot;</i>
+      <span class="${mytHot ? 'hot mythic' : ''}">Mythic Guarantee <b>${p.mythicMisses}/${PITY_RULES.mythicHardCap}</b>${mytHot ? ' · Boosted!' : ''}</span>
+    </div>`;
+  }
+
   private renderSealed(chestId: string, label: string, tier: string, remaining: number): void {
     const glow = (TIER_GLOW[tier] ?? TIER_GLOW.iron!).main;
     this.el.innerHTML = `
@@ -150,6 +163,7 @@ export class ReliquaryChestModal {
         <h2 class="war-ch-title" style="margin:0;text-transform:uppercase">${esc(label)}</h2>
         <div class="chest-crest" data-crest="true">${renderReliquarySvg(tier)}</div>
         <p class="relic-meta" style="margin:0;max-width:30em">Break the Hearth seal to claim guaranteed Campaign Relics, Ember Shards, and Sunfire Ore.</p>
+        ${this.renderPityStrip()}
         <div class="cmp-victory-actions">
           <button type="button" class="war-launch" style="width:auto;padding:0.55em 2.2em" data-unseal="true">Unseal Reliquary</button>
           <button type="button" class="mini-btn ghost" data-close="true">Close</button>
@@ -225,11 +239,20 @@ export class ReliquaryChestModal {
                 <p class="loot-lore">${esc(item.lore)}</p>
                 <div class="relic-btns" style="margin-top:0.35em">
                   <button type="button" class="mini-btn" data-loot-equip="${esc(item.uid)}"${equipped ? ' disabled' : ''}>${equipped ? 'Equipped' : 'Equip Now'}</button>
+                  ${
+                    equipped
+                      ? ''
+                      : (() => {
+                          const y = salvageYield(item);
+                          return `<button type="button" class="mini-btn ghost" data-loot-salvage="${esc(item.uid)}" title="Salvage into ${y.shards} Shards & ${y.ore} Ore">Salvage (+${y.shards}S/+${y.ore}O)</button>`;
+                        })()
+                  }
                 </div>
               </div>`;
             })
             .join('')}
         </div>
+        ${this.renderPityStrip()}
         <div class="cmp-victory-actions">
           ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true">Equip All Upgrades (${upgrades.length})</button>` : ''}
           ${more > 0 ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.8em" data-next-chest="true">Unseal Next (${more})</button>` : ''}
@@ -239,10 +262,31 @@ export class ReliquaryChestModal {
 
     this.el.querySelectorAll<HTMLButtonElement>('[data-loot-equip]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.store.equip(btn.dataset.lootEquip!);
+        const uid = btn.dataset.lootEquip!;
+        this.store.equip(uid);
         this.cb.onSound?.('equip');
         btn.disabled = true;
         btn.textContent = 'Equipped';
+        const sal = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`);
+        if (sal) sal.remove();
+      });
+    });
+
+    this.el.querySelectorAll<HTMLButtonElement>('[data-loot-salvage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.lootSalvage!;
+        const res = this.store.salvage(uid);
+        if (res.shards > 0 || res.ore > 0) {
+          this.cb.onSound?.('salvage');
+          btn.disabled = true;
+          btn.textContent = `Salvaged +${res.shards}S`;
+          const eq = this.el.querySelector<HTMLButtonElement>(`[data-loot-equip="${CSS.escape(uid)}"]`);
+          if (eq) {
+            eq.disabled = true;
+            eq.textContent = 'Salvaged';
+          }
+          btn.closest('.loot-card')?.classList.add('salvaged');
+        }
       });
     });
 

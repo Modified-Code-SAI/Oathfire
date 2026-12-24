@@ -327,6 +327,8 @@ const start = async (): Promise<void> => {
         audio.uiSound(rarity === 'mythic' || rarity === 'legendary' ? 'unlock' : 'equip');
       } else if (kind === 'equip') {
         audio.uiSound('equip');
+      } else if (kind === 'salvage') {
+        audio.uiSound('tab');
       }
     },
     onClosed: () => menu.refreshPage(),

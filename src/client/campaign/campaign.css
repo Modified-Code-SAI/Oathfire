@@ -2216,6 +2216,29 @@
 }
 .cpp-restart:hover { filter: brightness(1.15); transform: translateY(-1px); }
 
+/* Reliquary Modal Live Pity Progress Strip & Salvaged State */
+.chest-pity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.55em;
+  padding: 0.34em 0.85em;
+  border-radius: 99px;
+  background: rgba(14, 10, 20, 0.84);
+  border: 1px solid rgba(217, 180, 90, 0.3);
+  font: 700 0.74em var(--body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cmp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.chest-pity i { font-style: normal; opacity: 0.45; }
+.chest-pity b { color: #ffe6a3; }
+.chest-pity span.hot { color: #ffcf6e; }
+.chest-pity span.hot.mythic { color: #ff7c92; }
+.loot-card.salvaged { opacity: 0.52; filter: grayscale(0.55); }
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;
