@@ -551,10 +551,16 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
     out.lastDifficulty = raw.lastDifficulty;
   }
 
+  const maxTalentPts = totalTalentPointsForLevel(levelFromXp(out.xp).level);
   if (isObject(raw.talents)) {
+    let spent = 0;
     for (const id of TALENT_IDS) {
-      const v = wholeUpTo(raw.talents[id], 3);
-      if (v > 0) out.talents[id] = v;
+      const v = Math.min(3, wholeUpTo(raw.talents[id], 3));
+      const allowed = Math.min(v, Math.max(0, maxTalentPts - spent));
+      if (allowed > 0) {
+        out.talents[id] = allowed;
+        spent += allowed;
+      }
     }
   }
 

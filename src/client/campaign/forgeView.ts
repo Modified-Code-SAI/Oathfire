@@ -278,16 +278,17 @@ export const renderForgePage = (
   );
 
   const renderTalentsTab = (): string => {
-    const paths: ReadonlyArray<{ id: TalentPath; title: string; subtitle: string }> = [
-      { id: 'flame', title: 'Path of Flame', subtitle: 'Power, Stagger & Execution' },
-      { id: 'stone', title: 'Path of Stone', subtitle: 'Armor EHP, Leech & Phoenix Vow' },
-      { id: 'wind', title: 'Path of Wind', subtitle: 'Haste, PRD Crit & Relic Luck' },
+    const paths: ReadonlyArray<{ id: TalentPath; title: string; subtitle: string; color: string; icon: string }> = [
+      { id: 'flame', title: 'Path of Flame', subtitle: 'Power, Stagger & Execution', color: '#ff8c42', icon: '&#128293;' },
+      { id: 'stone', title: 'Path of Stone', subtitle: 'Armor EHP, Leech & Phoenix Vow', color: '#f2c160', icon: '&#128737;' },
+      { id: 'wind', title: 'Path of Wind', subtitle: 'Haste, PRD Crit & Relic Luck', color: '#56c2ff', icon: '&#10022;' },
     ];
+    const tierRomans = ['I', 'II', 'III', 'CAPSTONE'] as const;
     return `
       <div class="cmp-head" style="margin-bottom:0.75em">
         <div class="cmp-currencies">
           <span class="cmp-pill power">Available Oath Points: <b>${availPts}</b> (Spent ${spentPts}/${totalPts})</span>
-          <span class="relic-meta">Earn +1 Oath Point every Campaign Level (up to Lv 50).</span>
+          <span class="relic-meta">Invest in lower tiers to ignite each Path&rsquo;s Capstone Star. Earn +1 Oath Point every Campaign Level.</span>
         </div>
         <button type="button" class="mini-btn ghost" data-respec="true"${spentPts === 0 ? ' disabled' : ''}>Free Respec</button>
       </div>
@@ -295,21 +296,52 @@ export const renderForgePage = (
         ${paths
           .map((p) => {
             const nodes = TALENT_LIST.filter((t) => t.path === p.id);
-            return `<div class="talent-col ${p.id}">
-              <h3>${esc(p.title)}</h3>
-              <span class="relic-meta">${esc(p.subtitle)}</span>
-              ${nodes
-                .map((t) => {
-                  const cur = Math.floor(save.talents[t.id] ?? 0);
-                  const canBuy = canInvestTalent(lv.level, save.talents, t.id);
-                  const cls = ['talent-node', cur > 0 ? 'invested' : '', cur >= t.maxRank ? 'maxed' : ''].filter(Boolean).join(' ');
-                  return `<button type="button" class="${cls}" data-talent="${t.id}"${canBuy ? '' : ' disabled'}>
-                    <div class="talent-top"><b>${esc(t.name)}</b><span class="talent-pips">${cur}/${t.maxRank}</span></div>
-                    <div class="talent-per">${esc(t.perRankLabel)}</div>
-                    <div class="talent-desc">${esc(t.summary)}</div>
-                  </button>`;
-                })
-                .join('')}
+            const pathSpent = nodes.reduce((acc, t) => acc + Math.floor(save.talents[t.id] ?? 0), 0);
+            const pathMax = nodes.reduce((acc, t) => acc + t.maxRank, 0);
+            return `<div class="talent-col ${p.id}" style="--tp:${p.color}">
+              <div class="talent-col-head">
+                <div>
+                  <h3>${esc(p.title)}</h3>
+                  <span class="relic-meta">${esc(p.subtitle)}</span>
+                </div>
+                <span class="talent-col-pts"><b>${pathSpent}</b>/${pathMax}</span>
+              </div>
+              <div class="talent-spine">
+                ${nodes
+                  .map((t, idx) => {
+                    const cur = Math.floor(save.talents[t.id] ?? 0);
+                    const canBuy = canInvestTalent(lv.level, save.talents, t.id);
+                    const prevNode = idx > 0 ? nodes[idx - 1] : null;
+                    const prevLit = prevNode ? Math.floor(save.talents[prevNode.id] ?? 0) > 0 : false;
+                    const isCapstone = idx === nodes.length - 1;
+                    const cls = [
+                      'talent-node',
+                      cur > 0 ? 'invested' : '',
+                      cur >= t.maxRank ? 'maxed' : '',
+                      isCapstone ? 'capstone' : '',
+                      canBuy && cur === 0 ? 'ready' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ');
+                    const pipsHtml = Array.from({ length: t.maxRank }, (_, pi) =>
+                      `<i class="t-pip${pi < cur ? ' on' : ''}"></i>`,
+                    ).join('');
+                    const linkHtml =
+                      idx > 0
+                        ? `<div class="talent-link${prevLit || cur > 0 ? ' lit' : ''}" aria-hidden="true"><span></span></div>`
+                        : '';
+                    return `${linkHtml}<button type="button" class="${cls}" data-talent="${t.id}"${canBuy ? '' : ' disabled'}>
+                      <div class="talent-top">
+                        <span class="talent-tier">${isCapstone ? '&#9733; CAPSTONE' : `TIER ${tierRomans[idx] ?? idx + 1}`}</span>
+                        <span class="talent-pips-row" aria-label="${cur} of ${t.maxRank} ranks">${pipsHtml}<em>${cur}/${t.maxRank}</em></span>
+                      </div>
+                      <div class="talent-name">${esc(t.name)}</div>
+                      <div class="talent-per">${esc(t.perRankLabel)}</div>
+                      <div class="talent-desc">${esc(t.summary)}</div>
+                    </button>`;
+                  })
+                  .join('')}
+              </div>
             </div>`;
           })
           .join('')}
