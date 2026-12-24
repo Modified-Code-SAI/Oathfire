@@ -573,9 +573,15 @@ export class CampaignHudOverlay {
       milestones.push(`<span class="v-badge gold">&#9650; ${esc(hm.heroName)} Mastery Rk ${hm.rank} &middot; ${esc(hm.title)}</span>`);
     }
 
+    const isFinale = ch.id === 'ch12_ashen_sovereign';
+    const finaleCrestHtml = isFinale
+      ? `<div class="v-finale-crest" aria-hidden="true"><svg viewBox="0 0 64 42"><path d="M6 34L12 10L24 22L32 4L40 22L52 10L58 34H6ZM10 37H54V41H10V37Z" fill="url(#fcGold)"/><defs><linearGradient id="fcGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff8dc"/><stop offset="55%" stop-color="#f5c04e"/><stop offset="100%" stop-color="#b85d1a"/></linearGradient></defs></svg></div>`
+      : '';
+
     this.victoryEl.innerHTML = `
-      <div class="cmp-victory-card">
-        <p class="war-act">${esc(ch.actTitle)} &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''} VICTORY</p>
+      <div class="cmp-victory-card${isFinale ? ' finale' : ''}">
+        ${finaleCrestHtml}
+        <p class="war-act">${isFinale ? `CHRONICLES CONCLUDED &middot; SOVEREIGN VICTOR &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''}` : `${esc(ch.actTitle)} &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''} VICTORY`}</p>
         <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
         <div class="cmp-stars" aria-label="${outcome.stars} of 3 Stars">${starsHtml}</div>
         ${milestones.length > 0 ? `<div class="v-milestones">${milestones.join('')}</div>` : ''}
@@ -591,7 +597,12 @@ export class CampaignHudOverlay {
               </div>`
             : ''
         }
-        <p class="war-line" style="max-width:36em;font-style:italic;color:#dfd4c2">“${esc(ch.epilogue)}”</p>
+        <p class="war-line" style="max-width:38em;font-style:italic;color:#dfd4c2">“${esc(ch.epilogue)}”</p>
+        ${
+          isFinale
+            ? `<div class="v-endgame-banner"><b>&#9733; Endless Endgame Open</b><span>Push Mythic+ Keys (+1&ndash;+20) across all 12 Chapters, ascend past Level 50 into Sovereign Ascension, and conquer rotating Daily Pact Contracts!</span></div>`
+            : ''
+        }
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill power">XP <b>+${outcome.xpAward.xpAdded}</b>${outcome.xpAward.levelsGained > 0 ? ` (LV ${outcome.xpAward.newLevel}!)` : ''}</span>
           <span class="cmp-pill">Shards <b>+${outcome.shardsGained}</b></span>
@@ -615,6 +626,46 @@ export class CampaignHudOverlay {
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]')?.addEventListener('click', () => {
       this.hideVictory();
       actions.onWarTable();
+    });
+  }
+
+  /** Replayable Grand 6-Act Saga Finale Plaque unlocked once Malrik, The Ashen Sovereign falls in Chapter 12. */
+  showSagaFinale(
+    summary: {
+      level: number;
+      ascensionRank: number;
+      stars: number;
+      sagaPercent: number;
+      bossesSlain: number;
+      mythicRating: number;
+      mythicTitle: string;
+    },
+    onClose: () => void,
+  ): void {
+    const ch12 = chapterById('ch12_ashen_sovereign');
+    this.victoryEl.innerHTML = `
+      <div class="cmp-victory-card finale">
+        <div class="v-finale-crest" aria-hidden="true"><svg viewBox="0 0 64 42"><path d="M6 34L12 10L24 22L32 4L40 22L52 10L58 34H6ZM10 37H54V41H10V37Z" fill="url(#fcGold2)"/><defs><linearGradient id="fcGold2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff8dc"/><stop offset="55%" stop-color="#f5c04e"/><stop offset="100%" stop-color="#b85d1a"/></linearGradient></defs></svg></div>
+        <p class="war-act">CHRONICLES OF THE ASHEN CROWN &middot; GRAND FINALE</p>
+        <h2 class="war-ch-title" style="margin:0;font-size:1.95em">SOVEREIGN VICTOR</h2>
+        <p class="war-line" style="max-width:40em;font-style:italic;color:#efe3c8">“${esc(ch12.epilogue)}”</p>
+        <p class="war-line" style="max-width:40em;color:#cbbda8">From Vowbridge’s lantern-lit spans through Bellgarth’s golden nave, Harrowmill’s harvest ridges, Fanewood’s ancient boughs, and Hewnhollow’s iron chasms to the volcanic heart of The Ashen Crucible — the Eight Keepers kept their vow.</p>
+        <div class="cmp-currencies" style="justify-content:center">
+          <span class="cmp-pill power">${summary.ascensionRank > 0 ? `Lv ${summary.level} · Asc ★${summary.ascensionRank}` : `Campaign Lv ${summary.level}`}</span>
+          <span class="cmp-pill">Saga <b>${summary.sagaPercent}%</b></span>
+          <span class="cmp-pill">Stars <b>${summary.stars}/36 ★</b></span>
+          <span class="cmp-pill">Bosses Slain <b>${summary.bossesSlain}</b></span>
+          ${summary.mythicRating > 0 ? `<span class="cmp-pill mythic-pill">${esc(summary.mythicTitle)} <b>${summary.mythicRating.toLocaleString()}</b></span>` : ''}
+        </div>
+        <div class="v-endgame-banner"><b>&#9733; The Hearth Burns On</b><span>Thank you for conquering Oathfire: Chronicles of the Ashen Crown. Return to the War Table to chase Mythic +20 across all 12 Bosses, Masterwork +10 Relics, and Sovereign Ascension!</span></div>
+        <div class="cmp-victory-actions">
+          <button type="button" class="war-launch" style="width:auto;padding:0.52em 2em" data-finale-close="true">Return to Chronicle</button>
+        </div>
+      </div>`;
+    this.victoryEl.classList.remove('hidden');
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-finale-close]')?.addEventListener('click', () => {
+      this.hideVictory();
+      onClose();
     });
   }
 

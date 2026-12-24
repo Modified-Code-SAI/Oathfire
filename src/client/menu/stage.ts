@@ -284,6 +284,15 @@ export class Stage {
   };
   private relicOrderHex: number | null = null;
   private relicOrderAwakened = false;
+  /** Delicate vertical GLSL Celestial Crown Halo behind Sovereign Victor / Ascended heroes on the live menu stage. */
+  private readonly sovereignHalo: THREE.Mesh;
+  private readonly sovereignHaloUniforms: {
+    uTime: { value: number };
+    uStrength: { value: number };
+    uAscended: { value: number };
+  };
+  private sovereignVictor = false;
+  private ascensionTier = 0;
   private time = 0;
   /** How far over the screen the hero is drawn, gliding to where the menu wants them. */
   private across = 0.6;
@@ -407,6 +416,53 @@ export class Stage {
     this.orderHalo.renderOrder = 1;
     this.group.add(this.orderHalo);
 
+    // Subtle vertical GLSL Celestial Crown Halo hovering behind Sovereign Victor / Ascended heroes on Title & Menus
+    this.sovereignHaloUniforms = {
+      uTime: { value: 0 },
+      uStrength: { value: 0 },
+      uAscended: { value: 0 },
+    };
+    const sovMat = new THREE.ShaderMaterial({
+      uniforms: this.sovereignHaloUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uStrength;
+        uniform float uAscended;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float ang = atan(p.y, p.x);
+          float outerRing = exp(-pow((r - 0.72) / 0.042, 2.0));
+          float innerRing = exp(-pow((r - 0.56) / 0.025, 2.0)) * 0.55;
+          float rays = pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 - uTime * 0.55)), 4.0) * smoothstep(0.45, 0.72, r) * smoothstep(0.98, 0.74, r);
+          float softHalo = exp(-pow((r - 0.66) / 0.22, 2.0)) * 0.22;
+          float alpha = (outerRing + innerRing + rays * 0.62 + softHalo) * uStrength;
+          vec3 gold = vec3(1.0, 0.80, 0.36);
+          vec3 asc = vec3(1.0, 0.42, 0.62);
+          vec3 col = mix(gold, mix(gold, asc, smoothstep(0.55, 0.88, r)), uAscended * 0.72);
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+    });
+    this.sovereignHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95), sovMat);
+    this.sovereignHalo.name = 'stage_sovereign_crown_halo';
+    this.sovereignHalo.visible = false;
+    this.sovereignHalo.renderOrder = 2;
+    this.group.add(this.sovereignHalo);
+
     scene.add(this.group);
   }
 
@@ -420,6 +476,12 @@ export class Stage {
     } else if (this.standing) {
       this.emberMat.color.set(HERO_COLORS[this.standing.hero][1]);
     }
+  }
+
+  /** Illuminates a celestial vertical Crown Halo behind Sovereign Victor / Ascended heroes on the live menu stage. */
+  setSovereignPrestige(sovereignVictor: boolean, ascensionRank = 0): void {
+    this.sovereignVictor = sovereignVictor || ascensionRank > 0;
+    this.ascensionTier = Math.max(0, Math.floor(ascensionRank));
   }
 
   /** Stands this hero on the stage. A hero changed to strikes a pose as they arrive; the first one just stands. */
@@ -629,6 +691,19 @@ export class Stage {
       this.orderHaloUniforms.uStrength.value = this.relicOrderAwakened ? 0.82 : 0.48;
       const haloScale = this.relicOrderAwakened ? 1.06 + Math.sin(this.time * 2.0) * 0.03 : 0.92;
       this.orderHalo.scale.set(haloScale, 1, haloScale);
+    }
+
+    // Subtle Celestial Crown Halo floating behind Sovereign Victor / Ascended heroes on Title & Menus
+    const showSovHalo = !lined && this.standing !== null && this.sovereignVictor;
+    this.sovereignHalo.visible = showSovHalo;
+    if (showSovHalo) {
+      const backX = -Math.sin(spot.from) * 0.42;
+      const backZ = -Math.cos(spot.from) * 0.42;
+      this.sovereignHalo.position.set(this.feet.x + backX, this.feet.y + 1.48 + Math.sin(this.time * 1.1) * 0.03, this.feet.z + backZ);
+      this.sovereignHalo.rotation.set(0, spot.from, 0);
+      this.sovereignHaloUniforms.uTime.value = this.time;
+      this.sovereignHaloUniforms.uStrength.value = this.ascensionTier > 0 ? 0.44 : 0.3;
+      this.sovereignHaloUniforms.uAscended.value = this.ascensionTier > 0 ? 1 : 0;
     }
 
     // Update pooled ember swirl around the featured hero (hidden during V-lineup; subtle steady shimmer when Relic Order active).

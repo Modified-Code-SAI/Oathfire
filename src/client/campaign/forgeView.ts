@@ -42,6 +42,7 @@ export interface ForgeCallbacks {
   onOpenChests: () => void;
   onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
   onBossRush?: (chapterId: string) => void;
+  onViewFinale?: () => void;
 }
 
 const formatRelicStats = (item: RelicItem): string => {
@@ -506,6 +507,7 @@ export const renderForgePage = (
           })()}
         </div>
         <div class="relic-btns">
+          ${store.saga().sovereignSlain && cb.onViewFinale ? `<button type="button" class="mini-btn cmp-claim-all" data-view-finale="true" title="View the 6-Act Chronicles Grand Finale Plaque">&#9733; Saga Finale</button>` : ''}
           <button type="button" class="mini-btn ghost" data-save-export="true" title="Copy your Campaign Save JSON backup to clipboard">Copy Save Backup</button>
           <button type="button" class="mini-btn ghost" data-save-import="true" title="Restore a backed-up Campaign Save JSON string">Restore Backup</button>
         </div>
@@ -822,6 +824,11 @@ export const renderForgePage = (
       cb.onForgeSound?.('craft');
       cb.onBossRush?.(btn.dataset.bestiaryRush!);
     });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-view-finale]')?.addEventListener('click', () => {
+    cb.onForgeSound?.('masterwork');
+    cb.onViewFinale?.();
   });
 
   container.querySelector<HTMLButtonElement>('[data-save-export]')?.addEventListener('click', (e) => {

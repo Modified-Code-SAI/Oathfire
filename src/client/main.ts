@@ -458,6 +458,24 @@ const start = async (): Promise<void> => {
               audio.uiSound('equip');
             }
           },
+          onViewFinale: () => {
+            const s = campaignStore.get();
+            const lv = campaignStore.level();
+            const saga = campaignStore.saga();
+            const mr = campaignStore.mythicRating();
+            campaignHud.showSagaFinale(
+              {
+                level: lv.level,
+                ascensionRank: lv.ascensionRank,
+                stars: saga.stars,
+                sagaPercent: saga.percent,
+                bossesSlain: s.bossesSlain,
+                mythicRating: mr.rating,
+                mythicTitle: mr.title,
+              },
+              () => {},
+            );
+          },
         });
       }
     },
@@ -4466,8 +4484,9 @@ const start = async (): Promise<void> => {
     }
     const s = campaignStore.get();
     const lv = campaignStore.level();
+    const sagaNow = campaignStore.saga();
     const pw = campaignStore.power(settings.hero);
-    // Reflect active 2pc/4pc Sacred Relic Order directly onto the live 3D menu hero stage!
+    // Reflect active 2pc/4pc Sacred Relic Order & Sovereign Victor / Ascension Crown Halo directly onto the live 3D menu hero stage!
     const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
     if (topSet) {
       const accentHex = Number.parseInt(RELIC_SETS[topSet.setId].accent.replace('#', ''), 16);
@@ -4475,6 +4494,7 @@ const start = async (): Promise<void> => {
     } else {
       stage.setRelicOrder(null, false);
     }
+    stage.setSovereignPrestige(sagaNow.sovereignSlain, lv.ascensionRank);
     menu.refreshHeroCampaign();
     const ch = chapterById(s.lastChapterId);
     const stars = totalCampaignStars(s);
