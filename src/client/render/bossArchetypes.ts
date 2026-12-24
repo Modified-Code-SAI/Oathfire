@@ -179,34 +179,36 @@ const buildWarlordRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigPa
   const { legLeft, legRight } = buildHeavyLegs(ctx, bodyPivot, p, 1.76, 0.52);
 
   // Broad siege torso + spiked war-belt + fur/plate mantle
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.96, 0.62, 1.18, 8), p.armor, 'torso', [0, 0.76, 0]);
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.68, 0.66, 0.22, 8), p.trim, 'war_belt', [0, 0.08, 0]);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.96, 0.62, 1.18, 14), p.armor, 'torso', [0, 0.76, 0]);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.68, 0.66, 0.22, 14), p.trim, 'war_belt', [0, 0.08, 0]);
   part(ctx, bodyPivot, shieldPlate(1.56, 1.02, 0.28), p.armor, 'chest_slab', [0, 0.84, 0.46]);
   const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'hearth_core', [0, 0.86, 0.62], [0, 0, 0], [1.05, 1.1, 0.52], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.44, 0.05, 8, 20), p.rune, 'hearth_ring', [0, 0.86, 0.68], [0, 0, 0], [1, 1, 1], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.44, 0.05, 10, 24), p.rune, 'hearth_ring', [0, 0.86, 0.68], [0, 0, 0], [1, 1, 1], true);
 
-  // Tattered war-banner cloak behind back
+  // Tattered war-banner cloak behind back + gilded war-clasp emblem
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.32, -0.5);
   bodyPivot.add(tailPivot);
   part(ctx, tailPivot, shieldPlate(1.36, 2.0, 0.06), p.cloth, 'warlord_cloak', [0, -1.0, -0.14], [0.16, 0, 0]);
-  part(ctx, bodyPivot, new THREE.TorusGeometry(0.76, 0.14, 7, 16), p.dark, 'pelt_mantle', [0, 1.38, -0.04], [Math.PI / 2 + 0.15, 0, 0]);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.18, 0), p.core, 'cloak_ember_clasp', [0, -0.26, -0.22], [0, 0, 0], [1.1, 1.35, 0.5], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.76, 0.14, 10, 24), p.dark, 'pelt_mantle', [0, 1.38, -0.04], [Math.PI / 2 + 0.15, 0, 0]);
 
-  // Horned Siege Greathelm
+  // Sculpted Horned Siege Greathelm with domed brow
   const headPivot = new THREE.Group();
   headPivot.name = 'head_pivot';
   headPivot.position.set(0, 1.52, 0.06);
   bodyPivot.add(headPivot);
-  part(ctx, headPivot, new THREE.CylinderGeometry(0.32, 0.38, 0.54, 8), p.armor, 'helm', [0, 0.26, 0]);
-  part(ctx, headPivot, new THREE.BoxGeometry(0.38, 0.07, 0.08), p.core, 'visor_glow', [0, 0.3, 0.34], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.32, 0.38, 0.54, 14), p.armor, 'helm', [0, 0.26, 0]);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.33, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), p.trim, 'helm_dome', [0, 0.48, 0]);
+  part(ctx, headPivot, new THREE.BoxGeometry(0.38, 0.07, 0.08), p.core, 'visor_glow', [0, 0.3, 0.35], [0, 0, 0], [1, 1, 1], true);
   const crownPivot = new THREE.Group();
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.42, 0);
   headPivot.add(crownPivot);
   for (const side of [-1, 1] as const) {
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.12, 0.82, 6), p.trim, `bull_horn_a_${side}`, [side * 0.46, 0.22, 0.04], [0.18, 0, side * -0.95]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.08, 0.58, 5), p.trim, `bull_horn_b_${side}`, [side * 0.84, 0.54, 0.18], [0.35, 0, side * -0.32]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.12, 0.86, 10), p.trim, `bull_horn_a_${side}`, [side * 0.46, 0.22, 0.04], [0.18, 0, side * -0.95]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.082, 0.62, 10), p.trim, `bull_horn_b_${side}`, [side * 0.84, 0.56, 0.18], [0.35, 0, side * -0.32]);
   }
 
   // Massive spiked shoulder pauldrons & arms
@@ -511,16 +513,16 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
 };
 
 // ---------------------------------------------------------------------------
-// 5. BLIGHTSTALKER — Hunched Horned Apex Wolf-Behemoth with Thorn-Antlers & Rend Claws
+// 5. BLIGHTSTALKER — Hunched Horned Alpha Wolf-Behemoth with Burning Ash-Collar, Fur-Mane Ruff & Rend Claws
 // ---------------------------------------------------------------------------
 const buildBlightstalkerRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigParts => {
   const p = makePalette(ctx, opts?.armorHex ?? 0x3b4d3e, opts?.accentHex ?? 0x6ce87a, 0x263529, 0xd8cbb2);
-  p.armor.roughness = 0.46;
-  p.trim.metalness = 0.25;
-  p.trim.roughness = 0.42;
+  p.armor.roughness = 0.44;
+  p.trim.metalness = 0.28;
+  p.trim.roughness = 0.4;
   const root = new THREE.Group();
   root.name = 'boss_blightstalker';
-  const contactShadow = makeContactShadow(ctx, 1.56, 1.75, 0.64);
+  const contactShadow = makeContactShadow(ctx, 1.62, 1.82, 0.64);
   root.add(contactShadow);
 
   const bodyPivot = new THREE.Group();
@@ -528,72 +530,92 @@ const buildBlightstalkerRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): Rai
   bodyPivot.position.set(0, 1.58, 0);
   root.add(bodyPivot);
 
-  // Digitigrade Lupine Beast Legs
+  // Smooth Digitigrade Lupine Beast Legs
   const makeBeastLeg = (side: -1 | 1): THREE.Group => {
     const leg = new THREE.Group();
     leg.name = side < 0 ? 'leg_left' : 'leg_right';
-    leg.position.set(side * 0.46, -0.08, -0.14);
+    leg.position.set(side * 0.48, -0.08, -0.14);
     bodyPivot.add(leg);
-    part(ctx, leg, new THREE.CylinderGeometry(0.28, 0.2, 0.78, 7), p.armor, 'haunch', [0, -0.34, 0.12], [-0.36, 0, 0]);
-    part(ctx, leg, new THREE.CylinderGeometry(0.18, 0.15, 0.78, 6), p.dark, 'hock', [0, -0.96, -0.1], [0.42, 0, 0]);
-    part(ctx, leg, new THREE.BoxGeometry(0.34, 0.2, 0.56), p.armor, 'claw_foot', [0, -1.42, 0.14]);
-    for (const cx of [-0.1, 0, 0.1]) {
-      part(ctx, leg, new THREE.ConeGeometry(0.045, 0.24, 4), p.trim, `toe_claw_${cx}`, [cx, -1.45, 0.48], [Math.PI / 2, 0, 0]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.3, 0.2, 0.78, 12), p.armor, 'haunch', [0, -0.34, 0.12], [-0.36, 0, 0]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.19, 0.15, 0.78, 10), p.dark, 'hock', [0, -0.96, -0.1], [0.42, 0, 0]);
+    part(ctx, leg, new THREE.SphereGeometry(0.24, 10, 8), p.armor, 'claw_paw', [0, -1.4, 0.14], [0, 0, 0], [0.92, 0.56, 1.45]);
+    for (const cx of [-0.11, 0, 0.11]) {
+      part(ctx, leg, new THREE.ConeGeometry(0.048, 0.28, 6), p.trim, `toe_claw_${cx}`, [cx, -1.44, 0.48], [Math.PI / 2, 0, 0]);
     }
     return leg;
   };
   const legLeft = makeBeastLeg(-1);
   const legRight = makeBeastLeg(1);
 
-  // Hunched Predatory Wolf-Behemoth Torso + Briar Spine Crest
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.82, 0.48, 1.32, 8), p.armor, 'beast_chest', [0, 0.68, 0.18], [0.34, 0, 0]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'blight_heart', [0, 0.74, 0.68], [0.34, 0, 0], [0.95, 1.25, 0.55], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.45, 0.04, 8, 20), p.rune, 'blight_halo', [0, 0.74, 0.74], [0.34, 0, 0], [1, 1, 1], true);
-  // Jagged Spine Thorns down the back
+  // Hunched Predatory Dire-Wolf Torso + Glowing Burning Ash-Collar + Layered Swept Fur-Mane Ruff
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.86, 0.48, 1.36, 12), p.armor, 'beast_chest', [0, 0.68, 0.2], [0.42, 0, 0]);
+  // Burning Cinderbound Ash-Collar locked around Fenris's throat!
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.58, 0.085, 10, 24), p.dark, 'ash_collar_band', [0, 1.24, 0.36], [Math.PI / 2 + 0.36, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.61, 0.045, 8, 24), p.core, 'ash_collar_glow', [0, 1.26, 0.38], [Math.PI / 2 + 0.36, 0, 0], [1, 1, 1], true);
+  // Swept hackle fur-mane ruff fanning across upper back & shoulders
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.36;
+    part(
+      ctx,
+      bodyPivot,
+      new THREE.ConeGeometry(0.22 - Math.abs(i) * 0.02, 0.92 - Math.abs(i) * 0.06, 8),
+      i % 2 === 0 ? p.dark : p.armor,
+      `mane_hackle_${i}`,
+      [Math.sin(a) * 0.78, 1.34 - Math.abs(i) * 0.08, -0.06 - Math.cos(a) * 0.28],
+      [-0.78, 0, -a * 0.55],
+    );
+  }
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.34, 1), p.core, 'blight_heart', [0, 0.74, 0.74], [0.4, 0, 0], [0.95, 1.25, 0.55], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.47, 0.044, 10, 24), p.rune, 'blight_halo', [0, 0.74, 0.8], [0.4, 0, 0], [1, 1, 1], true);
+  // Jagged Briar Spine Thorns down the arched wolf back
   for (let i = 0; i < 5; i++) {
-    part(ctx, bodyPivot, new THREE.ConeGeometry(0.11 - i * 0.01, 0.58 - i * 0.05, 5), i % 2 === 0 ? p.trim : p.core, `spine_thorn_${i}`, [0, 1.32 - i * 0.28, -0.22 - i * 0.12], [-0.95, 0, 0], [1, 1, 1], i % 2 !== 0);
+    part(ctx, bodyPivot, new THREE.ConeGeometry(0.12 - i * 0.01, 0.68 - i * 0.05, 8), i % 2 === 0 ? p.trim : p.core, `spine_thorn_${i}`, [0, 1.36 - i * 0.28, -0.24 - i * 0.12], [-1.02, 0, 0], [1, 1, 1], i % 2 !== 0);
   }
 
-  // Long Whipping Barbed Tail
+  // Long Whipping Barbed Dire-Wolf Tail
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 0.06, -0.58);
   bodyPivot.add(tailPivot);
-  part(ctx, tailPivot, new THREE.ConeGeometry(0.16, 1.65, 6), p.dark, 'beast_tail', [0, -0.24, -0.78], [-1.3, 0, 0]);
-  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.16, 0), p.core, 'tail_barb', [0, -0.42, -1.58], [0, 0, 0], [0.7, 0.7, 1.6], true);
+  part(ctx, tailPivot, new THREE.ConeGeometry(0.18, 1.75, 10), p.dark, 'beast_tail', [0, -0.22, -0.82], [-1.32, 0, 0]);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.17, 0), p.core, 'tail_barb', [0, -0.4, -1.66], [0, 0, 0], [0.7, 0.7, 1.65], true);
 
-  // Sculpted Snarling Armored Wolf-Behemoth Cranium + Branching Thorn-Antler Crown (replaces raw boxes)
+  // Sculpted Snarling Armored Dire-Wolf Cranium + Pointed Swept Lupine Ears + Branching Briar Antler Crown
   const headPivot = new THREE.Group();
   headPivot.name = 'head_pivot';
-  headPivot.position.set(0, 1.36, 0.52);
+  headPivot.position.set(0, 1.38, 0.58);
   bodyPivot.add(headPivot);
-  part(ctx, headPivot, new THREE.SphereGeometry(0.34, 14, 10), p.armor, 'wolf_cranium', [0, 0.18, 0.16], [0, 0, 0], [0.95, 0.85, 1.15]);
-  part(ctx, headPivot, new THREE.ConeGeometry(0.22, 0.64, 10), p.dark, 'wolf_snout', [0, 0.08, 0.64], [Math.PI / 2, 0, 0], [1.0, 1.0, 0.68]);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.35, 14, 10), p.armor, 'wolf_cranium', [0, 0.18, 0.16], [0, 0, 0], [0.96, 0.86, 1.18]);
+  part(ctx, headPivot, new THREE.ConeGeometry(0.23, 0.68, 10), p.dark, 'wolf_snout', [0, 0.08, 0.66], [Math.PI / 2, 0, 0], [1.0, 1.0, 0.68]);
   for (const s of [-1, 1] as const) {
-    part(ctx, headPivot, new THREE.SphereGeometry(0.052, 8, 6), p.core, `predator_eye_${s}`, [s * 0.16, 0.24, 0.45], [0, 0, 0], [1.3, 0.65, 0.65], true);
-    part(ctx, headPivot, new THREE.ConeGeometry(0.05, 0.22, 8), p.trim, `fang_${s}`, [s * 0.11, -0.06, 0.78], [Math.PI, 0, 0]);
+    part(ctx, headPivot, new THREE.ConeGeometry(0.11, 0.44, 8), p.dark, `wolf_ear_${s}`, [s * 0.24, 0.42, -0.02], [-0.45, 0, s * -0.28]);
+    part(ctx, headPivot, new THREE.SphereGeometry(0.056, 8, 6), p.core, `predator_eye_${s}`, [s * 0.16, 0.24, 0.46], [0, 0, 0], [1.35, 0.65, 0.65], true);
+    part(ctx, headPivot, new THREE.ConeGeometry(0.052, 0.24, 8), p.trim, `fang_${s}`, [s * 0.11, -0.06, 0.8], [Math.PI, 0, 0]);
   }
-  part(ctx, headPivot, new THREE.BoxGeometry(0.24, 0.05, 0.34), p.core, 'maw_glow', [0, -0.04, 0.64], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, headPivot, new THREE.BoxGeometry(0.24, 0.05, 0.36), p.core, 'maw_glow', [0, -0.04, 0.65], [0, 0, 0], [1, 1, 1], true);
   const crownPivot = new THREE.Group();
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.36, 0.08);
   headPivot.add(crownPivot);
   for (const side of [-1, 1] as const) {
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.085, 0.96, 8), p.trim, `antler_main_${side}`, [side * 0.34, 0.44, -0.08], [-0.35, 0, side * -0.45]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.055, 0.54, 8), p.trim, `antler_tine_${side}`, [side * 0.64, 0.72, 0.06], [0.1, 0, side * -0.18]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.09, 1.18, 8), p.trim, `antler_main_${side}`, [side * 0.38, 0.5, -0.08], [-0.36, 0, side * -0.48]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.058, 0.64, 8), p.trim, `antler_tine_${side}`, [side * 0.76, 0.84, 0.08], [0.1, 0, side * -0.2]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.048, 0.48, 8), p.core, `antler_ember_${side}`, [side * 0.56, 0.52, -0.18], [-0.55, 0, side * -0.62], [1, 1, 1], true);
   }
 
-  // Elongated Predatory Claw-Arms with Smooth Mane Pauldrons & Twin Bone-Scythe Rend Claws
+  // Elongated Predatory Claw-Arms with Swept Fur-Spiked Pauldrons & Twin Bone-Scythe Rend Claws
   const makeBeastArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
-    arm.position.set(side * 0.96, 1.12, 0.28);
+    arm.position.set(side * 0.98, 1.12, 0.28);
     bodyPivot.add(arm);
-    part(ctx, arm, new THREE.SphereGeometry(0.38, 12, 10), p.armor, 'shoulder_mane', [side * 0.1, 0.12, 0], [0, 0, 0], [1.1, 0.95, 1.15]);
+    part(ctx, arm, new THREE.SphereGeometry(0.36, 12, 10), p.armor, 'shoulder_mane', [side * 0.08, 0.12, 0], [0, 0, 0], [1.05, 0.9, 1.18]);
+    part(ctx, arm, new THREE.ConeGeometry(0.16, 0.66, 8), p.dark, 'shoulder_tuft', [side * 0.26, 0.28, -0.14], [-0.62, 0, side * -0.58]);
+    part(ctx, arm, new THREE.ConeGeometry(0.09, 0.52, 8), p.trim, 'shoulder_spur', [side * 0.34, 0.44, 0.06], [-0.15, 0, side * -0.72]);
     part(ctx, arm, new THREE.CylinderGeometry(0.22, 0.18, 0.78, 10), p.armor, 'upper_arm', [side * 0.12, -0.4, 0.08], [-0.18, 0, 0]);
     part(ctx, arm, new THREE.CylinderGeometry(0.18, 0.22, 0.84, 10), p.dark, 'forearm', [side * 0.14, -1.12, 0.26], [-0.32, 0, 0]);
     for (const c of [-0.11, 0, 0.11]) {
-      part(ctx, arm, new THREE.ConeGeometry(0.055, 0.76, 4), c === 0 ? p.core : p.trim, `rend_claw_${c}`, [side * 0.14 + c, -1.78, 0.56], [Math.PI * 0.78, 0, 0], [1, 1, 1], c === 0);
+      part(ctx, arm, new THREE.ConeGeometry(0.058, 0.82, 6), c === 0 ? p.core : p.trim, `rend_claw_${c}`, [side * 0.14 + c, -1.8, 0.58], [Math.PI * 0.78, 0, 0], [1, 1, 1], c === 0);
     }
     return arm;
   };
