@@ -28,6 +28,7 @@ import {
   relicStatsAtLevel,
   salvageYield,
   spentTalentPoints,
+  temperRelicMax,
   totalCampaignStars,
   totalTalentPointsForLevel,
 } from '../../sim/campaign';
@@ -200,10 +201,12 @@ export const renderForgePage = (
               save.ore >= REFORGE_ORDER_COST.ore &&
               save.seals >= REFORGE_ORDER_COST.seals;
             const attuneOpen = attuneOpenUid === item.uid;
-            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
+            const isMasterwork = cost === null;
+            const maxPlan = canAfford ? temperRelicMax(save, item.uid) : null;
+            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isMasterwork ? ' masterwork' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
-                <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
-                <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}</div>
+                <div class="relic-name">${isMasterwork ? '<span class="mw-star" title="Masterwork Relic">&#9733;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
+                <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isMasterwork ? ' &middot; MASTERWORK' : ''}</div>
                 <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                 ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
               </div>
@@ -211,8 +214,12 @@ export const renderForgePage = (
                 <button type="button" class="mini-btn ghost${attuneOpen ? ' on' : ''}" data-attune-toggle="${esc(item.uid)}" title="Reforge this Relic's Sacred Order set affinity (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C)">Attune</button>
                 ${
                   cost
-                    ? `<button type="button" class="mini-btn" data-temper="${esc(item.uid)}"${canAfford ? '' : ' disabled'} title="Cost: ${cost.shards} Shards, ${cost.ore} Ore${cost.seals > 0 ? `, ${cost.seals} Seals` : ''}">Temper +1 (${cost.shards}S/${cost.ore}O${cost.seals ? `/${cost.seals}C` : ''})</button>`
-                    : `<span class="cmp-pill">MAX +${item.upgradeLevel}</span>`
+                    ? `<button type="button" class="mini-btn" data-temper="${esc(item.uid)}"${canAfford ? '' : ' disabled'} title="Cost: ${cost.shards} Shards, ${cost.ore} Ore${cost.seals > 0 ? `, ${cost.seals} Seals` : ''}">Temper +1 (${cost.shards}S/${cost.ore}O${cost.seals ? `/${cost.seals}C` : ''})</button>${
+                        maxPlan && maxPlan.steps >= 2
+                          ? `<button type="button" class="mini-btn cmp-claim-all" data-temper-max="${esc(item.uid)}" title="Temper ${maxPlan.steps} times straight to +${maxPlan.newLevel}">Max &rarr; +${maxPlan.newLevel}</button>`
+                          : ''
+                      }`
+                    : `<span class="cmp-pill mw-pill">&#9733; Masterwork +${item.upgradeLevel}</span>`
                 }
               </div>
               ${
@@ -638,6 +645,18 @@ export const renderForgePage = (
     btn.addEventListener('click', () => {
       const uid = btn.dataset.temper!;
       if (store.temper(uid)) {
+        justTemperedUid = uid;
+        cb.onForgeSound?.('temper');
+        renderForgePage(container, store, cb);
+        justTemperedUid = null;
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-temper-max]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.temperMax!;
+      if (store.temperMax(uid).steps > 0) {
         justTemperedUid = uid;
         cb.onForgeSound?.('temper');
         renderForgePage(container, store, cb);

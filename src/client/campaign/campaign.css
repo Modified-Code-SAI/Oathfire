@@ -2833,6 +2833,37 @@
   border: 1px solid color-mix(in srgb, var(--wl-c, #f2b632) 72%, #fff);
 }
 
+/* Masterwork Max-Tempered Relic Aura & Sovereign Victor Saga Crown Badge */
+.relic-row.masterwork {
+  border-color: #ffd866;
+  background: linear-gradient(105deg, rgba(168, 114, 28, 0.24), rgba(20, 14, 24, 0.94) 55%);
+  box-shadow: 0 0 16px rgba(255, 200, 74, 0.24), inset 0 0 18px rgba(255, 184, 56, 0.08);
+}
+.mw-star {
+  color: #ffe074;
+  text-shadow: 0 0 8px rgba(255, 200, 68, 0.85);
+}
+.mw-pill {
+  border-color: #ffd866 !important;
+  background: linear-gradient(180deg, rgba(164, 108, 22, 0.52), rgba(84, 48, 12, 0.65)) !important;
+  color: #fff6df !important;
+  font-weight: 800;
+}
+.saga-crown {
+  display: inline-block;
+  margin-left: 0.45em;
+  padding: 0.14em 0.55em;
+  border-radius: 99px;
+  vertical-align: 0.12em;
+  font: 800 0.64em var(--body);
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, rgba(178, 118, 26, 0.52), rgba(112, 56, 18, 0.65));
+  border: 1px solid #ffd564;
+  color: #fff6df;
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

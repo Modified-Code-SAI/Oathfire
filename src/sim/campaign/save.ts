@@ -438,6 +438,47 @@ export const temperRelic = (save: CampaignSave, uid: string): { save: CampaignSa
   return { save: next, ok: true };
 };
 
+/** Tempers a Relic continuously up to the highest upgrade level currently affordable at the Hearth Forge. */
+export const temperRelicMax = (
+  save: CampaignSave,
+  uid: string,
+): { save: CampaignSave; steps: number; newLevel: number } => {
+  let cur = save;
+  let steps = 0;
+  for (let guard = 0; guard < 10; guard++) {
+    const res = temperRelic(cur, uid);
+    if (!res.ok) break;
+    cur = res.save;
+    steps++;
+  }
+  const item = cur.inventory.find((i) => i.uid === uid);
+  return { save: cur, steps, newLevel: item?.upgradeLevel ?? 0 };
+};
+
+/** Computes overall Chronicles Campaign Saga Completion (0..100%) and Sovereign Finale victory flag. */
+export const sagaCompletionOf = (
+  save: CampaignSave,
+): {
+  readonly percent: number;
+  readonly chaptersCleared: number;
+  readonly stars: number;
+  readonly deedsCompleted: number;
+  readonly milestonesClaimed: number;
+  readonly sovereignSlain: boolean;
+} => {
+  const chaptersCleared = CAMPAIGN_CHAPTERS.filter((c) => (save.chapters[c.id]?.clears ?? 0) > 0).length;
+  const stars = totalCampaignStars(save);
+  const deedsCompleted = Object.values(OATH_DEED_BY_ID).filter((d) => d.measure(save) >= d.target).length;
+  const milestonesClaimed = save.claimedMilestones.length;
+  const sovereignSlain = (save.chapters['ch12_ashen_sovereign']?.clears ?? 0) > 0;
+  const totalDeeds = Math.max(1, Object.keys(OATH_DEED_BY_ID).length);
+  const starFrac = Math.min(1, stars / 36);
+  const deedFrac = Math.min(1, deedsCompleted / totalDeeds);
+  const msFrac = Math.min(1, milestonesClaimed / Math.max(1, STAR_MILESTONES.length));
+  const percent = Math.round((starFrac * 0.55 + deedFrac * 0.3 + msFrac * 0.15) * 100);
+  return { percent, chaptersCleared, stars, deedsCompleted, milestonesClaimed, sovereignSlain };
+};
+
 export const toggleRelicLock = (save: CampaignSave, uid: string): { save: CampaignSave; locked: boolean } => {
   const next = cleanCampaignSave(save);
   const idx = next.inventory.findIndex((i) => i.uid === uid);

@@ -134,8 +134,9 @@ export const renderWarMapPage = (
   warKeyState = { container, store, cb };
   ensureWarKeyListener();
   const save = store.get();
-  const clearedChapters = CAMPAIGN_CHAPTERS.filter((c) => (save.chapters[c.id]?.clears ?? 0) > 0).length;
-  const completedDeeds = store.deeds().filter((d) => d.completed).length;
+  const saga = store.saga();
+  const clearedChapters = saga.chaptersCleared;
+  const completedDeeds = saga.deedsCompleted;
   const lv = store.level();
   const power = store.power(cb.hero?.id);
   const stars = store.stars();
@@ -214,8 +215,8 @@ export const renderWarMapPage = (
     <div class="war-grid">
       <div class="war-map-card">
         <div class="war-map-title">
-          <h2>Chronicles of the Ashen Crown</h2>
-          <span>${clearedChapters}/12 Chapters Cleared &middot; ${completedDeeds}/12 Deeds &middot; Keys: &larr;/&rarr; Ch &middot; 1/2/3 Diff</span>
+          <h2>Chronicles of the Ashen Crown${saga.sovereignSlain ? ` <em class="saga-crown">&#9733; Sovereign Victor</em>` : ''}</h2>
+          <span>Saga ${saga.percent}% &middot; ${clearedChapters}/12 Ch &middot; ${completedDeeds}/12 Deeds &middot; &larr;/&rarr;</span>
         </div>
         <div class="war-acts" aria-label="Campaign Act Progress">
           ${ACTS.map(

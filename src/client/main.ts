@@ -4454,10 +4454,11 @@ const start = async (): Promise<void> => {
     const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);
     const cta = hasProg ? `Continue Ch ${ch.index} · Lv ${lv.level}` : 'Enter Chronicles Campaign';
     if (hasProg) {
+      const saga = campaignStore.saga();
       const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
       const actRoman = ROMAN[Math.max(0, Math.min(5, ch.act - 1))] ?? String(ch.act);
       const parts = [
-        `Act ${actRoman} · ${ch.realmName}`,
+        saga.sovereignSlain ? `★ Sovereign Victor · Saga ${saga.percent}%` : `Act ${actRoman} · ${ch.realmName}`,
         `Lv ${lv.level}`,
         `Power ${pw.powerScore}`,
         `${stars}/36 ★`,

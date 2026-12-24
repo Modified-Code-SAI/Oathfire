@@ -35,11 +35,13 @@ import {
   reforgeRelicOrder,
   relicScoreOf,
   respecTalents,
+  sagaCompletionOf,
   salvageRelicItem,
   saveBuildLoadout,
   settleChapterVictory,
   stepPrdProc,
   temperRelic,
+  temperRelicMax,
   toggleRelicLock,
   totalCampaignStars,
   unsealPendingChest,
@@ -260,6 +262,16 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     expect(tempered.ok).toBe(true);
     save = tempered.save;
     expect(save.inventory.find((i) => i.uid === weaponUid)!.upgradeLevel).toBe(1);
+
+    // Bulk Temper Max advances multiple levels in one strike and Saga Completion reflects 36★ + Sovereign victory
+    const bulk = temperRelicMax(save, weaponUid);
+    expect(bulk.steps).toBeGreaterThanOrEqual(2);
+    save = bulk.save;
+    expect(save.inventory.find((i) => i.uid === weaponUid)!.upgradeLevel).toBe(bulk.newLevel);
+    const saga = sagaCompletionOf(save);
+    expect(saga.sovereignSlain).toBe(true);
+    expect(saga.stars).toBe(36);
+    expect(saga.percent).toBeGreaterThanOrEqual(75);
 
     // Sacred Order Attunement (Reforge Relic Set Order) + persistence round-trip
     const origSet = save.inventory.find((i) => i.uid === weaponUid)!.setId;

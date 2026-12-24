@@ -37,11 +37,13 @@ import {
   recordBountyProgress,
   reforgeRelicOrder,
   respecTalents,
+  sagaCompletionOf,
   salvageRelicItem,
   saveBuildLoadout,
   settleChapterVictory,
   spentTalentPoints,
   temperRelic,
+  temperRelicMax,
   toggleRelicLock,
   totalCampaignStars,
   totalTalentPointsForLevel,
@@ -131,6 +133,10 @@ export class CampaignStore {
 
   stars(): number {
     return totalCampaignStars(this.state);
+  }
+
+  saga() {
+    return sagaCompletionOf(this.state);
   }
 
   heroMastery(heroId: string): HeroMasteryView {
@@ -257,6 +263,15 @@ export class CampaignStore {
       this.commit(withBounty);
     }
     return ok;
+  }
+
+  temperMax(uid: string): { steps: number; newLevel: number } {
+    const { save, steps, newLevel } = temperRelicMax(this.state, uid);
+    if (steps > 0) {
+      const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', steps);
+      this.commit(withBounty);
+    }
+    return { steps, newLevel };
   }
 
   reforgeOrder(uid: string, targetSetId: RelicSetId): boolean {
