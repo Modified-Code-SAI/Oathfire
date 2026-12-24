@@ -30,6 +30,7 @@ export interface WarMapCallbacks {
   onOpenChests: () => void;
   onOpenForge: () => void;
   onMilestoneClaimed?: () => void;
+  onWarSound?: (kind: 'select' | 'claim' | 'rush') => void;
   hero?: {
     readonly id: HeroId;
     readonly body: Body;
@@ -338,6 +339,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-ch]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.selectChapter(btn.dataset.ch!);
+      cb.onWarSound?.('select');
       renderWarMapPage(container, store, cb);
     });
   });
@@ -345,6 +347,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-diff]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.selectChapter(selected.id, btn.dataset.diff as CampaignDifficulty);
+      cb.onWarSound?.('select');
       renderWarMapPage(container, store, cb);
     });
   });
@@ -352,6 +355,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-ms]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (store.claimMilestone(btn.dataset.ms!)) {
+        cb.onWarSound?.('claim');
         cb.onMilestoneClaimed?.();
         renderWarMapPage(container, store, cb);
       }
@@ -363,7 +367,10 @@ export const renderWarMapPage = (
   });
 
   container.querySelector<HTMLButtonElement>('[data-war-rush]')?.addEventListener('click', () => {
-    if (unlocked && selRec.clears > 0) cb.onLaunchChapter(selected.id, selectedDiff, true);
+    if (unlocked && selRec.clears > 0) {
+      cb.onWarSound?.('rush');
+      cb.onLaunchChapter(selected.id, selectedDiff, true);
+    }
   });
 
   container.querySelector<HTMLButtonElement>('[data-war-chests]')?.addEventListener('click', () => {
@@ -377,6 +384,7 @@ export const renderWarMapPage = (
   container.querySelector<HTMLButtonElement>('[data-war-claim-all]')?.addEventListener('click', () => {
     const res = store.claimAllReady();
     if (res.bounties > 0 || res.milestones > 0) {
+      cb.onWarSound?.('claim');
       cb.onMilestoneClaimed?.();
       renderWarMapPage(container, store, cb);
     }
@@ -385,6 +393,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-hero-step]').forEach((btn) => {
     btn.addEventListener('click', () => {
       cb.hero?.onCycle(Number(btn.dataset.heroStep) < 0 ? -1 : 1);
+      cb.onWarSound?.('select');
       renderWarMapPage(container, store, cb);
     });
   });
@@ -393,6 +402,7 @@ export const renderWarMapPage = (
     btn.addEventListener('click', () => {
       const nextKey = save.selectedMythicKey + (Number(btn.dataset.mkey) < 0 ? -1 : 1);
       store.selectChapter(selected.id, 'mythic', nextKey);
+      cb.onWarSound?.('select');
       renderWarMapPage(container, store, cb);
     });
   });
@@ -401,6 +411,7 @@ export const renderWarMapPage = (
     btn.addEventListener('click', () => {
       const res = store.claimBounty(btn.dataset.bountyClaim!);
       if (res.claimed) {
+        cb.onWarSound?.('claim');
         cb.onMilestoneClaimed?.();
         renderWarMapPage(container, store, cb);
       }

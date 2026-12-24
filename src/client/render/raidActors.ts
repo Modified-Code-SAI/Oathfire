@@ -908,13 +908,13 @@ class MobActor {
   }
 }
 
-/** Live 3D controller for an Ember Surge Shrine. */
+/** Live 3D controller for an Ember Surge Shrine with artisanal GLSL radial capture halo. */
 class ShrineActor {
   readonly group = new THREE.Group();
   private rig: RaidRigInstance;
   private readonly captureRing: THREE.Mesh;
-  private readonly captureRingMat: THREE.MeshBasicMaterial;
-  private readonly ringGeo: THREE.RingGeometry;
+  private readonly captureRingMat: THREE.ShaderMaterial;
+  private readonly ringGeo: THREE.PlaneGeometry;
   private clock = 0;
   private disposed = false;
 
@@ -929,15 +929,55 @@ class ShrineActor {
       : createProceduralRaidRig('emberShrine', { rimColor: 0xffb347, rimStrength: 0.72 });
     this.group.add(this.rig.root);
 
-    this.ringGeo = new THREE.RingGeometry(2.85, 3.15, 40);
+    this.ringGeo = new THREE.PlaneGeometry(6.6, 6.6);
     this.ringGeo.rotateX(-Math.PI / 2);
-    this.captureRingMat = new THREE.MeshBasicMaterial({
-      color: 0xffa63d,
+    this.captureRingMat = new THREE.ShaderMaterial({
+      name: 'shrine_ring_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0.55 },
+        uColor: { value: new THREE.Color(0xffa63d) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uProgress;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.25) discard;
+          float ang = atan(p.x, -p.y);
+          float normAng = fract(ang / 6.2831853 + 1.0);
+          float rim = exp(-pow((r - 0.88) / 0.042, 2.0));
+          float glow = exp(-pow((r - 0.88) / 0.11, 2.0)) * 0.4;
+          float runes = 0.72 + 0.28 * pow(0.5 + 0.5 * cos(ang * 12.0 + uTime * 1.1), 3.0);
+          float arc = exp(-pow((r - 0.81) / 0.048, 2.0)) * step(normAng, max(uProgress, 0.0001));
+          float edge = (1.0 - smoothstep(0.92, 1.0, r)) * smoothstep(0.25, 0.42, r);
+          float k = (rim * runes + glow + arc * 1.1) * edge;
+          vec3 col = mix(uColor, vec3(1.0, 0.94, 0.74), clamp(arc * 0.65 + rim * 0.3, 0.0, 1.0));
+          float alpha = clamp(k * uOpacity, 0.0, 0.9);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.5,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.captureRing = new THREE.Mesh(this.ringGeo, this.captureRingMat);
     this.captureRing.name = 'shrine_capture_ring';
@@ -986,8 +1026,10 @@ class ShrineActor {
 
     const ringRadius = state.radius ?? 3.0;
     this.captureRing.scale.setScalar(ringRadius / 3.0);
-    this.captureRingMat.color.setHex(colorHex);
-    this.captureRingMat.opacity = active ? 0.35 + progress * 0.45 + 0.12 * Math.sin(this.clock * 4) : 0.12;
+    this.captureRingMat.uniforms.uTime!.value = this.clock;
+    this.captureRingMat.uniforms.uProgress!.value = progress;
+    (this.captureRingMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
+    this.captureRingMat.uniforms.uOpacity!.value = active ? 0.45 + progress * 0.45 + 0.1 * Math.sin(this.clock * 4) : 0.14;
     this.captureRing.visible = active || progress > 0;
   }
 

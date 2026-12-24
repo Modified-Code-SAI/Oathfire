@@ -401,6 +401,12 @@ const start = async (): Promise<void> => {
             dopamineAudio.playLevelUp();
             audio.uiSound('unlock');
           },
+          onWarSound: (kind) => {
+            audio.start();
+            if (kind === 'claim') dopamineAudio.playCacheFound();
+            else if (kind === 'rush') audio.uiSound('queue');
+            else audio.uiSound('tab');
+          },
           hero: {
             get id() { return settings.hero; },
             get body() { return settings.body; },
@@ -1068,34 +1074,38 @@ const start = async (): Promise<void> => {
         burst(0xffd264, 0.56);
         const bp = raid.boss.pos;
         const topRarity: RelicRarity = activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary';
-        // Multi-pillar Golden Boss Loot Fountain climax!
+        // Multi-pillar Golden Boss Loot Fountain climax (arced radially out from slain Boss)!
         lootDrops.spawn({
           kind: 'chest',
           rarity: topRarity,
           label: `${activeChapter ? activeChapter.boss.name : 'Sovereign'} Reliquary!`,
           amount: 140,
-          pos: { x: bp.x, y: bp.y, z: bp.z },
+          origin: bp,
+          pos: { x: bp.x, y: bp.y, z: bp.z + 0.4 },
         });
         lootDrops.spawn({
           kind: 'ore',
           rarity: 'epic',
           label: '+45 Sunfire Ore Cache',
           amount: 45,
-          pos: { x: bp.x + 2.2, y: bp.y, z: bp.z - 1.4 },
+          origin: bp,
+          pos: { x: bp.x + 2.4, y: bp.y, z: bp.z - 1.5 },
         });
         lootDrops.spawn({
           kind: 'shard',
           rarity: 'epic',
           label: '+95 Ember Shard Hoard',
           amount: 95,
-          pos: { x: bp.x - 2.2, y: bp.y, z: bp.z - 1.4 },
+          origin: bp,
+          pos: { x: bp.x - 2.4, y: bp.y, z: bp.z - 1.5 },
         });
         lootDrops.spawn({
           kind: 'shard',
           rarity: 'rare',
           label: '+60 Sovereign Embers',
           amount: 60,
-          pos: { x: bp.x, y: bp.y, z: bp.z + 2.4 },
+          origin: bp,
+          pos: { x: bp.x, y: bp.y, z: bp.z + 2.6 },
         });
       } else if (ev.type === 'raidEnded' && ev.outcome === 'victory') {
         if (activeChapter) campaignHud.queueTransmission(activeChapter.transmissions.onVictory, true);
