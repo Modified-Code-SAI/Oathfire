@@ -459,6 +459,35 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
     expect(overlay.counts.updrafts).toBe(0);
     expect(overlay.counts.detonations).toBe(0);
 
+    // Clearing between matches/retries on cached worlds frees active actors while keeping overlay reusable!
+    overlay.clear();
+    expect(overlay.counts.boss).toBe(0);
+    overlay.sync({
+      raid: {
+        boss: {
+          id: 9001,
+          pos: { x: 0, y: 8, z: -6 },
+          yaw: 0,
+          hp: 5000,
+          maxHp: 5000,
+          shield: 0,
+          stagger: 0,
+          staggerMax: 100,
+          staggeredTicks: 0,
+          phase: 1,
+          attack: 'idle',
+          attackTick: 0,
+          attackDuration: 0,
+          alive: true,
+        },
+        mobs: [],
+        seals: [],
+        shrines: [],
+      },
+      dt: 0.05,
+    });
+    expect(overlay.counts.boss).toBe(1);
+
     overlay.dispose();
     expect(overlay.counts.boss).toBe(0);
   });

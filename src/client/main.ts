@@ -1120,7 +1120,7 @@ const start = async (): Promise<void> => {
           if (raid?.boss) {
             lootDrops.spawnBossAscensionPillar(raid.boss.pos, activeChapter.boss.accentHex, 0.68);
           }
-          campaignHud.queueTransmission(activeChapter.transmissions.onBossSpawn, true);
+          campaignHud.showImmediateTransmission(activeChapter.transmissions.onBossSpawn);
         } else {
           campaignHud.showBossEntrance(
             'Malrik, The Ashen Sovereign',
@@ -1708,7 +1708,9 @@ const start = async (): Promise<void> => {
       const ch = chapterById(config.campaign.chapterId);
       const lv = campaignStore.level();
       campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, config.campaign.power.powerScore, lv.ascensionRank);
-      campaignHud.queueTransmission(ch.transmissions.onStart, true);
+      if (!config.campaign.bossRush) {
+        campaignHud.queueTransmission(ch.transmissions.onStart, true);
+      }
       // Spawn 2 discoverable Hidden Golden Oath Caches on scenic side-flanks of the realm (omitted in Boss Rush)!
       if (!config.campaign.bossRush) {
         const layout = campaignLayoutFor(next.map);

@@ -430,9 +430,8 @@ export class RaidOverlay {
     };
   }
 
-  dispose(): void {
-    if (this.disposed) return;
-    this.disposed = true;
+  /** Releases active Raid actors, telegraphs, updrafts, and detonations while keeping the overlay reusable on cached worlds. */
+  clear(): void {
     this.actors?.dispose();
     this.actors = null;
     for (const entry of this.telegraphs.values()) {
@@ -452,6 +451,13 @@ export class RaidOverlay {
       item.mesh.dispose();
     }
     this.detonations.length = 0;
+    this.clock = 0;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.clear();
     this.root.removeFromParent();
   }
 }
@@ -2641,7 +2647,7 @@ export const buildRealWorld = (
       raidOverlay.sync(frame);
     },
     disposeRaidVisuals() {
-      raidOverlay.dispose();
+      raidOverlay.clear();
     },
     update(time) {
       realGlobals.time.value = time;
