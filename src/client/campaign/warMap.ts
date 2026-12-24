@@ -39,6 +39,11 @@ export interface WarMapCallbacks {
 }
 
 const starsText = (n: number): string => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
+const fmtSec = (sec: number): string => {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+};
 
 export const renderWarMapPage = (
   container: HTMLElement,
@@ -233,6 +238,18 @@ export const renderWarMapPage = (
             </div>
             <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>
           </div>
+
+          ${
+            selRec.clears > 0
+              ? `<div class="war-pb-strip" aria-label="Chapter Personal Best Record">
+                  <span class="war-pb-stars">${starsText(selRec.bestStars)}</span>
+                  <span>PB <b>${selRec.bestTimeSec ? fmtSec(selRec.bestTimeSec) : '—'}</b> <small>(Par ${fmtSec(selected.starParSec)})</small></span>
+                  <span>Style <b>${esc(selRec.bestComboRank)}</b></span>
+                  <span>Clears <b>${selRec.clears}</b></span>
+                  ${selRec.clearedDifficulties.length > 0 ? `<span class="war-pb-diffs">${selRec.clearedDifficulties.map((d) => d[0]!.toUpperCase()).join('·')}</span>` : ''}
+                </div>`
+              : ''
+          }
 
           <div class="war-dialogue">
             ${selected.briefing

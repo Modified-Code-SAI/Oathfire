@@ -1532,6 +1532,83 @@
   }
 }
 
+/* Next-Level Temper Stat Preview inside Hearth Forge */
+.relic-next {
+  margin-top: 0.14em;
+  font: 600 0.72em/1.2 var(--body);
+  color: #a6f2b6;
+  opacity: 0.92;
+}
+
+/* Chapter Speedrun PB & Mastery Strip on War Table Briefing */
+.war-pb-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45em;
+  padding: 0.36em 0.65em;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(64, 42, 18, 0.72), rgba(20, 15, 22, 0.88));
+  border: 1px solid rgba(255, 206, 98, 0.38);
+  font: 600 0.76em var(--body);
+  color: var(--cmp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.war-pb-strip b {
+  color: #fff6e0;
+}
+.war-pb-strip small {
+  color: rgba(194, 182, 164, 0.72);
+}
+.war-pb-stars {
+  color: #ffd35c;
+  letter-spacing: 0.08em;
+  font-size: 1.08em;
+}
+.war-pb-diffs {
+  padding: 0.08em 0.42em;
+  border-radius: 3px;
+  background: rgba(255, 190, 92, 0.16);
+  border: 1px solid rgba(255, 190, 92, 0.44);
+  font: 800 0.85em var(--display);
+  letter-spacing: 0.1em;
+  color: #ffdd82;
+}
+
+/* Kinetic High-Style Edge Ember Rim (S / SS / OATHBOUND Streaks) */
+.cmp-style-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.cmp-style-glow[data-tier='s'] {
+  opacity: 0.42;
+  box-shadow: inset 0 0 68px rgba(255, 162, 48, 0.35);
+}
+.cmp-style-glow[data-tier='ss'] {
+  opacity: 0.66;
+  box-shadow: inset 0 0 84px rgba(255, 114, 36, 0.48);
+  animation: style-rim-pulse 2.2s ease-in-out infinite;
+}
+.cmp-style-glow[data-tier='oathbound'] {
+  opacity: 0.88;
+  box-shadow: inset 0 0 108px rgba(255, 186, 62, 0.56), inset 0 0 34px rgba(255, 76, 56, 0.36);
+  animation: style-rim-pulse 1.5s ease-in-out infinite;
+}
+@keyframes style-rim-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.25); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmp-style-glow {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
 /* Inline War Table Hero Switcher Strip */
 .war-hero-strip {
   display: flex;

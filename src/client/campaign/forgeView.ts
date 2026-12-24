@@ -91,6 +91,15 @@ export const renderForgePage = (
         b.upgradeLevel - a.upgradeLevel,
     );
 
+  const unequippedCommonCnt = save.inventory.filter(
+    (i) => save.equipped[i.slot] !== i.uid && i.rarity === 'common',
+  ).length;
+  const unequippedUncommonCnt = save.inventory.filter(
+    (i) => save.equipped[i.slot] !== i.uid && (i.rarity === 'common' || i.rarity === 'uncommon'),
+  ).length;
+  const batchSalvageTier: 'common' | 'uncommon' = unequippedCommonCnt > 0 ? 'common' : 'uncommon';
+  const batchSalvageCount = batchSalvageTier === 'common' ? unequippedCommonCnt : unequippedUncommonCnt;
+
   const SHORT_SLOT: Record<RelicSlot, string> = {
     weapon: 'Weapon',
     mantle: 'Mantle',
@@ -140,11 +149,15 @@ export const renderForgePage = (
               save.shards >= cost.shards &&
               save.ore >= cost.ore &&
               save.seals >= cost.seals;
+            const nextPreview = cost
+              ? formatRelicStats({ ...item, upgradeLevel: item.upgradeLevel + 1 })
+              : null;
             return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}">
               <div>
                 <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
                 <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}</div>
                 <div class="relic-stats">${esc(formatRelicStats(item))}</div>
+                ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
               </div>
               <div class="relic-btns">
                 ${
@@ -163,7 +176,7 @@ export const renderForgePage = (
           <h3 style="margin:0">Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
           <div class="relic-btns">
             <button type="button" class="mini-btn" data-auto-equip="true" title="Equip your strongest Relic in every slot">Auto-Equip Best</button>
-            <button type="button" class="mini-btn ghost" data-salvage-commons="true" title="Salvage all unequipped Common relics for Shards & Ore">Salvage Commons</button>
+            <button type="button" class="mini-btn ghost" data-salvage-batch="${batchSalvageTier}"${batchSalvageCount === 0 ? ' disabled' : ''} title="Salvage all unequipped ${batchSalvageTier === 'common' ? 'Common' : 'Common & Uncommon'} relics for Shards & Ore">${batchSalvageTier === 'common' ? `Salvage Commons (${batchSalvageCount})` : `Salvage ≤ Uncommon (${batchSalvageCount})`}</button>
           </div>
         </div>
         <div class="vault-filters" role="tablist" aria-label="Filter Relics by Slot">
@@ -444,8 +457,9 @@ export const renderForgePage = (
     }
   });
 
-  container.querySelector<HTMLButtonElement>('[data-salvage-commons]')?.addEventListener('click', () => {
-    const res = store.salvageLowRarity('common');
+  container.querySelector<HTMLButtonElement>('[data-salvage-batch]')?.addEventListener('click', (e) => {
+    const tier = ((e.currentTarget as HTMLButtonElement).dataset.salvageBatch === 'uncommon' ? 'uncommon' : 'common') as 'common' | 'uncommon';
+    const res = store.salvageLowRarity(tier);
     if (res.count > 0) {
       cb.onForgeSound?.('salvage');
       renderForgePage(container, store, cb);

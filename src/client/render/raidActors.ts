@@ -214,7 +214,7 @@ class BossActor {
 
   // Auxiliary Boss VFX meshes owned by BossActor
   private readonly magmaRing: THREE.Mesh;
-  private readonly magmaRingMat: THREE.MeshBasicMaterial;
+  private readonly magmaRingMat: THREE.ShaderMaterial;
   private readonly eclipseCrownFlames: THREE.Group;
   private readonly eclipseFlameMat: THREE.MeshBasicMaterial;
   private readonly solarBeamMesh: THREE.Mesh;
@@ -243,20 +243,66 @@ class BossActor {
     this.baseBodyY = this.rig.parts.bodyPivot.position.y;
     this.group.add(this.rig.root);
 
-    // Phase 2/3 cracked magma ground aura ring
-    const ringGeo = new THREE.RingGeometry(1.45, 2.35, 32);
+    // Phase 2/3 & Stagger Break artisanal GLSL radial runic energy aura (soft feathered edges, zero hard polygons)
+    const ringGeo = new THREE.PlaneGeometry(5.8, 5.8);
     ringGeo.rotateX(-Math.PI / 2);
     this.ownedGeometries.push(ringGeo);
-    this.magmaRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff4a12,
+    this.magmaRingMat = new THREE.ShaderMaterial({
+      name: 'boss_magma_aura_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color(0xff4a12) },
+        uStagger: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        uniform float uStagger;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.28 || uOpacity < 0.005) discard;
+          float ang = atan(p.y, p.x);
+
+          // Soft feathered outer & inner runic energy rings
+          float outerBand = exp(-pow((r - 0.78) / 0.13, 2.0));
+          float innerBand = exp(-pow((r - 0.56) / 0.055, 2.0)) * 0.72;
+          float crispEdge = exp(-pow((r - 0.86) / 0.024, 2.0)) * 0.85;
+
+          // 12 rotating runic spokes + organic flowing molten energy wave
+          float spokes = pow(0.5 + 0.5 * cos(ang * 12.0 + uTime * (1.4 + uStagger * 2.8)), 3.0);
+          float swirl = 0.65 + 0.35 * sin(ang * 5.0 - uTime * 2.6 + r * 9.0);
+          float crackle = 0.8 + 0.2 * sin(ang * 24.0 + uTime * 9.0) * uStagger;
+
+          // Outer edge fade strictly to 0 before plane boundary
+          float edgeMask = (1.0 - smoothstep(0.84, 1.0, r)) * smoothstep(0.3, 0.48, r);
+          float energy = (outerBand * (0.55 + 0.65 * spokes) * swirl + innerBand + crispEdge * crackle) * edgeMask;
+
+          vec3 hotCore = mix(vec3(1.0, 0.86, 0.48), vec3(1.0, 0.98, 0.82), uStagger);
+          vec3 col = mix(uColor, hotCore, clamp(crispEdge * 0.7 + innerBand * 0.5 + uStagger * 0.35, 0.0, 1.0));
+          float alpha = clamp(energy * uOpacity, 0.0, 0.92);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.magmaRingMat);
     this.magmaRing = new THREE.Mesh(ringGeo, this.magmaRingMat);
@@ -445,14 +491,18 @@ class BossActor {
       this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0);
     }
 
-    // Phase 2/3 ground magma aura ring (ignites into radiant flat golden halo while Staggered!)
-    const targetAura = state.alive ? Math.max(phaseStyle.auraOpacity, this.staggerBlend * 0.54) : 0;
-    this.magmaRingMat.opacity += (targetAura - this.magmaRingMat.opacity) * Math.min(1, dt * 4.5);
-    this.magmaRingMat.color.setHex(this.staggerBlend > 0.25 ? 0xffe16e : state.phase === 3 ? 0xff2e14 : 0xff5a18);
-    this.magmaRing.visible = this.magmaRingMat.opacity > 0.01;
-    this.magmaRing.rotation.y -= dt * (0.6 + state.phase * 0.45 + this.staggerBlend * 1.8);
+    // Phase 2/3 & Stagger Break artisanal GLSL ground runic energy aura
+    const targetAura = state.alive ? Math.max(phaseStyle.auraOpacity, this.staggerBlend * 0.86) : 0;
+    const uOp = this.magmaRingMat.uniforms.uOpacity!;
+    uOp.value = (uOp.value as number) + (targetAura - (uOp.value as number)) * Math.min(1, dt * 4.5);
+    this.magmaRingMat.uniforms.uTime!.value = this.clock;
+    this.magmaRingMat.uniforms.uStagger!.value = this.staggerBlend;
+    const auraCol = this.magmaRingMat.uniforms.uColor!.value as THREE.Color;
+    auraCol.setHex(this.staggerBlend > 0.25 ? 0xffcb45 : state.phase === 3 ? 0xff2e14 : 0xff5a18);
+    this.magmaRing.visible = (uOp.value as number) > 0.01;
+    this.magmaRing.rotation.y -= dt * (0.45 + state.phase * 0.35 + this.staggerBlend * 1.2);
     const auraScale =
-      1 + 0.08 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.22;
+      1 + 0.06 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.18;
     this.magmaRing.scale.setScalar(auraScale);
 
     // Phase 3 Eclipse crown flames

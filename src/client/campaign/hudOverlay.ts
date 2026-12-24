@@ -64,6 +64,7 @@ export class CampaignHudOverlay {
   private readonly questPrimaryEl: HTMLElement;
   private readonly questCacheEl: HTMLElement;
   private readonly questBountyEl: HTMLElement;
+  private readonly styleGlowEl: HTMLElement;
   private lastQuestKey = '';
 
   private lastRank: ComboRank = 'D';
@@ -80,6 +81,7 @@ export class CampaignHudOverlay {
     this.el = document.createElement('div');
     this.el.className = 'cmp-hud hidden';
     this.el.innerHTML = `
+      <div class="cmp-style-glow" aria-hidden="true"></div>
       <div class="cmp-radio" aria-live="polite">
         <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
         <p class="cmp-radio-body"></p>
@@ -149,6 +151,7 @@ export class CampaignHudOverlay {
     this.questPrimaryEl = this.questEl.querySelector('.cq-main')!;
     this.questCacheEl = this.questEl.querySelector('.cq-cache')!;
     this.questBountyEl = this.questEl.querySelector('.cq-bounty')!;
+    this.styleGlowEl = this.el.querySelector('.cmp-style-glow')!;
   }
 
   setVisible(on: boolean): void {
@@ -170,6 +173,7 @@ export class CampaignHudOverlay {
     this.bossIntroEl.classList.remove('on');
     this.staggerEl.classList.remove('on');
     this.questEl.classList.add('hidden');
+    this.styleGlowEl.removeAttribute('data-tier');
     this.lastQuestKey = '';
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
@@ -223,7 +227,13 @@ export class CampaignHudOverlay {
   setCombo(snap: ComboSnapshot): void {
     const active = snap.count > 0 && snap.timerSec > 0;
     this.comboEl.classList.toggle('on', active);
-    if (!active) return;
+    if (!active) {
+      this.styleGlowEl.removeAttribute('data-tier');
+      return;
+    }
+    const tier = snap.rank === 'OATHBOUND' ? 'oathbound' : snap.rank === 'SS' ? 'ss' : snap.rank === 'S' ? 's' : '';
+    if (tier) this.styleGlowEl.dataset.tier = tier;
+    else this.styleGlowEl.removeAttribute('data-tier');
     this.comboEl.style.setProperty('--cr', snap.spec.color);
     this.comboRankEl.textContent = snap.rank;
     this.comboSubEl.textContent = `${snap.count} HITS · ×${snap.rewardMult.toFixed(2)}`;
