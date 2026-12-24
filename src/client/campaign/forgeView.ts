@@ -38,7 +38,7 @@ import type { CampaignStore } from './store';
 
 export interface ForgeCallbacks {
   onOpenChests: () => void;
-  onForgeSound?: (kind: 'temper' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
+  onForgeSound?: (kind: 'temper' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
   onBossRush?: (chapterId: string) => void;
 }
 
@@ -601,7 +601,7 @@ export const renderForgePage = (
       if (store.reforgeOrder(uid, setId)) {
         justTemperedUid = uid;
         attuneOpenUid = null;
-        cb.onForgeSound?.('temper');
+        cb.onForgeSound?.('attune');
         renderForgePage(container, store, cb);
         justTemperedUid = null;
       }

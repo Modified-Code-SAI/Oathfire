@@ -254,6 +254,31 @@ export class DopamineAudio {
     this.tone(ctx, 587.33, 0.36, 0.92, v * 0.48, 'sine');
   }
 
+  /** Escalating obsidian war-brass & furnace surge heralding Boss Phase II / Phase III. */
+  playBossPhaseShift(phase: 2 | 3): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * (phase === 3 ? 0.32 : 0.27);
+    const root = phase === 3 ? 65.41 : 73.42; // C2 for Eclipse, D2 for Shattered Furnace
+    this.tone(ctx, root, 0, 1.55, v * 0.95, 'sawtooth', root * 0.92);
+    this.tone(ctx, root * 1.5, 0.06, 1.4, v * 0.62, 'triangle');
+    this.tone(ctx, root * (phase === 3 ? 2.828 : 2.0), 0.14, 1.1, v * 0.48, 'sawtooth'); // tritone for Eclipse!
+    this.tone(ctx, phase === 3 ? 880 : 659.25, 0.04, 0.48, v * 0.36, 'sine', phase === 3 ? 440 : 329.63);
+  }
+
+  /** Crystalline harmonic fifth + warm bronze resonance when re-attuning a Relic's Sacred Order. */
+  playOrderAttune(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.22;
+    this.tone(ctx, 220, 0, 0.42, v * 0.65, 'triangle');
+    [440, 659.25, 880, 1318.5].forEach((hz, i) => {
+      this.tone(ctx, hz, i * 0.055, 0.52, v * 0.48, 'sine');
+    });
+  }
+
   /** Crisp, throttled steel-crystal harmonic ping on Campaign/Raid Crit & Weakpoint hits. */
   playCritPing(weakpoint: boolean): void {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();

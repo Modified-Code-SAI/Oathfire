@@ -445,6 +445,8 @@ const start = async (): Promise<void> => {
             audio.start();
             if (kind === 'temper') {
               dopamineAudio.playForgeHammer(3);
+            } else if (kind === 'attune') {
+              dopamineAudio.playOrderAttune();
             } else if (kind === 'talent') {
               dopamineAudio.playComboRankUp(4);
             } else if (kind === 'craft') {
@@ -1032,7 +1034,7 @@ const start = async (): Promise<void> => {
         });
       } else if (ev.type === 'bossPhaseChange') {
         audio.playBossCue('phaseShift', raid?.boss.pos ?? null);
-        dopamineAudio.playBossEntranceHorn();
+        dopamineAudio.playBossPhaseShift(ev.phase === 3 ? 3 : 2);
         combo.record('bossPhase');
         shake(0.36);
         gfx.shock(0.5);

@@ -16,7 +16,11 @@ import {
   chapterById,
   nextChapterAfter,
 } from '../../sim/campaign';
+import { HERO_DEFAULT_BODY } from '../../sim/data';
+import { facePicture } from '../hud/icons';
 import { esc } from '../text';
+
+const BOSS_SIGIL_SVG = `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 26L8 12L14 18L18 7L22 18L28 12L31 26H5ZM7 29H29V32H7V29Z" fill="currentColor"/><circle cx="18" cy="18" r="2.6" fill="#fff6df"/></svg>`;
 
 const RADIO_MIN_GAP_SEC = 2.0;
 const RADIO_SHOW_SEC = 5.4;
@@ -61,6 +65,7 @@ export class CampaignHudOverlay {
   private readonly xpPowerEl: HTMLElement;
   private readonly xpBarEl: HTMLElement;
   private readonly radioEl: HTMLElement;
+  private readonly radioAvatarEl: HTMLElement;
   private readonly radioSpeakerEl: HTMLElement;
   private readonly radioRoleEl: HTMLElement;
   private readonly radioBodyEl: HTMLElement;
@@ -109,8 +114,11 @@ export class CampaignHudOverlay {
       <div class="cmp-waypoints" aria-hidden="true"></div>
       <div class="cmp-popups" aria-hidden="true"></div>
       <div class="cmp-radio" aria-live="polite">
-        <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
-        <p class="cmp-radio-body"></p>
+        <div class="cr-avatar" aria-hidden="true"></div>
+        <div class="cr-content">
+          <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
+          <p class="cmp-radio-body"></p>
+        </div>
       </div>
       <div class="cmp-combo">
         <div class="cmp-combo-rank">D</div>
@@ -160,6 +168,7 @@ export class CampaignHudOverlay {
     this.xpPowerEl = this.el.querySelector('.cx-pow')!;
     this.xpBarEl = this.el.querySelector('.cmp-hud-xp-bar i')!;
     this.radioEl = this.el.querySelector('.cmp-radio')!;
+    this.radioAvatarEl = this.el.querySelector('.cr-avatar')!;
     this.radioSpeakerEl = this.el.querySelector('.cr-spk')!;
     this.radioRoleEl = this.el.querySelector('.cr-role')!;
     this.radioBodyEl = this.el.querySelector('.cmp-radio-body')!;
@@ -456,6 +465,12 @@ export class CampaignHudOverlay {
     } else if (this.radioQueue.length > 0) {
       const next = this.radioQueue.shift()!;
       this.radioEl.style.setProperty('--spk', next.accent);
+      this.radioAvatarEl.classList.toggle('boss', !next.heroId);
+      if (next.heroId) {
+        this.radioAvatarEl.innerHTML = `<img src="${facePicture(next.heroId, HERO_DEFAULT_BODY[next.heroId])}" alt="" draggable="false">`;
+      } else {
+        this.radioAvatarEl.innerHTML = BOSS_SIGIL_SVG;
+      }
       this.radioSpeakerEl.textContent = next.speaker;
       this.radioRoleEl.textContent = next.role;
       this.radioBodyEl.textContent = next.text;

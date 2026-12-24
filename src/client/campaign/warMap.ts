@@ -11,7 +11,7 @@ import {
   chapterById,
   mythicEscalationFor,
 } from '../../sim/campaign';
-import { type Body, HERO_DATA, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { type Body, HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { facePicture } from '../hud/icons';
 import { mapPicture } from '../menu/cards';
 import { esc } from '../text';
@@ -361,7 +361,7 @@ export const renderWarMapPage = (
             ${selected.briefing
               .map(
                 (line) =>
-                  `<p class="war-line"><strong style="color:${esc(line.accent)}">${esc(line.speaker)}:</strong> “${esc(line.text)}”</p>`,
+                  `<div class="war-line-row">${line.heroId ? `<img class="war-line-face" style="--wl-c:${esc(line.accent)}" src="${facePicture(line.heroId, HERO_DEFAULT_BODY[line.heroId])}" alt="" draggable="false">` : ''}<p class="war-line"><strong style="color:${esc(line.accent)}">${esc(line.speaker)}:</strong> “${esc(line.text)}”</p></div>`,
               )
               .join('')}
           </div>
