@@ -24,6 +24,7 @@ import {
   RELIC_INSCRIPTIONS,
   RELIC_SETS,
   type RelicRarity,
+  type RelicSetId,
   campaignLayoutFor,
   chapterById,
   equippedRelicMap,
@@ -979,12 +980,39 @@ const start = async (): Promise<void> => {
     cataclysmNova: 'cataclysm',
   };
 
-  const toBoonCards = (ids: readonly string[]): BoonCard[] =>
+  const ORDER_BOON_SYNERGY: Readonly<Record<string, readonly string[]>> = {
+    sunsworn: ['aegisWard', 'ironStep', 'radiantAegis', 'ashbreaker'],
+    cinderbound: ['cinderEcho', 'stormConduit', 'pyreHaste', 'executionersVow'],
+    nightfang: ['vowLeech', 'galeStride', 'oathsurge', 'executionersVow'],
+    sovereign: ['sunderStrike', 'ashbreaker', 'oathsurge', 'executionersVow'],
+  };
+  const DRAFT_BOSS_HINT: Readonly<Record<string, string>> = {
+    warlord: 'Counter-Intel: Oathstep cleave arcs & stack Stagger or Barrier.',
+    kilnHerald: 'Counter-Intel: Break Solar Lance sightlines & punish aerial descent.',
+    inquisitor: 'Counter-Intel: Detonation cooldown refunds shatter Choir Aegis fast.',
+    forgemaster: 'Counter-Intel: Haste & Speed evade seismic anvil rings cleanly.',
+    blightstalker: 'Counter-Intel: Oathstep Barriers & Leech counter Alpha Pounce.',
+    revenant: 'Counter-Intel: High Burst & Stagger shatter Heartwood channel.',
+    sentinel: 'Counter-Intel: Speed & Stagger break orbital rune-sweeps.',
+    sovereign: 'Counter-Intel: Chain Detonations for Aegis & Stagger for 1.65× burst.',
+  };
+  const toBoonCards = (ids: readonly string[], activeSets?: ReadonlyArray<{ setId: RelicSetId }>): BoonCard[] =>
     ids.slice(0, 3).map((id) => {
       const def = BOONS[id as BoonId];
+      let synergy: { label: string; accent: string } | undefined;
+      if (activeSets) {
+        for (const st of activeSets) {
+          if (ORDER_BOON_SYNERGY[st.setId]?.includes(id)) {
+            const setDef = RELIC_SETS[st.setId];
+            const short = st.setId === 'sovereign' ? 'Sovereign' : setDef.name.split(' ')[0]!;
+            synergy = { label: `${short} Synergy`, accent: setDef.accent };
+            break;
+          }
+        }
+      }
       return def
-        ? { id: def.id, title: def.name, effect: def.blurb, tag: def.category }
-        : { id, title: id, effect: 'Empowers your hero for this run.' };
+        ? { id: def.id, title: def.name, effect: def.blurb, tag: def.category, synergy }
+        : { id, title: id, effect: 'Empowers your hero for this run.', synergy };
     });
 
   const buildRaidHudFrame = (raid: RaidSnapshot, surgeSec: number | null): RaidHudFrame => {
@@ -4339,7 +4367,15 @@ const start = async (): Promise<void> => {
       if (offerKey !== activeBoonOfferKey) {
         activeBoonOfferKey = offerKey;
         const cmpCh = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
-        const draftCards = toBoonCards(boonOffer.choices);
+        const activeSets = session.config.campaign?.power.activeSets;
+        const draftCards = toBoonCards(boonOffer.choices, activeSets);
+        const topSet = activeSets?.find((st) => st.fourPiece) ?? activeSets?.[0];
+        const setSuffix = topSet
+          ? ` · Active Order: ${RELIC_SETS[topSet.setId].name} (${Math.min(4, topSet.count)}/4)`
+          : '';
+        const draftSubtitle = cmpCh
+          ? `${DRAFT_BOSS_HINT[cmpCh.boss.archetype] ?? ''}${setSuffix}`
+          : undefined;
         boonDraft.open(
           draftCards,
           (pickedId) => {
@@ -4361,6 +4397,7 @@ const start = async (): Promise<void> => {
               ? {
                   kicker: `CHAPTER ${cmpCh.index} · ${cmpCh.boss.name.toUpperCase()} APPROACHES`,
                   heading: 'CLAIM YOUR OATH BOON',
+                  subtitle: draftSubtitle,
                 }
               : {}),
           },
