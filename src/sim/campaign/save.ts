@@ -69,6 +69,7 @@ export interface ChapterRecord {
   clearedDifficulties: CampaignDifficulty[];
   bestComboRank: ComboRank;
   bestTimeSec: number | null;
+  bestMythicKey: number;
   clears: number;
 }
 
@@ -157,6 +158,7 @@ export const defaultCampaignSave = (): CampaignSave => {
       clearedDifficulties: [],
       bestComboRank: 'D',
       bestTimeSec: null,
+      bestMythicKey: 0,
       clears: 0,
     };
   }
@@ -222,6 +224,7 @@ export interface ChapterClearOutcome {
   readonly starReasons: readonly string[];
   readonly firstClear: boolean;
   readonly unlockedNextChapterId: string | null;
+  readonly newChapterMythicRecord: number | null;
   readonly xpAward: ReturnType<typeof awardCampaignXp>;
   readonly shardsGained: number;
   readonly oreGained: number;
@@ -276,6 +279,11 @@ export const settleChapterVictory = (
   const firstBonus = firstClear ? 1.35 : 1.0;
   const mythicKey = opts.difficulty === 'mythic' ? Math.max(0, next.selectedMythicKey) : 0;
   const mythicEsc = mythicEscalationFor(mythicKey, ch.index);
+  let newChapterMythicRecord: number | null = null;
+  if (opts.difficulty === 'mythic' && mythicKey > rec.bestMythicKey) {
+    rec.bestMythicKey = mythicKey;
+    newChapterMythicRecord = mythicKey;
+  }
 
   const xpGained = Math.round(ch.rewards.xp * diff.xpMult * mythicEsc.rewardMult * comboBonus * starBonus * firstBonus);
   const shardsGained = Math.round(ch.rewards.shards * diff.shardMult * mythicEsc.rewardMult * comboBonus * (1 + power.shardBonus));
@@ -332,6 +340,7 @@ export const settleChapterVictory = (
       starReasons: starEval.reasons,
       firstClear,
       unlockedNextChapterId,
+      newChapterMythicRecord,
       xpAward,
       shardsGained,
       oreGained,
@@ -477,6 +486,41 @@ export const sagaCompletionOf = (
   const msFrac = Math.min(1, milestonesClaimed / Math.max(1, STAR_MILESTONES.length));
   const percent = Math.round((starFrac * 0.55 + deedFrac * 0.3 + msFrac * 0.15) * 100);
   return { percent, chaptersCleared, stars, deedsCompleted, milestonesClaimed, sovereignSlain };
+};
+
+export interface MythicRatingView {
+  readonly rating: number;
+  readonly title: string;
+  readonly chaptersTimed: number;
+  readonly bestKey: number;
+}
+
+/** Computes aggregate Endgame Mythic+ Rating across all 12 Chapters (`bestMythicKey` per chapter). */
+export const mythicRatingOf = (save: CampaignSave): MythicRatingView => {
+  let rating = 0;
+  let chaptersTimed = 0;
+  let bestKey = 0;
+  for (const ch of CAMPAIGN_CHAPTERS) {
+    const key = Math.min(MAX_MYTHIC_KEY, Math.max(0, Math.floor(save.chapters[ch.id]?.bestMythicKey ?? 0)));
+    if (key > 0) {
+      chaptersTimed++;
+      rating += 100 + key * 125;
+      if (key > bestKey) bestKey = key;
+    }
+  }
+  const title =
+    rating >= 20000
+      ? 'Eternal Oathbound'
+      : rating >= 12000
+        ? 'Sovereign Conqueror'
+        : rating >= 6000
+          ? 'Mythic Champion'
+          : rating >= 2500
+            ? 'Crucible Vanquisher'
+            : rating > 0
+              ? 'Ember Challenger'
+              : 'Unranked';
+  return { rating, title, chaptersTimed, bestKey };
 };
 
 export const toggleRelicLock = (save: CampaignSave, uid: string): { save: CampaignSave; locked: boolean } => {
@@ -711,6 +755,7 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
         clearedDifficulties: diffs,
         bestComboRank: rank,
         bestTimeSec: time,
+        bestMythicKey: wholeUpTo(c.bestMythicKey, MAX_MYTHIC_KEY),
         clears: wholeUpTo(c.clears, 1e6),
       };
     }

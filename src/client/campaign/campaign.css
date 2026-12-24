@@ -2977,6 +2977,53 @@
   color: #f48676;
 }
 
+/* Per-Chapter Mythic+ Key Record Badges & Aggregate Mythic Rating Pill */
+.cmp-pill.mythic-pill {
+  border-color: rgba(255, 86, 122, 0.65);
+  background: linear-gradient(180deg, rgba(132, 24, 52, 0.45), rgba(34, 12, 22, 0.88));
+}
+.cmp-pill.mythic-pill b {
+  color: #ff9cb2;
+}
+.war-node-mkey {
+  position: absolute;
+  top: -0.95em;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.05em 0.34em;
+  border-radius: 99px;
+  font: 800 0.54em/1.15 var(--body);
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #b82848, #5c1024);
+  border: 1px solid #ff94aa;
+  color: #fff4f6;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+.mkey-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12em 0.48em;
+  border-radius: 99px;
+  font: 800 0.72em var(--body);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, rgba(164, 34, 68, 0.6), rgba(76, 14, 32, 0.78));
+  border: 1px solid #ff7d9b;
+  color: #ffeaf0;
+  white-space: nowrap;
+}
+.bd-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.28em;
+}
+.bd-stars .mkey-chip {
+  font-size: 0.56em;
+  padding: 0.14em 0.46em;
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

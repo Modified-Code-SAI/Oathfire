@@ -32,6 +32,7 @@ import {
   heroMasteryOf,
   investTalent,
   levelFromXp,
+  mythicRatingOf,
   powerProfileOf,
   rarityIndex,
   recordBountyProgress,
@@ -137,6 +138,10 @@ export class CampaignStore {
 
   saga() {
     return sagaCompletionOf(this.state);
+  }
+
+  mythicRating() {
+    return mythicRatingOf(this.state);
   }
 
   heroMastery(heroId: string): HeroMasteryView {

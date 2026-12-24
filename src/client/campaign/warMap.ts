@@ -152,6 +152,7 @@ export const renderWarMapPage = (
   ensureWarKeyListener();
   const save = store.get();
   const saga = store.saga();
+  const mRating = store.mythicRating();
   const clearedChapters = saga.chaptersCleared;
   const completedDeeds = saga.deedsCompleted;
   const lv = store.level();
@@ -221,6 +222,7 @@ export const renderWarMapPage = (
         <span class="cmp-pill">Ore <b>${save.ore.toLocaleString()}</b></span>
         <span class="cmp-pill">Seals <b>${save.seals}</b></span>
         <span class="cmp-pill">Stars <b>${stars}/36 ★</b></span>
+        ${mRating.rating > 0 ? `<span class="cmp-pill mythic-pill" title="${esc(mRating.title)} · ${mRating.chaptersTimed}/12 Chapters cleared on Mythic+ (Best +${mRating.bestKey})">M+ Rating <b>${mRating.rating.toLocaleString()}</b></span>` : ''}
         ${readyTotal > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-war-claim-all="true">Claim All Ready (${readyTotal})</button>` : ''}
         <button type="button" class="mini-btn" data-war-forge="true">Hearth Forge &amp; Talents</button>
         <button type="button" class="cmp-chest-cta" data-war-chests="true"${chests === 0 ? ' disabled' : ''}>
@@ -305,7 +307,8 @@ export const renderWarMapPage = (
             ]
               .filter(Boolean)
               .join(' ');
-            return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})" ${!rec.unlocked ? 'disabled' : ''}>
+            return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})${rec.bestMythicKey > 0 ? ` · Best Mythic +${rec.bestMythicKey}` : ''}" ${!rec.unlocked ? 'disabled' : ''}>
+              ${rec.bestMythicKey > 0 ? `<span class="war-node-mkey">+${rec.bestMythicKey}</span>` : ''}
               ${ch.index}
               ${rec.bestStars > 0 ? `<span class="war-node-stars">${starsText(rec.bestStars)}</span>` : ''}
             </button>`;
@@ -371,6 +374,7 @@ export const renderWarMapPage = (
                     <span class="war-pb-stars">${starsText(selRec.bestStars)}</span>
                     <span>PB <b>${selRec.bestTimeSec ? fmtSec(selRec.bestTimeSec) : '—'}</b> <small>(Par ${fmtSec(selected.starParSec)})</small></span>
                     ${medal ? `<em class="par-medal ${medal}" title="Speedrun Par Medal (${medal.toUpperCase()})">&#9733; ${medal.toUpperCase()}</em>` : ''}
+                    ${selRec.bestMythicKey > 0 ? `<em class="mkey-chip" title="Highest Mythic+ Key cleared on this chapter">M+${selRec.bestMythicKey}</em>` : ''}
                     <span>Style <b>${esc(selRec.bestComboRank)}</b></span>
                     <span>Clears <b>${selRec.clears}</b></span>
                     ${selRec.clearedDifficulties.length > 0 ? `<span class="war-pb-diffs">${selRec.clearedDifficulties.map((d) => d[0]!.toUpperCase()).join('·')}</span>` : ''}

@@ -554,6 +554,9 @@ export class CampaignHudOverlay {
     if (outcome.xpAward.ascensionsGained > 0) {
       milestones.push(`<span class="v-badge mythic">&#9733; Sovereign Ascension &rarr; ★${outcome.xpAward.newAscensionRank}</span>`);
     }
+    if (outcome.newChapterMythicRecord) {
+      milestones.push(`<span class="v-badge mythic">&#9889; New Chapter Record &middot; Mythic +${outcome.newChapterMythicRecord}!</span>`);
+    }
     if (outcome.firstClear) milestones.push('<span class="v-badge gold">&#9733; First Clear Bonus &middot; Guaranteed Boss Trophy</span>');
     if (outcome.unlockedNextChapterId) {
       const unlockedCh = chapterById(outcome.unlockedNextChapterId);

@@ -32,6 +32,7 @@ import {
   instantiateRelic,
   investTalent,
   levelFromXp,
+  mythicRatingOf,
   openReliquaryChest,
   powerProfileOf,
   reforgeRelicOrder,
@@ -275,6 +276,29 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     expect(saga.sovereignSlain).toBe(true);
     expect(saga.stars).toBe(36);
     expect(saga.percent).toBeGreaterThanOrEqual(75);
+
+    // Per-chapter Mythic+ Key clear tracking & aggregate Mythic Rating
+    save.mythicKeyUnlocked = 12;
+    save.selectedMythicKey = 12;
+    const mythicRun = settleChapterVictory(save, {
+      chapterId: 'ch12_ashen_sovereign',
+      difficulty: 'mythic',
+      elapsedSec: 185,
+      falls: 0,
+      kills: 40,
+      peakComboRank: 'SS',
+      peakComboCount: 30,
+      seed: 9911,
+      heroId: 'templar',
+    });
+    expect(mythicRun.outcome.newChapterMythicRecord).toBe(12);
+    expect(mythicRun.save.chapters['ch12_ashen_sovereign']?.bestMythicKey).toBe(12);
+    const mRating = mythicRatingOf(mythicRun.save);
+    expect(mRating.rating).toBe(100 + 12 * 125);
+    expect(mRating.chaptersTimed).toBe(1);
+    expect(mRating.bestKey).toBe(12);
+    expect(mRating.title).toBe('Ember Challenger');
+    expect(cleanCampaignSave(JSON.parse(JSON.stringify(mythicRun.save))).chapters['ch12_ashen_sovereign']?.bestMythicKey).toBe(12);
 
     // Sacred Order Attunement (Reforge Relic Set Order) + persistence round-trip
     const origSet = save.inventory.find((i) => i.uid === weaponUid)!.setId;

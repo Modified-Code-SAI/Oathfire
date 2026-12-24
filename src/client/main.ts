@@ -1054,6 +1054,9 @@ const start = async (): Promise<void> => {
         shake(0.36);
         gfx.shock(0.5);
         burst(ev.phase === 3 ? 0xff3b18 : 0xff8a2b, 0.38);
+        if (raid?.boss) {
+          lootDrops.spawnBossAscensionPillar(raid.boss.pos, ev.phase === 3 ? 0xff3b18 : 0xff9a34, 0.58);
+        }
         campaignHud.showStaggerBreak(
           ev.phase === 3 ? 'Phase III · Ember Eclipse!' : 'Phase II · Shattered Furnace!',
           activeChapter ? activeChapter.boss.phaseTwoLine : 'The Ashen Sovereign ignites!',
@@ -1093,6 +1096,9 @@ const start = async (): Promise<void> => {
             activeChapter.boss.accentHex,
           );
           burst(activeChapter.boss.accentHex, 0.36);
+          if (raid?.boss) {
+            lootDrops.spawnBossAscensionPillar(raid.boss.pos, activeChapter.boss.accentHex, 0.68);
+          }
           campaignHud.queueTransmission(activeChapter.transmissions.onBossSpawn, true);
         } else {
           campaignHud.showBossEntrance(

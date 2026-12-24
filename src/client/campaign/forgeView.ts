@@ -498,6 +498,12 @@ export const renderForgePage = (
           <span class="cmp-pill">Peak Combo <b>${save.highestCombo} Hits</b></span>
           <span class="cmp-pill">Bounties <b>${save.bountiesCompleted}</b></span>
           <span class="cmp-pill">Mythic Key <b>+${save.mythicKeyUnlocked}</b></span>
+          ${(() => {
+            const mr = store.mythicRating();
+            return mr.rating > 0
+              ? `<span class="cmp-pill mythic-pill" title="${esc(mr.title)} · ${mr.chaptersTimed}/12 Chapters cleared on Mythic+">M+ Rating <b>${mr.rating.toLocaleString()}</b> (${esc(mr.title)})</span>`
+              : '';
+          })()}
         </div>
         <div class="relic-btns">
           <button type="button" class="mini-btn ghost" data-save-export="true" title="Copy your Campaign Save JSON backup to clipboard">Copy Save Backup</button>
@@ -558,7 +564,7 @@ export const renderForgePage = (
                 <h4>${esc(ch.boss.name)}</h4>
                 <small>${esc(ch.boss.title)}</small>
               </div>
-              <div class="bd-stars"><span>${starsTxt}</span>${medal ? `<em class="par-medal ${medal}">&#9733; ${medal.toUpperCase()}</em>` : ''}</div>
+              <div class="bd-stars"><span>${starsTxt}</span><div class="bd-badges">${medal ? `<em class="par-medal ${medal}">&#9733; ${medal.toUpperCase()}</em>` : ''}${rec.bestMythicKey > 0 ? `<em class="mkey-chip">M+${rec.bestMythicKey}</em>` : ''}</div></div>
             </div>
             ${
               expandedChronicles.has(ch.id)
