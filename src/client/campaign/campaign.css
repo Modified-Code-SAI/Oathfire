@@ -1704,6 +1704,76 @@
   text-decoration: line-through;
 }
 
+/* Oath Deeds & Campaign Triumphs Grid inside Bestiary & Chronicle */
+.deeds-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55em;
+}
+.deed-card {
+  padding: 0.56em 0.7em;
+  border-radius: 4px;
+  background: rgba(16, 12, 20, 0.88);
+  border: 1px solid color-mix(in srgb, var(--dd-c, #d9b45a) 28%, rgba(217, 180, 90, 0.2));
+  border-left: 2.5px solid var(--dd-c, #d9b45a);
+  display: grid;
+  gap: 0.28em;
+}
+.deed-card.ready {
+  border-color: #ffcf6e;
+  background: linear-gradient(165deg, rgba(96, 54, 22, 0.9), rgba(20, 13, 18, 0.95));
+  box-shadow: 0 0 18px rgba(255, 174, 54, 0.36);
+}
+.deed-card.claimed {
+  opacity: 0.76;
+  border-left-color: #68d4a0;
+}
+.dd-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.35em;
+  font: 700 0.82em var(--display);
+  color: #fff6e0;
+  font-variant-numeric: tabular-nums;
+}
+.dd-top span {
+  font: 800 0.76em var(--body);
+  color: var(--dd-c, #ffcf6e);
+}
+.chronicle-sec-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6em;
+  margin-bottom: 0.45em;
+}
+.dd-desc {
+  font: 500 0.76em/1.28 var(--body);
+  color: var(--cmp-muted);
+}
+.dd-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4em;
+  font: 700 0.74em/1.2 var(--body);
+  letter-spacing: 0.02em;
+  color: #e6dcc8;
+  font-variant-numeric: tabular-nums;
+}
+.dd-done {
+  font-style: normal;
+  color: #9dffb4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+@media (max-width: 1120px) {
+  .deeds-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Inline War Table Hero Switcher Strip */
 .war-hero-strip {
   display: flex;

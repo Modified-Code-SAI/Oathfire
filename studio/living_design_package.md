@@ -69,5 +69,9 @@
 - **Dopamine Audio Suite:** Procedural + Foley layered WebAudio cues for Level-Up Fanfare, Chest Shake/Crack/Rarity Explosion, Combo Rank-Up Ascending Chimes, Forge Anvil Hammer+Quench, and Story Transmission Horn.
 - **XAG / Accessibility:** `>= 4.5:1` contrast, colorblind-safe shape markers + rarity labels, subtitles ON by default, Reduced Motion honors zero shockwave/camera shake/chest flash, full keyboard + controller navigation with zero focus traps.
 
-## 7. QA & Continuous Verification Loop
-- Every milestone passes: `npm run typecheck`, full `npm test` (existing 2,811+ tests + new Campaign/Economy/MonteCarlo/UI/Render suites), `npm run build` (`dist/` production bundle), and **live browser screenshot inspection** across Title, War Table, Hearth Forge, Chest Opening, Vowbridge, Bellgarth, and Ashen Crucible Boss Fight.
+## 7. QA & Continuous Verification Loop (Loops 1–14 Verified)
+- Every milestone passes: `npm run typecheck`, Vitest suites (`2,830+` tests including Campaign Economy/Pity/Bounties/Deeds/Session/Layout), `npm run build` (`dist/` production bundle), and **live GPU WebGL2 headless screenshot inspection** with `CONSOLE_ERRORS: []`, `PAGE_ERRORS: []`.
+- **Shipped & Visually Audited Pillars (Loops 1–14):**
+  - 6-Act / 12-Chapter Campaign, 6 Sculpted Boss Archetypes, Boss Rush mode, Defeat & Tactical Retry Ceremony, Rotating Oath Bounties, Endless Mythic+ (`+1..+20`), 8-Hero Mastery Hall, 12-Deed Oath Triumphs Wall, JSON Save Backup/Restore, and Per-Account Save Scoping.
+  - Bespoke GLSL Shaders across all gameplay focal elements: Crucible molten floor fissures, Runic Boss Ground Aura (Molten -> Stagger Gold), Volumetric Boss Solar Beam, Clockwise Sweep Oath Seal Ring + Feathered Volumetric Seal Beacon, Sculpted Gothic Reliquary Coffers + Parabolic Loot Fountain + Feathered Loot Rings, Feathered Shrine Rings, Tiered Seal Astrolabe Altars, 4-Piece Sacred Order Hero Ground Halo + First-Person Weapon Relic Rim Lighting, and Realm-Specific Hearth Sconces & Atmospheric Motes across all 6 Realms.
+  - Anti-SaaS Kinetic HUD: Diegetic 3D-to-2D Floating Waypoint Diamonds, Top-Right Objective/Cache/Bounty Tracker, Active RPG Buff Strip, High-Style Screen-Edge Ember Rim (`S`/`SS`/`OATHBOUND`), Boss Entrance Title Cards, Guard Shattered Stagger Banners, and Interactive Reliquary Unsealing Ceremony with `Equip All Upgrades`.

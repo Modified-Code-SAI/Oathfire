@@ -12,6 +12,7 @@ import {
   mythicEscalationFor,
   nextReplacementBounty,
 } from './bounties';
+import { OATH_DEED_BY_ID } from './deeds';
 import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_DIFFICULTIES,
@@ -96,6 +97,7 @@ export interface CampaignSave {
   unopenedChests: PendingChest[];
   pity: PityState;
   claimedMilestones: string[];
+  claimedDeeds: string[];
   bounties: ActiveBounty[];
   bountiesCompleted: number;
   mythicKeyUnlocked: number;
@@ -158,6 +160,7 @@ export const defaultCampaignSave = (): CampaignSave => {
     ],
     pity: { legendaryMisses: 0, mythicMisses: 0 },
     claimedMilestones: [],
+    claimedDeeds: [],
     bounties: defaultActiveBounties(),
     bountiesCompleted: 0,
     mythicKeyUnlocked: 1,
@@ -437,6 +440,27 @@ export const claimStarMilestone = (save: CampaignSave, milestoneId: string): { s
   return { save: next, claimed: true };
 };
 
+/** Claims a completed Oath Deed / Triumph reward (Shards, Ore, Seals, and optional Reliquary Chest). */
+export const claimOathDeed = (save: CampaignSave, deedId: string): { save: CampaignSave; claimed: boolean } => {
+  const next = cleanCampaignSave(save);
+  const def = OATH_DEED_BY_ID[deedId];
+  if (!def || next.claimedDeeds.includes(def.id)) return { save: next, claimed: false };
+  if (def.measure(next) < def.target) return { save: next, claimed: false };
+  next.claimedDeeds.push(def.id);
+  next.shards += def.shards;
+  next.ore += def.ore;
+  next.seals += def.seals;
+  if (def.chestTier) {
+    next.unopenedChests.push({
+      id: `chest_${++next.nextUid}`,
+      tier: def.chestTier,
+      label: `${def.title} Reliquary`,
+      seed: ((next.claimedDeeds.length * 49157) ^ (next.nextUid * 104729)) >>> 0,
+    });
+  }
+  return { save: next, claimed: true };
+};
+
 /** Increments progress on every active Oath Bounty matching `metric`. */
 export const recordBountyProgress = (
   save: CampaignSave,
@@ -605,6 +629,10 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
   if (Array.isArray(raw.claimedMilestones)) {
     const validMs = new Set(STAR_MILESTONES.map((m) => m.id));
     out.claimedMilestones = [...new Set(raw.claimedMilestones.filter((id): id is string => typeof id === 'string' && validMs.has(id)))];
+  }
+
+  if (Array.isArray(raw.claimedDeeds)) {
+    out.claimedDeeds = [...new Set(raw.claimedDeeds.filter((id): id is string => typeof id === 'string' && Boolean(OATH_DEED_BY_ID[id])))];
   }
 
   out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);

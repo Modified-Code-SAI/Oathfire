@@ -80,6 +80,8 @@ export const renderForgePage = (
   const spentPts = spentTalentPoints(save.talents);
   const availPts = Math.max(0, totalPts - spentPts);
   const chests = save.unopenedChests.length;
+  const deedList = store.deeds();
+  const readyDeeds = deedList.filter((d) => d.ready).length;
 
   const sortedVault = [...save.inventory]
     .filter((i) => vaultSlotFilter === 'all' || i.slot === vaultSlotFilter)
@@ -330,6 +332,29 @@ export const renderForgePage = (
           </div>`;
         }).join('')}
       </div>
+      <div class="chronicle-sec-row" style="margin-top:0.85em">
+        <h3 class="chronicle-sec-title" style="margin:0">Oath Deeds &amp; Triumphs (${deedList.filter((d) => d.completed).length}/${deedList.length})</h3>
+        ${readyDeeds >= 2 ? `<button type="button" class="mini-btn cmp-claim-all" data-claim-all-deeds="true">Claim All Ready (${readyDeeds})</button>` : ''}
+      </div>
+      <div class="deeds-grid">
+        ${deedList
+          .map((st) => {
+            const pct = Math.min(100, Math.round((st.progress / Math.max(1, st.def.target)) * 100));
+            const parts = [`${st.def.shards}S`, `${st.def.ore}O`];
+            if (st.def.seals) parts.push(`${st.def.seals}C`);
+            if (st.def.chestTier) parts.push(`${st.def.chestTier.toUpperCase()} Chest`);
+            return `<div class="deed-card${st.ready ? ' ready' : st.claimed ? ' claimed' : ''}" style="--dd-c:${st.def.accent}">
+              <div class="dd-top"><b>${esc(st.def.title)}</b><span>${st.progress}/${st.def.target}</span></div>
+              <div class="dd-desc">${esc(st.def.description)}</div>
+              <div class="bounty-bar"><i style="width:${pct}%"></i></div>
+              <div class="dd-foot">
+                <span>${parts.join(' · ')}</span>
+                ${st.ready ? `<button type="button" class="mini-btn cmp-claim-all" data-claim-deed="${esc(st.def.id)}">Claim!</button>` : st.claimed ? `<em class="dd-done">&#10003; Claimed</em>` : ''}
+              </div>
+            </div>`;
+          })
+          .join('')}
+      </div>
       <h3 class="chronicle-sec-title" style="margin-top:0.85em">Story Boss Bestiary (12 Encounters)</h3>
       <div class="chronicle-grid">
         ${CAMPAIGN_CHAPTERS.map((ch) => {
@@ -378,7 +403,7 @@ export const renderForgePage = (
     <div class="forge-subtabs">
       <button type="button" data-subtab="forge" class="${activeSubTab === 'forge' ? 'on' : ''}">Hearth Forge &amp; Relics</button>
       <button type="button" data-subtab="talents" class="${activeSubTab === 'talents' ? 'on' : ''}">Oath Talent Constellation${availPts > 0 ? ` (+${availPts})` : ''}</button>
-      <button type="button" data-subtab="chronicle" class="${activeSubTab === 'chronicle' ? 'on' : ''}">Bestiary &amp; Chronicle</button>
+      <button type="button" data-subtab="chronicle" class="${activeSubTab === 'chronicle' ? 'on' : ''}">Bestiary &amp; Chronicle${readyDeeds > 0 ? ` (+${readyDeeds})` : ''}</button>
     </div>
 
     ${activeSubTab === 'forge' ? renderForgeTab() : activeSubTab === 'talents' ? renderTalentsTab() : renderChronicleTab()}`;
@@ -466,6 +491,22 @@ export const renderForgePage = (
     const res = store.salvageLowRarity(tier);
     if (res.count > 0) {
       cb.onForgeSound?.('salvage');
+      renderForgePage(container, store, cb);
+    }
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-claim-deed]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.claimDeed(btn.dataset.claimDeed!)) {
+        cb.onForgeSound?.('craft');
+        renderForgePage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-claim-all-deeds]')?.addEventListener('click', () => {
+    if (store.claimAllDeeds() > 0) {
+      cb.onForgeSound?.('craft');
       renderForgePage(container, store, cb);
     }
   });

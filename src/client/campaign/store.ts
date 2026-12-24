@@ -12,17 +12,20 @@ import {
   type HeroMasteryView,
   type LevelProgress,
   MAX_MYTHIC_KEY,
+  type OathDeedStatus,
   type PendingChest,
   RELIC_SLOTS,
   STAR_MILESTONES,
   type TalentId,
   bestRelicInSlot,
   claimOathBounty,
+  claimOathDeed,
   claimStarMilestone,
   cleanCampaignSave,
   craftChestAtForge,
   defaultCampaignSave,
   equipRelic,
+  evaluateOathDeeds,
   heroMasteryOf,
   investTalent,
   levelFromXp,
@@ -254,6 +257,32 @@ export class CampaignStore {
     return claimed;
   }
 
+  deeds(): OathDeedStatus[] {
+    return evaluateOathDeeds(this.state);
+  }
+
+  claimDeed(id: string): boolean {
+    const { save, claimed } = claimOathDeed(this.state, id);
+    if (claimed) this.commit(save);
+    return claimed;
+  }
+
+  /** Claims every ready Oath Deed triumph in one dopamine sweep. */
+  claimAllDeeds(): number {
+    let cur = this.state;
+    let count = 0;
+    for (const d of evaluateOathDeeds(cur)) {
+      if (!d.ready) continue;
+      const res = claimOathDeed(cur, d.def.id);
+      if (res.claimed) {
+        cur = res.save;
+        count++;
+      }
+    }
+    if (count > 0) this.commit(cur);
+    return count;
+  }
+
   /** Claims every ready Oath Bounty and ready Star Milestone in a single dopamine sweep. */
   claimAllReady(): { bounties: number; milestones: number; leveledUp: boolean; newLevel: number } {
     let cur = this.state;
@@ -352,6 +381,7 @@ export class CampaignStore {
       const curItem = s.inventory.find((i) => i.uid === curUid);
       if (curItem && rarityIndex(best.rarity) > rarityIndex(curItem.rarity)) betterGear++;
     }
-    return { campaign, forge: freeTalents + betterGear };
+    const readyDeeds = evaluateOathDeeds(s).filter((d) => d.ready).length;
+    return { campaign, forge: freeTalents + betterGear + readyDeeds };
   }
 }

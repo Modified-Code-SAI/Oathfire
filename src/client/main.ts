@@ -1644,7 +1644,11 @@ const start = async (): Promise<void> => {
     actors = new Actors(crowd, session, false);
     if (config.campaign && config.campaign.power.activeSets.length > 0) {
       const topSet = config.campaign.power.activeSets.find((s) => s.fourPiece) ?? config.campaign.power.activeSets[0]!;
-      actors.setOwnRimAccent(RELIC_SETS[topSet.setId].accent, topSet.fourPiece ? 0.92 : 0.62);
+      const accent = RELIC_SETS[topSet.setId].accent;
+      actors.setOwnRimAccent(accent, topSet.fourPiece ? 0.92 : 0.62);
+      view.setRelicAccent(accent, topSet.fourPiece);
+    } else {
+      view.setRelicAccent(null, false);
     }
     actorsTeam = session.me.team;
     tagEveryone();

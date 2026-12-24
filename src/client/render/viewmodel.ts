@@ -147,6 +147,7 @@ export class ViewModel {
   private readonly palmGlow: THREE.Sprite;
   private readonly sun = new THREE.DirectionalLight(0xffdfae, 3.2);
   private readonly hemi = new THREE.HemisphereLight(0x9fb8ff, 0xe7c79a, 2.3);
+  private readonly relicRim = new THREE.DirectionalLight(0xffae44, 0);
 
   private readonly kickBack = new Spring(260, 18);
   private readonly kickTilt = new Spring(230, 16);
@@ -224,8 +225,19 @@ export class ViewModel {
     // The palm's light is drawn behind whatever is nearer the eye, so the hand stands dark against it.
     this.palmGlow = glowSprite(new THREE.Color(0.3, 0.9, 1.6), 0.4, true);
     this.emberGlow.visible = this.palmGlow.visible = false;
-    this.root.add(this.emberGlow, this.palmGlow, this.sun, this.sun.target, this.hemi);
+    this.relicRim.position.set(-1.4, 0.85, -1.6);
+    this.root.add(this.emberGlow, this.palmGlow, this.sun, this.sun.target, this.hemi, this.relicRim);
     scene.add(this.root);
+  }
+
+  /** Infuses 1st-person gauntlets & weapons with a warm Sacred Relic Order Set back-rim gleam. */
+  setRelicAccent(colorHex: string | null, fourPiece = false): void {
+    if (!colorHex) {
+      this.relicRim.intensity = 0;
+      return;
+    }
+    this.relicRim.color.set(colorHex);
+    this.relicRim.intensity = fourPiece ? 2.2 : 1.1;
   }
 
   /**
