@@ -151,32 +151,32 @@ const BOSS_PHASE_STYLE: Readonly<
   1: {
     coreHex: 0xff7b1c,
     runeHex: 0xffa63d,
-    coreIntensity: 2.2,
-    runeIntensity: 1.4,
-    rimStrength: 1.12,
+    coreIntensity: 1.65,
+    runeIntensity: 1.05,
+    rimStrength: 1.05,
     crownSpeed: 0.35,
     crownScale: 1.0,
     auraOpacity: 0.0,
   },
   2: {
-    coreHex: 0xff4612,
-    runeHex: 0xff7320,
-    coreIntensity: 3.1,
-    runeIntensity: 2.35,
-    rimStrength: 1.38,
-    crownSpeed: 1.15,
-    crownScale: 1.12,
-    auraOpacity: 0.58,
+    coreHex: 0xff4c16,
+    runeHex: 0xff8028,
+    coreIntensity: 2.15,
+    runeIntensity: 1.45,
+    rimStrength: 1.22,
+    crownSpeed: 1.05,
+    crownScale: 1.06,
+    auraOpacity: 0.56,
   },
   3: {
-    coreHex: 0xff2612,
-    runeHex: 0xffcf5c,
-    coreIntensity: 4.1,
-    runeIntensity: 3.2,
-    rimStrength: 1.65,
-    crownSpeed: 2.45,
-    crownScale: 1.32,
-    auraOpacity: 0.9,
+    coreHex: 0xff3018,
+    runeHex: 0xffb848,
+    coreIntensity: 2.6,
+    runeIntensity: 1.8,
+    rimStrength: 1.35,
+    crownSpeed: 2.0,
+    crownScale: 1.12,
+    auraOpacity: 0.86,
   },
 };
 
@@ -611,7 +611,7 @@ class BossActor {
       this.rig.parts.weakpointCore.scale.set(0.95 * wpScale, 1.25 * wpScale, 0.55 * wpScale);
     }
     if (this.rig.parts.weakpointHalo) {
-      const haloScale = 1 + (state.phase - 1) * 0.12 + this.staggerBlend * 0.35 + execBeat * 0.12;
+      const haloScale = 1 + (state.phase - 1) * 0.06 + this.staggerBlend * 0.18 + execBeat * 0.07;
       this.rig.parts.weakpointHalo.scale.setScalar(haloScale);
       this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0 + (isExecute ? 2.2 : 0));
     }

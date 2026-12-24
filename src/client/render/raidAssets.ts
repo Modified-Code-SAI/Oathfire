@@ -441,17 +441,20 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.4, 0.72, 0.07), p.cloth, 'front_tabard', [0, -0.36, 0.42], [0.08, 0, 0]);
   addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.065, 0.56, 0.085), p.bronze, 'front_tabard_stripe', [0, -0.36, 0.44], [0.08, 0, 0]);
 
-  // Articulated colossal legs grounded precisely to y = 0 (smooth 12-seg gothic cathedral greaves)
+  // Articulated colossal legs grounded precisely to y = 0 (smooth 14-seg gothic cathedral greaves + thigh cuisses)
   const makeLeg = (side: -1 | 1): THREE.Group => {
     const leg = new THREE.Group();
     leg.name = side < 0 ? 'leg_left' : 'leg_right';
     leg.position.set(side * 0.44, -0.12, 0);
     bodyPivot.add(leg);
     addMesh(ctx, leg, new THREE.CylinderGeometry(0.28, 0.23, 0.82, 14), p.obsidian, 'thigh', [0, -0.44, 0]);
+    addMesh(ctx, leg, hexPlateGeometry(0.36, 0.52, 0.09), p.obsidian, 'thigh_cuisse', [0, -0.42, 0.22], [0.06, 0, 0]);
+    addMesh(ctx, leg, new THREE.BoxGeometry(0.05, 0.44, 0.06), p.bronze, 'thigh_ridge', [0, -0.42, 0.27], [0.06, 0, 0]);
     addMesh(ctx, leg, new THREE.SphereGeometry(0.22, 10, 8), p.darkBronze, 'knee_joint', [0, -0.84, 0.04]);
-    addMesh(ctx, leg, hexPlateGeometry(0.36, 0.36, 0.14), p.bronze, 'knee_guard', [0, -0.84, 0.24], [0.15, 0, 0]);
+    addMesh(ctx, leg, hexPlateGeometry(0.38, 0.38, 0.14), p.bronze, 'knee_guard', [0, -0.84, 0.25], [0.15, 0, 0]);
+    addMesh(ctx, leg, new THREE.ConeGeometry(0.08, 0.24, 6), p.bronze, 'knee_spur', [0, -0.82, 0.38], [Math.PI / 2 - 0.15, 0, 0]);
     addMesh(ctx, leg, new THREE.CylinderGeometry(0.24, 0.27, 0.76, 14), p.obsidian, 'greave', [0, -1.24, -0.02]);
-    addMesh(ctx, leg, new THREE.BoxGeometry(0.055, 0.55, 0.06), p.emberRune, 'greave_seam', [0, -1.22, 0.24], [0, 0, 0], [1, 1, 1], true);
+    addMesh(ctx, leg, new THREE.BoxGeometry(0.042, 0.52, 0.05), p.emberRune, 'greave_seam', [0, -1.22, 0.24], [0, 0, 0], [1, 1, 1], true);
     // Grounded sculpted sabaton boot bottom sits at y = 1.85 - 0.12 - 1.73 = 0.0
     addMesh(ctx, leg, new THREE.BoxGeometry(0.38, 0.22, 0.64), p.obsidian, 'sabaton', [0, -1.62, 0.12]);
     addMesh(ctx, leg, new THREE.ConeGeometry(0.2, 0.28, 10), p.bronze, 'sabaton_toe', [0, -1.63, 0.48], [Math.PI / 2, 0, 0]);
@@ -474,25 +477,26 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
-    new THREE.OctahedronGeometry(0.35, 1),
+    new THREE.OctahedronGeometry(0.27, 1),
     p.emberCore,
     'weakpoint_core',
-    [0, 0.9, 0.58],
+    [0, 0.86, 0.67],
     [0, 0, 0],
-    [0.95, 1.25, 0.55],
+    [0.9, 1.18, 0.5],
     true,
   );
-  // Gothic cathedral bronze mullions framing the furnace core
-  for (const offset of [-0.18, 0, 0.18]) {
-    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.05, 0.68, 0.08), p.bronze, 'furnace_rib', [offset, 0.9, 0.72]);
+  // Sculpted obsidian furnace collar + gothic cathedral bronze mullions cleanly proud of the breastplate (zero Z-clip!)
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.34, 0.046, 10, 24), p.bronze, 'furnace_bezel', [0, 0.86, 0.68]);
+  for (const offset of [-0.14, 0, 0.14]) {
+    addMesh(ctx, bodyPivot, new THREE.BoxGeometry(0.046, 0.58, 0.08), p.obsidian, 'furnace_rib', [offset, 0.86, 0.72]);
   }
   const weakpointHalo = addMesh(
     ctx,
     bodyPivot,
-    new THREE.TorusGeometry(0.47, 0.048, 10, 28),
+    new THREE.TorusGeometry(0.37, 0.022, 8, 28),
     p.emberRune,
     'weakpoint_halo',
-    [0, 0.9, 0.68],
+    [0, 0.86, 0.74],
     [0, 0, 0],
     [1, 1, 1],
     true,
@@ -525,25 +529,25 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
 
   const crownPivot = new THREE.Group();
   crownPivot.name = 'crown_pivot';
-  crownPivot.position.set(0, 0.48, -0.08);
+  crownPivot.position.set(0, 0.58, -0.14);
   headPivot.add(crownPivot);
 
-  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.54, 0.055, 10, 28), p.bronze, 'eclipse_ring', [0, 0.16, 0]);
-  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.64, 0.036, 8, 28), p.emberRune, 'eclipse_corona', [0, 0.16, -0.02], [0, 0, 0], [1, 1, 1], true);
-  addMesh(ctx, crownPivot, new THREE.OctahedronGeometry(0.14, 1), p.emberCore, 'eclipse_apex_orb', [0, 0.78, 0], [0, 0, 0], [0.85, 1.3, 0.85], true);
+  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.48, 0.052, 10, 28), p.bronze, 'eclipse_ring', [0, 0.18, 0]);
+  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.56, 0.022, 8, 28), p.emberRune, 'eclipse_corona', [0, 0.18, -0.02], [0, 0, 0], [1, 1, 1], true);
+  addMesh(ctx, crownPivot, new THREE.OctahedronGeometry(0.11, 1), p.emberCore, 'eclipse_apex_orb', [0, 0.74, 0], [0, 0, 0], [0.85, 1.28, 0.85], true);
   const spikeCount = 9;
   for (let i = 0; i < spikeCount; i++) {
-    const a = -Math.PI * 0.65 + (i / (spikeCount - 1)) * Math.PI * 1.3;
+    const a = -Math.PI * 0.62 + (i / (spikeCount - 1)) * Math.PI * 1.24;
     const isApex = i === 4;
-    const len = isApex ? 0.46 : i % 2 === 0 ? 0.34 : 0.22;
-    const r = 0.56 + len * 0.45;
+    const len = isApex ? 0.44 : i % 2 === 0 ? 0.34 : 0.22;
+    const r = 0.52 + len * 0.42;
     addMesh(
       ctx,
       crownPivot,
-      new THREE.ConeGeometry(isApex ? 0.075 : 0.052, len, 6),
+      new THREE.ConeGeometry(isApex ? 0.072 : 0.048, len, 6),
       i % 2 === 0 ? p.bronze : p.emberCore,
       `crown_spike_${i}`,
-      [Math.sin(a) * r, 0.16 + Math.cos(a) * r, 0],
+      [Math.sin(a) * r, 0.18 + Math.cos(a) * r, 0],
       [0, 0, -a],
       [1, 1, 1],
       i % 2 !== 0,
@@ -562,6 +566,8 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
     addMesh(ctx, arm, new THREE.ConeGeometry(0.32, 0.58, 10), p.bronze, 'pauldron_crest', [side * 0.2, 0.42, 0], [0, 0, side * -0.38]);
     addMesh(ctx, arm, new THREE.OctahedronGeometry(0.11, 0), p.emberCore, 'pauldron_gem', [side * 0.56, 0.14, 0.06], [0, 0, 0], [0.55, 1.15, 0.85], true);
     addMesh(ctx, arm, new THREE.CylinderGeometry(0.24, 0.2, 0.72, 14), p.obsidian, 'upper_arm', [side * 0.14, -0.38, 0]);
+    addMesh(ctx, arm, new THREE.SphereGeometry(0.21, 10, 8), p.darkBronze, 'elbow_couter', [side * 0.15, -0.72, -0.04]);
+    addMesh(ctx, arm, new THREE.ConeGeometry(0.08, 0.24, 6), p.bronze, 'elbow_spur', [side * 0.24, -0.72, -0.22], [-Math.PI / 2, 0, side * -0.35]);
     addMesh(ctx, arm, new THREE.CylinderGeometry(0.21, 0.25, 0.74, 14), p.obsidian, 'forearm', [side * 0.16, -1.04, 0.08], [-0.14, 0, 0]);
     addMesh(ctx, arm, new THREE.TorusGeometry(0.25, 0.04, 8, 18), p.bronze, 'wrist_cuff', [side * 0.16, -1.32, 0.12], [Math.PI / 2 - 0.14, 0, 0]);
     addMesh(ctx, arm, new THREE.BoxGeometry(0.05, 0.48, 0.05), p.emberRune, 'vambrace_rune', [side * 0.28, -1.04, 0.2], [-0.14, 0, 0], [1, 1, 1], true);
@@ -572,15 +578,22 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
   const armLeft = buildArm(-1);
   const armRight = buildArm(1);
 
-  // Left-arm Ashen Sovereign Parrying Buckler-Aegis
+  // Left-arm Ashen Sovereign Cathedral Tower Aegis with sculpted bronze cross-ribs, battlements & recessed core
   const shieldPivot = new THREE.Group();
   shieldPivot.name = 'shield_pivot';
   shieldPivot.position.set(-0.32, -1.04, 0.18);
   shieldPivot.rotation.set(0.08, -0.38, 0.12);
   armLeft.add(shieldPivot);
-  addMesh(ctx, shieldPivot, hexPlateGeometry(0.92, 1.38, 0.11), p.obsidian, 'sovereign_aegis', [0, 0, 0]);
-  addMesh(ctx, shieldPivot, hexPlateGeometry(0.76, 1.18, 0.05), p.bronze, 'sovereign_aegis_trim', [0, 0, 0.065]);
-  addMesh(ctx, shieldPivot, new THREE.OctahedronGeometry(0.2, 1), p.emberCore, 'sovereign_aegis_core', [0, 0.08, 0.14], [0, 0, 0], [0.85, 1.25, 0.48], true);
+  addMesh(ctx, shieldPivot, hexPlateGeometry(0.96, 1.44, 0.12), p.obsidian, 'sovereign_aegis', [0, 0, 0]);
+  addMesh(ctx, shieldPivot, hexPlateGeometry(0.8, 1.24, 0.05), p.bronze, 'sovereign_aegis_trim', [0, 0, 0.068]);
+  addMesh(ctx, shieldPivot, hexPlateGeometry(0.68, 1.1, 0.045), p.obsidian, 'sovereign_aegis_field', [0, 0, 0.088]);
+  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.09, 1.24, 0.06), p.bronze, 'aegis_cross_v', [0, 0, 0.148]);
+  addMesh(ctx, shieldPivot, new THREE.BoxGeometry(0.76, 0.09, 0.06), p.bronze, 'aegis_cross_h', [0, 0.12, 0.148]);
+  addMesh(ctx, shieldPivot, new THREE.TorusGeometry(0.2, 0.036, 8, 20), p.bronze, 'aegis_boss_ring', [0, 0.12, 0.168]);
+  addMesh(ctx, shieldPivot, new THREE.OctahedronGeometry(0.14, 1), p.emberCore, 'sovereign_aegis_core', [0, 0.12, 0.185], [0, 0, 0], [0.85, 1.2, 0.45], true);
+  for (const s of [-1, 1] as const) {
+    addMesh(ctx, shieldPivot, new THREE.ConeGeometry(0.06, 0.24, 6), p.bronze, `aegis_horn_${s}`, [s * 0.34, 0.72, 0.02], [0, 0, s * -0.22]);
+  }
 
   // Massive 3.4m Runed Obsidian Embercleaver Greatsword in right hand
   const weaponPivot = new THREE.Group();
@@ -608,10 +621,10 @@ const buildAshenSovereignRig = (ctx: RigBuilderCtx): RaidRigParts => {
   capePivot.position.set(0, 1.32, -0.44);
   bodyPivot.add(capePivot);
   addMesh(ctx, capePivot, hexPlateGeometry(0.82, 2.08, 0.05), p.cloth, 'war_cape_center', [0, -1.04, -0.14], [0.22, 0, 0]);
-  // Ornate gilded & molten Ashen Crown emblem embossed along the rear cape spine
-  addMesh(ctx, capePivot, new THREE.BoxGeometry(0.075, 1.56, 0.068), p.bronze, 'cape_spine_gold', [0, -0.94, -0.17], [0.22, 0, 0]);
-  addMesh(ctx, capePivot, new THREE.OctahedronGeometry(0.16, 0), p.emberCore, 'cape_crown_clasp', [0, -0.26, -0.06], [0.22, 0, 0], [1.1, 1.4, 0.45], true);
-  addMesh(ctx, capePivot, new THREE.TorusGeometry(0.26, 0.036, 8, 20), p.emberRune, 'cape_sigil_ring', [0, -0.78, -0.19], [0.22, 0, 0], [1, 1, 1], true);
+  // Ornate gilded & molten Ashen Crown emblem embossed cleanly proud of the angled rear cape spine
+  addMesh(ctx, capePivot, new THREE.BoxGeometry(0.075, 1.56, 0.068), p.bronze, 'cape_spine_gold', [0, -0.96, -0.22], [0.22, 0, 0]);
+  addMesh(ctx, capePivot, new THREE.OctahedronGeometry(0.16, 0), p.emberCore, 'cape_crown_clasp', [0, -0.26, -0.1], [0.22, 0, 0], [1.1, 1.4, 0.45], true);
+  addMesh(ctx, capePivot, new THREE.TorusGeometry(0.26, 0.032, 8, 20), p.emberRune, 'cape_sigil_ring', [0, -0.78, -0.25], [0.22, 0, 0], [1, 1, 1], true);
   for (const side of [-1, 1] as const) {
     addMesh(ctx, capePivot, hexPlateGeometry(0.44, 1.76, 0.045), p.cloth, `war_cape_wing_${side}`, [side * 0.5, -0.9, -0.06], [0.2, side * 0.34, side * -0.18]);
     addMesh(ctx, capePivot, new THREE.BoxGeometry(0.055, 1.62, 0.06), p.bronze, `war_cape_trim_${side}`, [side * 0.68, -0.88, -0.04], [0.2, side * 0.34, side * -0.18]);
