@@ -89,6 +89,8 @@ const formatRelicDiffHtml = (candidate: RelicItem, equipped: RelicItem): string 
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
+let vaultOrderFilter: RelicSetId | null = null;
+let vaultUpgradesOnly = false;
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
 let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' = 'all';
@@ -153,8 +155,21 @@ export const renderForgePage = (
   const deedList = store.deeds();
   const readyDeeds = deedList.filter((d) => d.ready).length;
 
+  const upgradeCount = save.inventory.filter((i) => {
+    if (save.equipped[i.slot] === i.uid) return false;
+    const cur = equipped[i.slot];
+    return !cur || relicScoreOf(i) > relicScoreOf(cur);
+  }).length;
+
   const sortedVault = [...save.inventory]
     .filter((i) => vaultSlotFilter === 'all' || i.slot === vaultSlotFilter)
+    .filter((i) => vaultOrderFilter === null || i.setId === vaultOrderFilter)
+    .filter((i) => {
+      if (!vaultUpgradesOnly) return true;
+      if (save.equipped[i.slot] === i.uid) return false;
+      const cur = equipped[i.slot];
+      return !cur || relicScoreOf(i) > relicScoreOf(cur);
+    })
     .sort((a, b) => {
       const eqDiff = (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0);
       if (eqDiff !== 0) return eqDiff;
@@ -319,6 +334,8 @@ export const renderForgePage = (
             }).join('')}
           </div>
           <div class="vault-sort" role="group" aria-label="Sort Relics">
+            <button type="button" data-vupgrades="true" class="${vaultUpgradesOnly ? 'on' : ''}" title="Show only Relics stronger than what you currently have equipped">&#9650; Upgrades (${upgradeCount})</button>
+            ${vaultOrderFilter ? `<button type="button" data-clear-order="true" class="on" title="Clear Sacred Order filter">${esc(vaultOrderFilter === 'sovereign' ? 'Sovereign' : RELIC_SETS[vaultOrderFilter].name.split(' ')[0]!)} &times;</button>` : ''}
             <span>Sort</span>
             <button type="button" data-vsort="power" class="${vaultSortMode === 'power' ? 'on' : ''}">Power</button>
             <button type="button" data-vsort="rarity" class="${vaultSortMode === 'rarity' ? 'on' : ''}">Rarity</button>
@@ -374,18 +391,20 @@ export const renderForgePage = (
           <span>Mythic Pity: <b>${save.pity.mythicMisses}/${PITY_RULES.mythicHardCap}</b></span>
         </div>
 
-        <h3 style="margin-top:0.45em">Sacred Relic Orders (2pc / 4pc Aura Sets)</h3>
+        <h3 style="margin-top:0.45em">Sacred Relic Orders (2pc / 4pc Aura Sets &middot; Click to Filter Vault)</h3>
         <div class="set-codex">
           ${(['sunsworn', 'cinderbound', 'nightfang', 'sovereign'] as const)
             .map((setId) => {
               const def = RELIC_SETS[setId];
               const count = Object.values(equipped).filter((item) => item?.setId === setId).length;
+              const owned = save.inventory.filter((item) => item.setId === setId).length;
               const active = count >= 2;
-              return `<div class="set-card${active ? ' active' : ''}" style="--set-c:${def.accent}">
-                <div class="set-head"><b>${esc(def.name)}</b><span>${Math.min(4, count)}/4${count >= 4 ? ' AWAKENED' : active ? ' ACTIVE' : ''}</span></div>
+              const filtered = vaultOrderFilter === setId;
+              return `<button type="button" class="set-card set-filter-btn${active ? ' active' : ''}${filtered ? ' filtered' : ''}" style="--set-c:${def.accent}" data-set-filter="${setId}" title="Click to filter Relic Vault by ${esc(def.name)} (${owned} owned)">
+                <div class="set-head"><b>${esc(def.name)}</b><span>${Math.min(4, count)}/4${count >= 4 ? ' AWAKENED' : active ? ' ACTIVE' : ''} &middot; ${owned} owned</span></div>
                 <div class="set-line${count >= 2 ? ' on' : ''}"><em>2pc:</em> ${esc(def.twoPieceLabel)}</div>
                 <div class="set-line${count >= 4 ? ' on' : ''}"><em>4pc:</em> ${esc(def.fourPieceLabel)}</div>
-              </div>`;
+              </button>`;
             })
             .join('')}
         </div>
@@ -674,6 +693,24 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-vsort]').forEach((btn) => {
     btn.addEventListener('click', () => {
       vaultSortMode = btn.dataset.vsort as 'power' | 'rarity' | 'set';
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-vupgrades]')?.addEventListener('click', () => {
+    vaultUpgradesOnly = !vaultUpgradesOnly;
+    renderForgePage(container, store, cb);
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-clear-order]')?.addEventListener('click', () => {
+    vaultOrderFilter = null;
+    renderForgePage(container, store, cb);
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-set-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sid = btn.dataset.setFilter as RelicSetId;
+      vaultOrderFilter = vaultOrderFilter === sid ? null : sid;
       renderForgePage(container, store, cb);
     });
   });

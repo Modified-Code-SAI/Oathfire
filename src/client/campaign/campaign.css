@@ -3127,6 +3127,21 @@
   font-size: 1.08em;
   text-shadow: 0 2px 0 #091820, 0 0 14px rgba(102, 224, 255, 0.85);
 }
+.set-filter-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.14s, box-shadow 0.14s, transform 0.14s;
+}
+.set-filter-btn:hover {
+  border-color: var(--set-c, #f2b632);
+  transform: translateY(-1px);
+}
+.set-filter-btn.filtered {
+  border-color: var(--set-c, #f2b632);
+  box-shadow: 0 0 0 1px var(--set-c, #f2b632), 0 0 16px color-mix(in srgb, var(--set-c, #f2b632) 38%, transparent);
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
