@@ -187,6 +187,7 @@ export class Menu {
         title: string;
         clears: number;
         fraction: number;
+        bonusLabel: string | null;
         orderLabel: string | null;
         orderAccent: string | null;
       })
@@ -952,6 +953,7 @@ export class Menu {
       title: string;
       clears: number;
       fraction: number;
+      bonusLabel: string | null;
       orderLabel: string | null;
       orderAccent: string | null;
     },
@@ -978,7 +980,8 @@ export class Menu {
     const orderHtml = info.orderLabel
       ? `<span class="h-cmp-order" style="--hc-c:${esc(info.orderAccent ?? '#f2b632')}">&#9733; ${esc(info.orderLabel)}</span>`
       : '';
-    this.heroCmpStrip.innerHTML = `<span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span><em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}`;
+    const bonusHtml = info.bonusLabel ? `<em class="h-cmp-bonus">${esc(info.bonusLabel)}</em>` : '';
+    this.heroCmpStrip.innerHTML = `<span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span>${bonusHtml}<em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}`;
     this.heroCmpStrip.classList.remove('hidden');
   }
 

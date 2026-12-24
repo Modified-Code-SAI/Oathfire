@@ -1053,6 +1053,11 @@
   background: linear-gradient(90deg, #ff8f2e, #ffe07a);
 }
 .h-cmp-cl { font-style: normal; color: #dcd2be; }
+.h-cmp-bonus {
+  font-style: normal;
+  font-weight: 700;
+  color: #9bf2b2;
+}
 .h-cmp-order {
   margin-left: auto;
   padding: 0.16em 0.52em;

@@ -2799,6 +2799,21 @@
   border: 1px solid color-mix(in srgb, var(--wl-c, #f2b632) 72%, #fff);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
+.bd-ch-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.48em;
+}
+.bd-ch-face {
+  flex: 0 0 1.75em;
+  width: 1.75em;
+  height: 1.75em;
+  margin-top: 0.08em;
+  border-radius: 3px;
+  object-fit: cover;
+  object-position: center top;
+  border: 1px solid color-mix(in srgb, var(--wl-c, #f2b632) 72%, #fff);
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {

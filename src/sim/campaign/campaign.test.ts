@@ -233,7 +233,10 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     const pyroMastery = heroMasteryOf(save, 'pyromancer');
     expect(pyroMastery.clears).toBe(12);
     expect(pyroMastery.rank).toBeGreaterThanOrEqual(5);
+    expect(pyroMastery.powerBonusPct).toBe((pyroMastery.rank - 1) * 2);
     expect(heroMasteryOf(save, 'templar').rank).toBe(1);
+    expect(powerProfileOf(save, 'pyromancer').powerScore).toBeGreaterThan(powerProfileOf(save, 'templar').powerScore);
+    expect(powerProfileOf(save, 'pyromancer').maxHpBonus).toBeGreaterThan(powerProfileOf(save, 'templar').maxHpBonus);
     expect(relicScoreOf(save.inventory[0]!)).toBeGreaterThan(0);
 
     // Claim Star Milestones

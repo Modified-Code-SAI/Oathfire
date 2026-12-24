@@ -137,7 +137,7 @@ export const renderWarMapPage = (
   const clearedChapters = CAMPAIGN_CHAPTERS.filter((c) => (save.chapters[c.id]?.clears ?? 0) > 0).length;
   const completedDeeds = store.deeds().filter((d) => d.completed).length;
   const lv = store.level();
-  const power = store.power();
+  const power = store.power(cb.hero?.id);
   const stars = store.stars();
   const selected = chapterById(save.lastChapterId);
   const selectedDiff = save.lastDifficulty;
@@ -408,7 +408,7 @@ export const renderWarMapPage = (
                     <img src="${facePicture(cb.hero.id, cb.hero.body)}" alt="" draggable="false">
                     <div class="war-hero-info">
                       <b>${esc(heroName(cb.hero.id, cb.hero.body))} <em class="hero-mastery-tag">Rk ${m.rank} ${esc(m.title)}</em></b>
-                      <span>${esc(h.archetype)} &middot; ${esc(ROLE_NAMES[h.role])}${m.clears > 0 ? ` &middot; ${m.clears} Clear${m.clears > 1 ? 's' : ''}` : ''}</span>
+                      <span>${esc(h.archetype)} &middot; ${esc(ROLE_NAMES[h.role])}${m.powerBonusPct > 0 ? ` &middot; +${m.powerBonusPct}% PWR / +${m.hpBonus} HP` : m.clears > 0 ? ` &middot; ${m.clears} Clear${m.clears === 1 ? '' : 's'}` : ''}</span>
                     </div>
                     <button type="button" class="mini-btn ghost" data-hero-step="-1" title="Previous Hero">&lsaquo;</button>
                     <button type="button" class="mini-btn ghost" data-hero-step="1" title="Next Hero">&rsaquo;</button>

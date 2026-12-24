@@ -428,7 +428,7 @@ export const renderForgePage = (
             <div class="mc-info">
               <div class="mc-top"><b>${esc(heroName(hid, HERO_DEFAULT_BODY[hid]))}</b><span>Rk ${m.rank} &middot; ${esc(m.title)}</span></div>
               <div class="mc-bar"><i style="width:${pct}%"></i></div>
-              <div class="mc-foot"><span>${esc(h.archetype)}</span><em>${m.clears} Clear${m.clears === 1 ? '' : 's'}</em></div>
+              <div class="mc-foot"><span>${m.powerBonusPct > 0 ? `+${m.powerBonusPct}% PWR · +${m.hpBonus} HP` : esc(h.archetype)}</span><em>${m.clears} Clear${m.clears === 1 ? '' : 's'}</em></div>
             </div>
           </div>`;
         }).join('')}
@@ -478,7 +478,7 @@ export const renderForgePage = (
                     ${ch.briefing
                       .map(
                         (line) =>
-                          `<div><b style="color:${esc(line.accent)}">${esc(line.speaker)}:</b> &ldquo;${esc(line.text)}&rdquo;</div>`,
+                          `<div class="bd-ch-line">${line.heroId ? `<img class="bd-ch-face" style="--wl-c:${esc(line.accent)}" src="${facePicture(line.heroId, HERO_DEFAULT_BODY[line.heroId])}" alt="" draggable="false">` : ''}<span><b style="color:${esc(line.accent)}">${esc(line.speaker)}:</b> &ldquo;${esc(line.text)}&rdquo;</span></div>`,
                       )
                       .join('')}
                     <div><b>Boss Vow:</b> &ldquo;${esc(ch.boss.entranceLine)}&rdquo;</div>

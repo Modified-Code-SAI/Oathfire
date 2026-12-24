@@ -94,6 +94,8 @@ export interface HeroMasteryView {
   readonly neededForNext: number;
   readonly fraction: number;
   readonly maxRank: boolean;
+  readonly powerBonusPct: number;
+  readonly hpBonus: number;
 }
 
 export interface CampaignSave {
@@ -207,9 +209,10 @@ export const equippedRelicMap = (save: CampaignSave): Partial<Record<RelicSlot, 
   return out;
 };
 
-export const powerProfileOf = (save: CampaignSave) => {
+export const powerProfileOf = (save: CampaignSave, heroId?: string) => {
   const lv = levelFromXp(save.xp).level;
-  return computeCampaignPower(lv, save.talents, equippedRelicMap(save));
+  const masteryRank = heroId ? heroMasteryOf(save, heroId).rank : 1;
+  return computeCampaignPower(lv, save.talents, equippedRelicMap(save), masteryRank);
 };
 
 export interface ChapterClearOutcome {
@@ -889,6 +892,8 @@ export const heroMasteryOf = (save: CampaignSave, heroId: string): HeroMasteryVi
     neededForNext: needed,
     fraction: maxRank ? 1 : Math.min(1, into / needed),
     maxRank,
+    powerBonusPct: (rank - 1) * 2,
+    hpBonus: (rank - 1) * 25,
   };
 };
 

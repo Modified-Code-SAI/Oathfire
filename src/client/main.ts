@@ -2285,7 +2285,7 @@ const start = async (): Promise<void> => {
       campaign: {
         chapterId,
         difficulty,
-        power: campaignStore.power(),
+        power: campaignStore.power(settings.hero),
         mythicKey: difficulty === 'mythic' ? campaignStore.get().selectedMythicKey : 0,
         bossRush,
       },
@@ -3909,7 +3909,7 @@ const start = async (): Promise<void> => {
         const xpGain = Math.round(drop.amount * (drop.kind === 'chest' ? 0.85 : 0.45));
         const res = campaignStore.awardFieldDrop(addShards, addOre, xpGain);
         const lv = campaignStore.level();
-        campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
+        campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power(settings.hero).powerScore);
         campaignHud.showLootToast(drop.label, drop.rarity);
         if (drop.kind === 'chest') {
           if (drop.label.includes('Cache')) campaignCachesFound = Math.min(2, campaignCachesFound + 1);
@@ -4020,7 +4020,7 @@ const start = async (): Promise<void> => {
       combo.step(worldDt);
       campaignHud.setCombo(combo.snapshot());
       const lv = campaignStore.level();
-      campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
+      campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power(settings.hero).powerScore);
       if (session.config.campaign && raidView) {
         const cmp = session.config.campaign;
         const ch = chapterById(cmp.chapterId);
@@ -4079,7 +4079,7 @@ const start = async (): Promise<void> => {
         for (const s of cmp.power.activeSets) {
           const def = RELIC_SETS[s.setId];
           buffPills.push({
-            label: `${def.name.split(' ')[0]} ${s.fourPiece ? '4pc' : '2pc'}`,
+            label: `${s.setId === 'sovereign' ? 'Sovereign' : def.name.split(' ')[0]} ${s.fourPiece ? '4pc' : '2pc'}`,
             accent: def.accent,
           });
         }
@@ -4389,7 +4389,7 @@ const start = async (): Promise<void> => {
     }
     const s = campaignStore.get();
     const lv = campaignStore.level();
-    const pw = campaignStore.power();
+    const pw = campaignStore.power(settings.hero);
     // Reflect active 2pc/4pc Sacred Relic Order directly onto the live 3D menu hero stage!
     const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
     if (topSet) {
@@ -4425,7 +4425,7 @@ const start = async (): Promise<void> => {
   campaignStore.onChange(syncCampaignBadges);
   menu.setHeroCampaignProvider((heroId) => {
     const m = campaignStore.heroMastery(heroId);
-    const pw = campaignStore.power();
+    const pw = campaignStore.power(heroId);
     const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
     const def = topSet ? RELIC_SETS[topSet.setId] : null;
     return {
@@ -4433,6 +4433,7 @@ const start = async (): Promise<void> => {
       title: m.title,
       clears: m.clears,
       fraction: m.fraction,
+      bonusLabel: m.powerBonusPct > 0 ? `+${m.powerBonusPct}% PWR · +${m.hpBonus} HP` : null,
       orderLabel: def && topSet ? `${def.name} ${Math.min(4, topSet.count)}/4` : null,
       orderAccent: def?.accent ?? null,
     };

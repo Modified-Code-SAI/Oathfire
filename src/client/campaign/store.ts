@@ -125,8 +125,8 @@ export class CampaignStore {
     return levelFromXp(this.state.xp);
   }
 
-  power(): CampaignPowerProfile {
-    return powerProfileOf(this.state);
+  power(heroId?: string): CampaignPowerProfile {
+    return powerProfileOf(this.state, heroId);
   }
 
   stars(): number {

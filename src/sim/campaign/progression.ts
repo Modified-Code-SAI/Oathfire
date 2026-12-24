@@ -377,14 +377,16 @@ export const computeCampaignPower = (
   level: number,
   talents: Partial<Record<TalentId, number>>,
   equipped: Partial<Record<RelicSlot, RelicItem | null | undefined>>,
+  heroMasteryRank = 1,
 ): CampaignPowerProfile => {
   const lv = Math.max(1, Math.min(MAX_CAMPAIGN_LEVEL, Math.floor(level)));
+  const masteryRanksAboveOne = Math.max(0, Math.min(9, Math.floor(heroMasteryRank) - 1));
   const r = (id: TalentId): number => Math.max(0, Math.min(3, Math.floor(talents[id] ?? 0)));
 
-  // Baseline level scaling (gentle polynomial so level-ups feel tangible immediately)
-  let maxHpBonus = (lv - 1) * 32;
+  // Baseline level scaling + Per-Hero Campaign Mastery bonus (+2% Power & +25 Max HP per Rank above 1)
+  let maxHpBonus = (lv - 1) * 32 + masteryRanksAboveOne * 25;
   let armor = (lv - 1) * 2.2;
-  let powerBonus = (lv - 1) * 0.022;
+  let powerBonus = (lv - 1) * 0.022 + masteryRanksAboveOne * 0.02;
   let staggerBonus = (lv - 1) * 0.01;
   let executeBonus = 0;
   let critChance = 0.05;
