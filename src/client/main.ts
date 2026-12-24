@@ -21,10 +21,12 @@ import {
   type CampaignDifficulty,
   ComboTracker,
   OATH_DEEDS,
+  RELIC_INSCRIPTIONS,
   RELIC_SETS,
   type RelicRarity,
   campaignLayoutFor,
   chapterById,
+  equippedRelicMap,
   mythicEscalationFor,
   totalCampaignStars,
 } from '../sim/campaign';
@@ -1754,13 +1756,24 @@ const start = async (): Promise<void> => {
     const yard = config.mode === 'practice' || online?.freePlay === true;
     if (yard) dummies = new DummyVisuals(gfx.scene, sim);
     actors = new Actors(crowd, session, false);
-    if (config.campaign && config.campaign.power.activeSets.length > 0) {
-      const topSet = config.campaign.power.activeSets.find((s) => s.fourPiece) ?? config.campaign.power.activeSets[0]!;
-      const accent = RELIC_SETS[topSet.setId].accent;
-      actors.setOwnRimAccent(accent, topSet.fourPiece ? 0.92 : 0.62);
-      view.setRelicAccent(accent, topSet.fourPiece);
+    if (config.campaign) {
+      const topSet = config.campaign.power.activeSets.find((s) => s.fourPiece) ?? config.campaign.power.activeSets[0] ?? null;
+      const weaponRune = equippedRelicMap(campaignStore.get()).weapon?.inscription;
+      if (topSet) {
+        const accent = RELIC_SETS[topSet.setId].accent;
+        actors.setOwnRimAccent(accent, topSet.fourPiece ? 0.92 : 0.62);
+        view.setRelicAccent(accent, topSet.fourPiece);
+      } else if (weaponRune) {
+        const accent = RELIC_INSCRIPTIONS[weaponRune].accent;
+        actors.setOwnRimAccent(accent, 0.58);
+        view.setRelicAccent(accent, false);
+      } else {
+        view.setRelicAccent(null, false);
+      }
+      view.setStyleTier(0);
     } else {
       view.setRelicAccent(null, false);
+      view.setStyleTier(0);
     }
     actorsTeam = session.me.team;
     tagEveryone();
@@ -4181,7 +4194,19 @@ const start = async (): Promise<void> => {
     campaignHud.setVisible(running && !intro.active && inCampaignOrRaid);
     if (inCampaignOrRaid) {
       combo.step(worldDt);
-      campaignHud.setCombo(combo.snapshot());
+      const comboSnap = combo.snapshot();
+      campaignHud.setCombo(comboSnap);
+      const styleTier: 0 | 1 | 2 | 3 =
+        comboSnap.count > 0 && comboSnap.timerSec > 0
+          ? comboSnap.rank === 'OATHBOUND'
+            ? 3
+            : comboSnap.rank === 'SS'
+              ? 2
+              : comboSnap.rank === 'S'
+                ? 1
+                : 0
+          : 0;
+      view.setStyleTier(styleTier);
       const lv = campaignStore.level();
       campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, campaignStore.power(settings.hero).powerScore, lv.ascensionRank);
       if (session.config.campaign && raidView) {
@@ -4583,11 +4608,15 @@ const start = async (): Promise<void> => {
     const lv = campaignStore.level();
     const sagaNow = campaignStore.saga();
     const pw = campaignStore.power(settings.hero);
-    // Reflect active 2pc/4pc Sacred Relic Order & Sovereign Victor / Ascension Crown Halo directly onto the live 3D menu hero stage!
+    // Reflect active 2pc/4pc Sacred Relic Order (or Weapon Hearth Rune) & Sovereign Victor / Ascension Halo onto the 3D hero stage!
     const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
+    const weaponRune = equippedRelicMap(s).weapon?.inscription;
     if (topSet) {
       const accentHex = Number.parseInt(RELIC_SETS[topSet.setId].accent.replace('#', ''), 16);
       stage.setRelicOrder(Number.isFinite(accentHex) ? accentHex : null, topSet.fourPiece);
+    } else if (weaponRune) {
+      const accentHex = Number.parseInt(RELIC_INSCRIPTIONS[weaponRune].accent.replace('#', ''), 16);
+      stage.setRelicOrder(Number.isFinite(accentHex) ? accentHex : null, false);
     } else {
       stage.setRelicOrder(null, false);
     }
@@ -4619,8 +4648,14 @@ const start = async (): Promise<void> => {
         `Power ${pw.powerScore}`,
         `${stars}/36 ★`,
       ];
+      const vaultView = campaignStore.weeklyVault();
+      const mrNow = campaignStore.mythicRating();
       if (s.unopenedChests.length > 0) {
         parts.push(`${s.unopenedChests.length} Reliquar${s.unopenedChests.length === 1 ? 'y' : 'ies'} Ready`);
+      } else if (vaultView.readyCount > 0) {
+        parts.push(`${vaultView.readyCount} Weekly Vault Seal${vaultView.readyCount === 1 ? '' : 's'} Ready`);
+      } else if (mrNow.rating > 0) {
+        parts.push(`M+ Rating ${mrNow.rating.toLocaleString()}`);
       } else if (s.mythicKeyUnlocked > 0) {
         parts.push(`Mythic +${s.mythicKeyUnlocked}`);
       }

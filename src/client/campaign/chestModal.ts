@@ -148,6 +148,20 @@ export class ReliquaryChestModal {
           e.stopPropagation();
           primary.click();
         }
+      } else if ((e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const eqAll = this.el.querySelector<HTMLButtonElement>('[data-equip-upgrades]:not(:disabled)');
+        if (eqAll) {
+          e.preventDefault();
+          e.stopPropagation();
+          eqAll.click();
+        }
+      } else if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const salAll = this.el.querySelector<HTMLButtonElement>('[data-salvage-downgrades]:not(:disabled)');
+        if (salAll) {
+          e.preventDefault();
+          e.stopPropagation();
+          salAll.click();
+        }
       }
     });
   }
@@ -346,8 +360,8 @@ export class ReliquaryChestModal {
         </div>
         ${this.renderPityStrip()}
         <div class="cmp-victory-actions">
-          ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true">Equip All Upgrades (${upgrades.length})</button>` : ''}
-          ${downgrades.length > 0 ? `<button type="button" class="mini-btn ghost" data-salvage-downgrades="true">Salvage Downgrades (${downgrades.length})</button>` : ''}
+          ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true" title="Shortcut: Press E">Equip All Upgrades (${upgrades.length}) [E]</button>` : ''}
+          ${downgrades.length > 0 ? `<button type="button" class="mini-btn ghost" data-salvage-downgrades="true" title="Shortcut: Press S">Salvage Downgrades (${downgrades.length}) [S]</button>` : ''}
           ${more > 0 ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.8em" data-next-chest="true">Unseal Next (${more})</button>` : ''}
           ${more >= 2 ? `<button type="button" class="mini-btn" data-unseal-all="true">Unseal All (${more})</button>` : ''}
           <button type="button" class="mini-btn ghost" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>

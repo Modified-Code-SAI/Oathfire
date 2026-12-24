@@ -151,6 +151,7 @@ export class ViewModel {
   private relicRimBase = 0;
   private relicRimFourPiece = false;
   private relicPulse = 0;
+  private styleTier: 0 | 1 | 2 | 3 = 0;
 
   private readonly kickBack = new Spring(260, 18);
   private readonly kickTilt = new Spring(230, 16);
@@ -250,8 +251,20 @@ export class ViewModel {
 
   /** Briefly flares the 1st-person Relic rim glow on Execute, Oathstep Ward, or Ignition procs. */
   pulseRelicAura(strength = 1): void {
-    if (this.relicRimBase <= 0) return;
+    if (this.relicRimBase <= 0 && this.styleTier === 0) return;
     this.relicPulse = Math.max(this.relicPulse, Math.min(2.2, Math.max(0.4, strength)));
+  }
+
+  /** Scales 1st-person weapon rim resonance with live Campaign Style Rank (0 = D..A, 1 = S, 2 = SS, 3 = OATHBOUND). */
+  setStyleTier(tier: 0 | 1 | 2 | 3): void {
+    if (tier > this.styleTier && tier > 0) {
+      if (this.relicRimBase <= 0) this.relicRim.color.set('#ffbe54');
+      this.relicPulse = Math.max(this.relicPulse, 0.75 + tier * 0.32);
+    }
+    this.styleTier = tier;
+    if (this.relicRimBase <= 0 && tier === 0) {
+      this.relicRim.intensity = 0;
+    }
   }
 
   /**
@@ -745,11 +758,16 @@ export class ViewModel {
     this.hemi.position.set(0, 1, 0).applyQuaternion(this.tmpQ);
     this.scene.environmentRotation.setFromQuaternion(this.tmpQ);
 
-    // Living Sacred Relic Order breathing gleam & combat proc flare on 1st-person weapon/gauntlets.
-    if (this.relicRimBase > 0) {
+    // Living Sacred Relic Order / Hearth Rune & Style-Rank Overdrive breathing gleam on 1st-person weapon/gauntlets.
+    const styleBase = this.styleTier === 3 ? 1.65 : this.styleTier === 2 ? 1.05 : this.styleTier === 1 ? 0.55 : 0;
+    const totalBase = this.relicRimBase + styleBase;
+    if (totalBase > 0 || this.relicPulse > 0) {
       this.relicPulse = Math.max(0, this.relicPulse - dt * 3.2);
-      const breathe = this.relicRimFourPiece ? 0.86 + 0.22 * Math.sin(t * 3.4) : 0.94 + 0.08 * Math.sin(t * 2.2);
-      this.relicRim.intensity = this.relicRimBase * breathe + this.relicPulse * 1.65;
+      const fast = this.relicRimFourPiece || this.styleTier >= 2;
+      const breathe = fast ? 0.86 + 0.22 * Math.sin(t * 3.8) : 0.94 + 0.08 * Math.sin(t * 2.2);
+      this.relicRim.intensity = totalBase * breathe + this.relicPulse * 1.65;
+    } else {
+      this.relicRim.intensity = 0;
     }
 
     // The arms lag a little behind the view, then catch up, and trail a sideways run: each by the weight of what
