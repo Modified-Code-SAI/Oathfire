@@ -297,7 +297,7 @@ const start = async (): Promise<void> => {
   let previewAbility: (slot: AbilitySlot | number) => void = () => {};
   const ui = document.getElementById('ui')!;
   const dopamineAudio = new DopamineAudio(() => audio.getContext(), () => settings.volume * settings.effects);
-  const campaignStore = new CampaignStore(keeper);
+  const campaignStore = new CampaignStore(keeper, remembered?.uid ?? null);
   const combo = new ComboTracker();
   const lootDrops = new LootDropVisuals();
   let campaignKills = 0;
@@ -471,7 +471,11 @@ const start = async (): Promise<void> => {
           menu.showBuilds();
           showAction();
         },
-        onView: (view) => menu.setAccount(view),
+        onView: (view) => {
+          menu.setAccount(view);
+          if (view.state === 'in') campaignStore.setAccount(rememberedAccount(keeper)?.uid ?? null);
+          else if (view.state === 'guest') campaignStore.setAccount(null);
+        },
       })
     : null;
   menu.setAccount(account?.view ?? null);
@@ -1012,8 +1016,16 @@ const start = async (): Promise<void> => {
         if (cue) audio.playBossCue(cue, ev.pos);
       } else if (ev.type === 'bossStaggerBreak') {
         audio.playStaggerBreak(raid?.boss.pos ?? null);
+        dopamineAudio.playStaggerBreak();
         combo.record('staggerBreak');
-        shake(0.35);
+        shake(0.42);
+        gfx.shock(0.55);
+        burst(0xffcf54, 0.45);
+        campaignHud.showStaggerBreak(
+          'Guard Shattered!',
+          `${activeChapter ? activeChapter.boss.name : 'Ashen Sovereign'} Staggered · 1.65× Burst Window`,
+          0xffcf54,
+        );
       } else if (ev.type === 'stageChange' && ev.to === 'boss') {
         audio.playBossCue('roar', raid?.boss.pos ?? null);
         dopamineAudio.playBossEntranceHorn();
@@ -1038,7 +1050,11 @@ const start = async (): Promise<void> => {
         }
       } else if (ev.type === 'bossAegisBroken') {
         raidHud.showCue('shatterWard');
+        dopamineAudio.playCacheFound();
         combo.record('detonation');
+        gfx.shock(0.4);
+        burst(0x7be0ff, 0.36);
+        campaignHud.showStaggerBreak('Oath Aegis Shattered!', 'Detonation Break · Boss Exposed', 0x7be0ff);
       } else if (ev.type === 'bossDefeated' && raid?.boss) {
         if (activeChapter) {
           for (const done of campaignStore.recordBounty('bossesSlain', 1)) {

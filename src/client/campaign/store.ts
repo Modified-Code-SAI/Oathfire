@@ -45,17 +45,21 @@ export interface CampaignKeeper {
 
 const STORAGE_KEY = 'oathfire.campaign.v1';
 
+const storageKeyFor = (uid: string | null): string => (uid ? `${STORAGE_KEY}@${uid}` : STORAGE_KEY);
+
 export class CampaignStore {
+  private storageKey: string;
   private state: CampaignSave;
   private readonly listeners = new Set<() => void>();
 
-  constructor(private readonly keeper: CampaignKeeper | null) {
-    this.state = this.load();
+  constructor(private readonly keeper: CampaignKeeper | null, initialUid: string | null = null) {
+    this.storageKey = storageKeyFor(initialUid);
+    this.state = this.load(this.storageKey);
   }
 
-  private load(): CampaignSave {
+  private load(key: string): CampaignSave {
     try {
-      const raw = this.keeper?.getItem(STORAGE_KEY);
+      const raw = this.keeper?.getItem(key);
       if (!raw) return defaultCampaignSave();
       return cleanCampaignSave(JSON.parse(raw));
     } catch {
@@ -63,10 +67,34 @@ export class CampaignStore {
     }
   }
 
+  /**
+   * Switches active campaign storage scope when signing in/out of an account.
+   * On first sign-in with an empty account slot, seamlessly adopts any earned guest campaign progress.
+   */
+  setAccount(uid: string | null): void {
+    const nextKey = storageKeyFor(uid);
+    if (nextKey === this.storageKey) return;
+    const prevState = this.state;
+    this.storageKey = nextKey;
+    const existingRaw = this.keeper?.getItem(nextKey) ?? null;
+    if (existingRaw) {
+      this.state = this.load(nextKey);
+      for (const fn of this.listeners) fn();
+      return;
+    }
+    // If signing into a fresh account while guest had progress, carry guest progress into the account slot cleanly.
+    if (uid && (prevState.xp > 0 || prevState.bossesSlain > 0 || totalCampaignStars(prevState) > 0)) {
+      this.commit(cleanCampaignSave(prevState));
+    } else {
+      this.state = defaultCampaignSave();
+      for (const fn of this.listeners) fn();
+    }
+  }
+
   private commit(next: CampaignSave): void {
     this.state = next;
     try {
-      this.keeper?.setItem(STORAGE_KEY, JSON.stringify(next));
+      this.keeper?.setItem(this.storageKey, JSON.stringify(next));
     } catch {
       // Storage unavailable (private tab); keep live in memory.
     }
@@ -197,6 +225,40 @@ export class CampaignStore {
     const { save, claimed } = claimStarMilestone(this.state, id);
     if (claimed) this.commit(save);
     return claimed;
+  }
+
+  /** Claims every ready Oath Bounty and ready Star Milestone in a single dopamine sweep. */
+  claimAllReady(): { bounties: number; milestones: number; leveledUp: boolean; newLevel: number } {
+    let cur = this.state;
+    const beforeLv = levelFromXp(cur.xp).level;
+    let bounties = 0;
+    let milestones = 0;
+
+    for (const b of [...cur.bounties]) {
+      const tpl = BOUNTY_BY_ID[b.templateId];
+      if (tpl && !b.claimed && b.progress >= tpl.target) {
+        const res = claimOathBounty(cur, b.templateId);
+        if (res.claimed) {
+          cur = res.save;
+          bounties++;
+        }
+      }
+    }
+
+    const stars = totalCampaignStars(cur);
+    for (const ms of STAR_MILESTONES) {
+      if (stars >= ms.starsRequired && !cur.claimedMilestones.includes(ms.id)) {
+        const res = claimStarMilestone(cur, ms.id);
+        if (res.claimed) {
+          cur = res.save;
+          milestones++;
+        }
+      }
+    }
+
+    if (bounties > 0 || milestones > 0) this.commit(cur);
+    const afterLv = levelFromXp(cur.xp).level;
+    return { bounties, milestones, leveledUp: afterLv > beforeLv, newLevel: afterLv };
   }
 
   /** Equips the strongest Relic across all 5 gear slots in a single click; returns number of slots upgraded. */

@@ -57,6 +57,33 @@ export const renderWarMapPage = (
   const selRec = save.chapters[selected.id]!;
   const unlocked = selRec.unlocked;
   const chests = save.unopenedChests.length;
+  const readyBounties = save.bounties.filter((b) => {
+    const t = BOUNTY_BY_ID[b.templateId];
+    return t !== undefined && !b.claimed && b.progress >= t.target;
+  }).length;
+  const readyMilestones = STAR_MILESTONES.filter(
+    (ms) => stars >= ms.starsRequired && !save.claimedMilestones.includes(ms.id),
+  ).length;
+  const readyTotal = readyBounties + readyMilestones;
+
+  const ACTS = [1, 2, 3, 4, 5, 6].map((act) => {
+    const chs = CAMPAIGN_CHAPTERS.filter((c) => c.act === act);
+    const cleared = chs.filter((c) => (save.chapters[c.id]?.bestStars ?? 0) > 0).length;
+    const actStars = chs.reduce((acc, c) => acc + (save.chapters[c.id]?.bestStars ?? 0), 0);
+    const unlockedChs = chs.filter((c) => save.chapters[c.id]?.unlocked);
+    const jumpCh = unlockedChs[unlockedChs.length - 1] ?? chs[0]!;
+    return {
+      act,
+      roman: ['I', 'II', 'III', 'IV', 'V', 'VI'][act - 1]!,
+      realm: chs[0]!.realmName.replace(/^The /, ''),
+      cleared,
+      total: chs.length,
+      actStars,
+      unlocked: unlockedChs.length > 0,
+      active: selected.act === act,
+      jumpId: jumpCh.id,
+    };
+  });
 
   const pathCoords = CAMPAIGN_CHAPTERS.map((ch) => `${ch.mapPos[0]},${ch.mapPos[1]}`).join(' ');
 
@@ -75,6 +102,7 @@ export const renderWarMapPage = (
         <span class="cmp-pill">Ore <b>${save.ore.toLocaleString()}</b></span>
         <span class="cmp-pill">Seals <b>${save.seals}</b></span>
         <span class="cmp-pill">Stars <b>${stars}/36 ★</b></span>
+        ${readyTotal > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-war-claim-all="true">Claim All Ready (${readyTotal})</button>` : ''}
         <button type="button" class="mini-btn" data-war-forge="true">Hearth Forge &amp; Talents</button>
         <button type="button" class="cmp-chest-cta" data-war-chests="true"${chests === 0 ? ' disabled' : ''}>
           ${chests > 0 ? `Unseal Reliquary (${chests})` : 'No Reliquaries'}
@@ -87,6 +115,15 @@ export const renderWarMapPage = (
         <div class="war-map-title">
           <h2>Chronicles of the Ashen Crown</h2>
           <span>6 Realms &middot; 12 Chapters &middot; 6 Story Bosses</span>
+        </div>
+        <div class="war-acts" aria-label="Campaign Act Progress">
+          ${ACTS.map(
+            (a) => `<button type="button" class="war-act-pill${a.active ? ' active' : ''}${a.cleared === a.total ? ' done' : ''}${!a.unlocked ? ' locked' : ''}" data-ch="${esc(a.jumpId)}"${!a.unlocked ? ' disabled' : ''} title="Act ${a.roman}: ${esc(a.realm)} (${a.cleared}/${a.total} chapters, ${a.actStars}/6★)">
+              <b>Act ${a.roman}</b>
+              <span>${esc(a.realm)}</span>
+              <em>${a.cleared === a.total ? `✓ ${a.actStars}★` : `${a.cleared}/${a.total}`}</em>
+            </button>`,
+          ).join('')}
         </div>
         <div class="war-map-stage">
           <svg class="war-map-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -306,6 +343,14 @@ export const renderWarMapPage = (
 
   container.querySelector<HTMLButtonElement>('[data-war-forge]')?.addEventListener('click', () => {
     cb.onOpenForge();
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-war-claim-all]')?.addEventListener('click', () => {
+    const res = store.claimAllReady();
+    if (res.bounties > 0 || res.milestones > 0) {
+      cb.onMilestoneClaimed?.();
+      renderWarMapPage(container, store, cb);
+    }
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-hero-step]').forEach((btn) => {

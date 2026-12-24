@@ -50,11 +50,15 @@ export class CampaignHudOverlay {
   private readonly bossIntroNameEl: HTMLElement;
   private readonly bossIntroTitleEl: HTMLElement;
   private readonly bossIntroLineEl: HTMLElement;
+  private readonly staggerEl: HTMLElement;
+  private readonly staggerTitleEl: HTMLElement;
+  private readonly staggerSubEl: HTMLElement;
 
   private lastRank: ComboRank = 'D';
   private popTimer = 0;
   private levelupTimer = 0;
   private bossIntroTimer = 0;
+  private staggerTimer = 0;
   private readonly radioQueue: StoryDialogueLine[] = [];
   private radioActiveSec = 0;
   private radioCooldownSec = 0;
@@ -89,6 +93,10 @@ export class CampaignHudOverlay {
         <b class="cbi-name"></b>
         <em class="cbi-line"></em>
         <div class="cbi-rule"></div>
+      </div>
+      <div class="cmp-stagger-break" aria-live="assertive">
+        <b>GUARD SHATTERED!</b>
+        <span>1.65&times; BURST WINDOW &middot; UNLEASH EVERYTHING</span>
       </div>`;
     root.appendChild(this.el);
 
@@ -115,6 +123,9 @@ export class CampaignHudOverlay {
     this.bossIntroNameEl = this.bossIntroEl.querySelector('.cbi-name')!;
     this.bossIntroTitleEl = this.bossIntroEl.querySelector('.cbi-title')!;
     this.bossIntroLineEl = this.bossIntroEl.querySelector('.cbi-line')!;
+    this.staggerEl = this.el.querySelector('.cmp-stagger-break')!;
+    this.staggerTitleEl = this.staggerEl.querySelector('b')!;
+    this.staggerSubEl = this.staggerEl.querySelector('span')!;
   }
 
   setVisible(on: boolean): void {
@@ -126,6 +137,7 @@ export class CampaignHudOverlay {
     this.popTimer = 0;
     this.levelupTimer = 0;
     this.bossIntroTimer = 0;
+    this.staggerTimer = 0;
     this.radioQueue.length = 0;
     this.radioActiveSec = 0;
     this.radioCooldownSec = 0;
@@ -133,6 +145,7 @@ export class CampaignHudOverlay {
     this.radioEl.classList.remove('on');
     this.levelupEl.classList.remove('on');
     this.bossIntroEl.classList.remove('on');
+    this.staggerEl.classList.remove('on');
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
     this.hideVictory();
@@ -202,6 +215,21 @@ export class CampaignHudOverlay {
     this.bossIntroTimer = 3.4;
   }
 
+  /** Visceral golden shockwave impact callout when breaking a Boss's Stagger posture or Oath Aegis! */
+  showStaggerBreak(
+    headline = 'GUARD SHATTERED!',
+    subline = '1.65× BURST WINDOW · UNLEASH EVERYTHING',
+    accentHex = 0xffcf54,
+  ): void {
+    this.staggerEl.style.setProperty('--sb-accent', `#${accentHex.toString(16).padStart(6, '0')}`);
+    this.staggerTitleEl.textContent = headline.toUpperCase();
+    this.staggerSubEl.textContent = subline.toUpperCase();
+    this.staggerEl.classList.remove('on');
+    void this.staggerEl.offsetWidth;
+    this.staggerEl.classList.add('on');
+    this.staggerTimer = 2.45;
+  }
+
   update(dt: number): void {
     const safeDt = Math.max(0, Math.min(0.1, dt));
     if (this.popTimer > 0) {
@@ -215,6 +243,10 @@ export class CampaignHudOverlay {
     if (this.bossIntroTimer > 0) {
       this.bossIntroTimer -= safeDt;
       if (this.bossIntroTimer <= 0) this.bossIntroEl.classList.remove('on');
+    }
+    if (this.staggerTimer > 0) {
+      this.staggerTimer -= safeDt;
+      if (this.staggerTimer <= 0) this.staggerEl.classList.remove('on');
     }
     if (this.radioActiveSec > 0) {
       this.radioActiveSec -= safeDt;

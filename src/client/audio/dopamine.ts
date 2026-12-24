@@ -205,4 +205,21 @@ export class DopamineAudio {
       this.tone(ctx, hz * 2, at + 0.02, dur * 0.75, v * 0.22, 'sine');
     }
   }
+
+  /** Visceral bronze-anvil shatter + sub-bass boom + golden resonance when breaking a Boss's Stagger posture! */
+  playStaggerBreak(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.3;
+    // Sub impact boom
+    this.tone(ctx, 128, 0, 0.42, v * 1.0, 'sine', 42);
+    // Metallic shield-shatter crack
+    this.tone(ctx, 740, 0, 0.14, v * 0.52, 'sawtooth', 260);
+    this.tone(ctx, 1180, 0.02, 0.18, v * 0.42, 'triangle', 520);
+    // Ascending heroic punish chime (D5 -> A5 -> D6)
+    this.tone(ctx, 587.33, 0.05, 0.42, v * 0.55, 'sine');
+    this.tone(ctx, 880.0, 0.11, 0.48, v * 0.58, 'sine');
+    this.tone(ctx, 1174.66, 0.17, 0.62, v * 0.64, 'triangle');
+  }
 }

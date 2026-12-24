@@ -1027,7 +1027,7 @@
   position: absolute;
   left: 24px;
   top: 86px;
-  width: min(380px, calc(100vw - 48px));
+  width: min(340px, calc(100vw - 48px));
   padding: 10px 14px;
   border-radius: 4px;
   background: linear-gradient(160deg, rgba(24, 18, 24, 0.92), rgba(13, 10, 18, 0.94));
@@ -1171,6 +1171,110 @@
   font: italic 600 13.5px/1.35 var(--body);
   color: #e6dac8;
   text-shadow: 0 1px 6px #0d0a12;
+}
+
+/* Visceral Boss Stagger Break / Oath Aegis Shatter Burst Banner */
+.cmp-stagger-break {
+  position: absolute;
+  left: 50%;
+  top: 22.5%;
+  transform: translate(-50%, -8px) scale(0.86);
+  padding: 10px 30px;
+  border-radius: 4px;
+  text-align: center;
+  background: linear-gradient(180deg, rgba(64, 42, 14, 0.94), rgba(16, 11, 14, 0.96));
+  border: 1.5px solid var(--sb-accent, #ffcf54);
+  box-shadow: 0 0 0 2.5px #0d0a12, 0 0 40px color-mix(in srgb, var(--sb-accent, #ffcf54) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease-out, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cmp-stagger-break.on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.cmp-stagger-break b {
+  display: block;
+  font: 700 28px/1.05 var(--display);
+  letter-spacing: 0.16em;
+  color: #fff8de;
+  text-shadow: 0 2px 0 #0d0a12, 0 0 22px color-mix(in srgb, var(--sb-accent, #ffcf54) 88%, transparent);
+}
+.cmp-stagger-break span {
+  display: block;
+  margin-top: 3px;
+  font: 800 11px/1.25 var(--body);
+  letter-spacing: 0.2em;
+  color: var(--sb-accent, #ffcf54);
+}
+
+/* 6-Act Saga Progress Ribbon & Claim-All Golden Action Pill */
+.war-acts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.38em;
+  margin-bottom: 0.55em;
+}
+.war-act-pill {
+  padding: 0.32em 0.42em;
+  border-radius: 4px;
+  cursor: pointer;
+  background: rgba(16, 12, 20, 0.86);
+  border: 1px solid rgba(217, 180, 90, 0.26);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: 'act cnt' 'realm realm';
+  align-items: baseline;
+  text-align: left;
+  gap: 0.08em 0.25em;
+  transition: border-color 0.16s, background 0.16s, transform 0.12s;
+}
+.war-act-pill:hover:not(:disabled) {
+  border-color: #ffcf6e;
+  transform: translateY(-1px);
+}
+.war-act-pill b {
+  grid-area: act;
+  font: 700 0.72em var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffcf6e;
+}
+.war-act-pill em {
+  grid-area: cnt;
+  font: 800 0.68em var(--body);
+  font-style: normal;
+  color: var(--cmp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.war-act-pill span {
+  grid-area: realm;
+  font: 600 0.7em/1.15 var(--body);
+  color: var(--cmp-paper);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.war-act-pill.active {
+  border-color: #ffbe5c;
+  background: linear-gradient(168deg, rgba(96, 52, 22, 0.92), rgba(24, 15, 18, 0.95));
+  box-shadow: 0 0 14px rgba(255, 146, 48, 0.34);
+}
+.war-act-pill.done {
+  border-color: rgba(110, 218, 124, 0.52);
+}
+.war-act-pill.done em {
+  color: #9dffaa;
+}
+.war-act-pill.locked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.cmp-claim-all {
+  background: linear-gradient(180deg, #ffbf4e, #d9781a) !important;
+  color: #160c06 !important;
+  border-color: #ffe8a6 !important;
+  box-shadow: 0 0 18px rgba(255, 186, 62, 0.45);
 }
 
 /* Inline War Table Hero Switcher Strip */
@@ -1461,6 +1565,9 @@
   }
   .war-milestones {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .war-acts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

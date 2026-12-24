@@ -46,4 +46,41 @@ describe('CampaignStore QoL, Badges, Auto-Equip & Batch Salvage', () => {
       expect(store.get().inventory.some((i) => i.uid === uid)).toBe(true);
     }
   });
+
+  it('claims all ready Bounties & Star Milestones in one stroke and isolates saves per account UID', () => {
+    const keeper = makeMemKeeper();
+    const store = new CampaignStore(keeper);
+
+    // Earn 3 stars on Ch 1 (unlocks 3★ Star Milestone) + complete a bounty
+    store.settleVictory({
+      chapterId: 'ch01_vowbridge_span',
+      difficulty: 'story',
+      elapsedSec: 120,
+      falls: 0,
+      kills: 20,
+      peakComboRank: 'S',
+      peakComboCount: 15,
+      seed: 42,
+    });
+    store.recordBounty('sealsBroken', 4);
+    const swept = store.claimAllReady();
+    expect(swept.bounties).toBeGreaterThanOrEqual(1);
+    expect(swept.milestones).toBeGreaterThanOrEqual(1);
+
+    // Switching to a fresh account UID adopts guest progress cleanly without overwriting guest slot
+    const guestXp = store.get().xp;
+    store.setAccount('player-uid-123');
+    expect(store.get().xp).toBe(guestXp);
+    store.awardFieldDrop(500, 50, 1000);
+    const accountXp = store.get().xp;
+    expect(accountXp).toBeGreaterThan(guestXp);
+
+    // Signing out restores original guest slot intact
+    store.setAccount(null);
+    expect(store.get().xp).toBe(guestXp);
+
+    // Signing back in restores the account's separate higher-XP save
+    store.setAccount('player-uid-123');
+    expect(store.get().xp).toBe(accountXp);
+  });
 });

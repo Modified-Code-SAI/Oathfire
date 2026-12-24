@@ -2307,29 +2307,56 @@ export const buildRealWorld = (
   matchGroup.visible = false;
   group.add(matchGroup);
 
-  // Ornate volcanic fire-sconce braziers inside The Ashen Crucible gatehouses AND twilight abbey
-  // cloister sconces on Bellgarth so dark/dusk interiors radiate warm flickering hearth firelight.
+  // Bespoke architectural fire-sconces & stone-plinth hearth braziers across all 6 Campaign/Arena realms so
+  // every realm radiates warm, floor-grounded firelight pools (zero floating halos, zero extra dynamic lights).
   const sconceFloorY = new Map<number, number>();
-  if (map.id === 'crucible' || map.id === 'bellgarth') {
+  if (
+    map.id === 'crucible' ||
+    map.id === 'bellgarth' ||
+    map.id === 'vowbridge' ||
+    map.id === 'harrowmill' ||
+    map.id === 'fanewood' ||
+    map.id === 'hewnhollow'
+  ) {
     const sconceMetal = new THREE.MeshStandardMaterial({
-      color: map.id === 'bellgarth' ? 0x5c4632 : 0x3b2c26,
+      color:
+        map.id === 'bellgarth' || map.id === 'fanewood'
+          ? 0x5c4632
+          : map.id === 'vowbridge' || map.id === 'harrowmill'
+            ? 0x4e3c2c
+            : 0x3b2c26,
       metalness: 0.74,
       roughness: 0.36,
     });
     const sconceCupGeo = new THREE.CylinderGeometry(0.46, 0.24, 0.42, 8);
+    const sconceRimGeo = new THREE.TorusGeometry(0.45, 0.055, 6, 12).rotateX(Math.PI / 2);
     const sconceBracketGeo = new THREE.BoxGeometry(0.22, 0.28, 0.65);
     const addSconce = (bx: number, by: number, bz: number, backDx: number, backDz: number, floorY: number, flameH = 1.05): void => {
       const cup = new THREE.Mesh(sconceCupGeo, sconceMetal);
       cup.position.set(bx, by, bz);
       cup.castShadow = true;
+      const rim = new THREE.Mesh(sconceRimGeo, sconceMetal);
+      rim.position.set(bx, by + 0.19, bz);
       const bracket = new THREE.Mesh(sconceBracketGeo, sconceMetal);
       bracket.position.set(bx + backDx, by - 0.14, bz + backDz);
       if (Math.abs(backDx) > Math.abs(backDz)) bracket.rotation.y = Math.PI / 2;
-      group.add(cup, bracket);
+      group.add(cup, rim, bracket);
       const idx = bowlFires.length;
       bowlFires.push({ x: bx, y: by + 0.16, z: bz, width: 0.42, height: flameH, bed: 0.35 });
       sconceFloorY.set(idx, floorY + 0.04);
       flamePoints.push(V(bx, by + 0.5, bz));
+    };
+    const addPedestalBrazier = (bx: number, by: number, bz: number, floorY: number, flameH = 0.96): void => {
+      const cup = new THREE.Mesh(sconceCupGeo, sconceMetal);
+      cup.position.set(bx, by, bz);
+      cup.castShadow = true;
+      const rim = new THREE.Mesh(sconceRimGeo, sconceMetal);
+      rim.position.set(bx, by + 0.19, bz);
+      group.add(cup, rim);
+      const idx = bowlFires.length;
+      bowlFires.push({ x: bx, y: by + 0.16, z: bz, width: 0.44, height: flameH, bed: 0.36 });
+      sconceFloorY.set(idx, floorY + 0.04);
+      flamePoints.push(V(bx, by + 0.48, bz));
     };
 
     if (map.id === 'crucible') {
@@ -2345,6 +2372,35 @@ export const buildRealWorld = (
         addSconce(s * 6.55, 8.2, 3.5, s * 0.3, 0, 6.0, 0.88);
         addSconce(-3.5, 8.2, s * 6.55, 0, s * 0.3, 6.0, 0.88);
         addSconce(3.5, 8.2, s * 6.55, 0, s * 0.3, 6.0, 0.88);
+      }
+    } else if (map.id === 'vowbridge') {
+      // Four river-square parapet hearth bowls + two west rampart Market Square wall sconces (DECK = 8.0 m).
+      for (const sz of [-1, 1] as const) {
+        addPedestalBrazier(11.8, 9.6, sz * 4.6, 8.0, 0.88);
+        addPedestalBrazier(11.8, 9.6, sz * 8.6, 8.0, 0.88);
+        addSconce(-11.55, 10.25, sz * 26.0, -0.35, 0, 8.0, 0.94);
+      }
+    } else if (map.id === 'harrowmill') {
+      // Four harvest hearth braziers perched directly atop the Farm Gate stone pillars (top y = 2.8 m, LANE = 0).
+      for (const sx of [-1, 1] as const) {
+        for (const sz of [-1, 1] as const) {
+          addPedestalBrazier(sx * 3.55, 3.0, sz * 12.5, 0, 0.9);
+        }
+      }
+    } else if (map.id === 'fanewood') {
+      // Four ancient grove sanctuary braziers perched atop the broken temple column stumps (PLATFORM = 2.6 m).
+      for (const sz of [-1, 1] as const) {
+        addPedestalBrazier(6.5, 5.0, sz * 3.0, 2.6, 0.95);
+        addPedestalBrazier(-6.5, 4.2, sz * 8.0, 2.6, 0.95);
+      }
+    } else if (map.id === 'hewnhollow') {
+      // Four quarry-pit foundry cliff sconces (FLOOR = -4.5 m) + four ridge-court smelter bowls (RIM = 0).
+      for (const sz of [-1, 1] as const) {
+        for (const sx of [-1, 1] as const) {
+          addSconce(sx * 10.45, -1.6, sz * 3.2, -sx * 0.35, 0, -4.5, 1.05);
+        }
+        addPedestalBrazier(-9.55, 1.3, sz * 6.75, 0, 0.96);
+        addPedestalBrazier(9.55, 1.3, sz * 10.2, 0, 0.96);
       }
     }
   }
