@@ -719,14 +719,21 @@ export class Menu {
       const page = this.el.querySelector<HTMLElement>('.m-page.on') ?? this.el.querySelector<HTMLElement>('.m-page')!;
       const dock = this.el.querySelector<HTMLElement>('.m-dock')!;
       const panelEnd = page.offsetWidth > 0 ? page.offsetLeft + page.offsetWidth : 0;
-      // Full-width pages (Campaign War Table / Hearth Forge) hide the dock and cover the stage; keep hero centered-right.
-      const dockLeft = dock.offsetWidth > 0 ? dock.offsetLeft : this.el.clientWidth * 0.82;
-      this.edges.panel = panelEnd < this.el.clientWidth * 0.72 ? panelEnd : this.el.clientWidth * 0.44;
-      this.edges.dock = Math.max(this.edges.panel + 80, dockLeft);
+      // Settings spans 3 wide columns (~73% width): stand the hero in the open right clearing above the dock.
+      if (this.page === 'settings' && panelEnd > this.el.clientWidth * 0.55 && panelEnd < this.el.clientWidth * 0.84) {
+        this.edges.panel = panelEnd;
+        this.edges.dock = this.el.clientWidth - this.inset;
+      } else {
+        // Full-width pages (Campaign War Table / Hearth Forge) hide the dock and cover the stage; keep hero centered-right.
+        const dockLeft = dock.offsetWidth > 0 ? dock.offsetLeft : this.el.clientWidth * 0.82;
+        this.edges.panel = panelEnd < this.el.clientWidth * 0.72 ? panelEnd : this.el.clientWidth * 0.44;
+        this.edges.dock = Math.max(this.edges.panel + 80, dockLeft);
+      }
     }
     const scale = width / Math.max(1, this.el.clientWidth);
     const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
-    return Math.min(0.76, Math.max(0.5, middle / width));
+    const cap = this.page === 'settings' ? 0.88 : 0.76;
+    return Math.min(cap, Math.max(0.5, middle / width));
   }
 
   /** How far in from each side of the screen the menu keeps, in pixels, and the screen and setting that was worked out for. */

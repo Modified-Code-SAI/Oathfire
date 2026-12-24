@@ -347,8 +347,9 @@
 .games, .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5em; }
 /* Four ways to play an objective (three modes and the plain fight) sit two by two. */
 .games { grid-template-columns: repeat(2, 1fr); }
-/* Five or six (a duel against bots, or a private room online) sit three to a row. */
+/* Five or six (a duel against bots, or a private room online) sit three to a row; when 7 show, Crownfall spans cleanly across. */
 .games.three { grid-template-columns: repeat(3, 1fr); }
+.games.three:has(> [data-game='freeplay'].hidden) > [data-game='raidPvPvE'] { grid-column: 1 / -1; }
 /* A duel's size: one against one, or two against two. */
 .duel-size { display: flex; gap: 0.6em; margin: 0.6em 0 0; }
 .duel-size button {
@@ -1070,8 +1071,11 @@
 }
 .blade-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.42em;
+}
+@media (max-width: 600px) {
+  .blade-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .blade-mini {
   display: inline-flex;
