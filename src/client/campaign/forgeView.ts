@@ -8,6 +8,7 @@ import {
   type ChestTier,
   HERO_MASTERY_MILESTONES,
   INSCRIBE_RELIC_COST,
+  MAX_INVENTORY_ITEMS,
   PITY_RULES,
   RARITY_SPECS,
   REFORGE_ORDER_COST,
@@ -101,6 +102,7 @@ const formatRelicDiffHtml = (candidate: RelicItem, equipped: RelicItem): string 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
 let vaultOrderFilter: RelicSetId | null = null;
+let vaultSearchQuery = '';
 let vaultUpgradesOnly = false;
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
@@ -177,9 +179,27 @@ export const renderForgePage = (
     return !cur || relicScoreOf(i) > relicScoreOf(cur);
   }).length;
 
+  const searchNeedle = vaultSearchQuery.trim().toLowerCase();
   const sortedVault = [...save.inventory]
     .filter((i) => vaultSlotFilter === 'all' || i.slot === vaultSlotFilter)
     .filter((i) => vaultOrderFilter === null || i.setId === vaultOrderFilter)
+    .filter((i) => {
+      if (!searchNeedle) return true;
+      const setName = i.setId ? RELIC_SETS[i.setId].name : '';
+      const runeDef = i.inscription ? RELIC_INSCRIPTIONS[i.inscription] : null;
+      const hay = [
+        i.name,
+        i.passiveName ?? '',
+        RARITY_SPECS[i.rarity].label,
+        RELIC_SLOT_LABELS[i.slot],
+        setName,
+        runeDef ? `${runeDef.name} ${runeDef.summary}` : '',
+        formatRelicStats(i),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(searchNeedle);
+    })
     .filter((i) => {
       if (!vaultUpgradesOnly) return true;
       if (save.equipped[i.slot] === i.uid) return false;
@@ -361,7 +381,7 @@ export const renderForgePage = (
 
       <div class="forge-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5em;flex-wrap:wrap">
-          <h3 style="margin:0">Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
+          <h3 style="margin:0;display:flex;align-items:center;gap:0.45em;flex-wrap:wrap">Relic Vault <span class="vault-cap${save.inventory.length >= MAX_INVENTORY_ITEMS ? ' full' : save.inventory.length >= Math.floor(MAX_INVENTORY_ITEMS * 0.8) ? ' warn' : ''}" title="Vault capacity (${save.inventory.length} of ${MAX_INVENTORY_ITEMS} Relics stored — salvage surplus Relics when nearing capacity)">${save.inventory.length}/${MAX_INVENTORY_ITEMS}</span> &amp; Forge Anvil</h3>
           <div class="relic-btns">
             <button type="button" class="mini-btn" data-auto-equip="true" title="Equip your strongest Relic in every slot">Auto-Equip Best</button>
             <div class="salvage-tier" role="group" aria-label="Auto-Salvage Rarity Threshold">
@@ -371,6 +391,11 @@ export const renderForgePage = (
             </div>
             <button type="button" class="mini-btn ghost" data-salvage-batch="${salvageTierThreshold}"${batchSalvageCount === 0 ? ' disabled' : ''} title="Salvage all unequipped, unlocked ${salvageLabel} relics for Shards & Ore">Salvage ${salvageLabel} (${batchSalvageCount})</button>
           </div>
+        </div>
+        <div class="vault-search-row">
+          <input type="search" class="vault-search-input" data-vsearch="true" value="${esc(vaultSearchQuery)}" placeholder="Search relics, passives, sets, runes, or stats (e.g. Crit, Leech, Sovereign)…" aria-label="Search Relic Vault">
+          ${vaultSearchQuery ? `<button type="button" class="mini-btn ghost vault-search-clear" data-vsearch-clear="true" title="Clear search">&times; Clear</button>` : ''}
+          ${searchNeedle || vaultSlotFilter !== 'all' || vaultOrderFilter !== null || vaultUpgradesOnly ? `<span class="vault-match-pill">${sortedVault.length} shown</span>` : ''}
         </div>
         <div class="vault-toolbar">
           <div class="vault-filters" role="tablist" aria-label="Filter Relics by Slot">
@@ -426,7 +451,9 @@ export const renderForgePage = (
                     </div>`;
                   })
                   .join('')
-              : `<p class="relic-meta" style="margin:0.4em 0">No Relics in this slot yet — unseal Reliquaries or forge chests below!</p>`
+              : searchNeedle || vaultSlotFilter !== 'all' || vaultOrderFilter !== null || vaultUpgradesOnly
+                ? `<div class="vault-empty-row"><span class="relic-meta">No Relics match the current filter${searchNeedle ? ` (“${esc(vaultSearchQuery.trim())}”)` : ''}.</span><button type="button" class="mini-btn ghost" data-vreset-filters="true">Reset Vault Filters</button></div>`
+                : `<p class="relic-meta" style="margin:0.4em 0">No Relics in your Vault yet — unseal Reliquaries or forge chests below!</p>`
           }
         </div>
 
@@ -755,6 +782,45 @@ export const renderForgePage = (
       activeSubTab = btn.dataset.subtab as 'forge' | 'talents' | 'chronicle';
       renderForgePage(container, store, cb);
     });
+  });
+
+  container.querySelector<HTMLInputElement>('[data-vsearch]')?.addEventListener('input', (e) => {
+    const inp = e.currentTarget as HTMLInputElement;
+    const selStart = inp.selectionStart ?? inp.value.length;
+    const selEnd = inp.selectionEnd ?? inp.value.length;
+    vaultSearchQuery = inp.value;
+    renderForgePage(container, store, cb);
+    const nextInp = container.querySelector<HTMLInputElement>('[data-vsearch]');
+    if (nextInp) {
+      nextInp.focus();
+      try { nextInp.setSelectionRange(selStart, selEnd); } catch { /* ignore unsupported input types */ }
+    }
+  });
+
+  container.querySelector<HTMLInputElement>('[data-vsearch]')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (vaultSearchQuery) {
+        vaultSearchQuery = '';
+        renderForgePage(container, store, cb);
+      } else {
+        (e.currentTarget as HTMLInputElement).blur();
+      }
+    }
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-vsearch-clear]')?.addEventListener('click', () => {
+    vaultSearchQuery = '';
+    renderForgePage(container, store, cb);
+    container.querySelector<HTMLInputElement>('[data-vsearch]')?.focus();
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-vreset-filters]')?.addEventListener('click', () => {
+    vaultSearchQuery = '';
+    vaultSlotFilter = 'all';
+    vaultOrderFilter = null;
+    vaultUpgradesOnly = false;
+    renderForgePage(container, store, cb);
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-vfilter]').forEach((btn) => {
