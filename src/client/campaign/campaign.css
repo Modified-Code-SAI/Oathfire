@@ -844,6 +844,7 @@
 }
 
 .talent-node {
+  position: relative;
   text-align: left;
   padding: 0.56em 0.72em;
   border-radius: 4px;
@@ -874,8 +875,12 @@
 }
 
 .talent-node.maxed {
-  border-color: #ffe6a3;
-  box-shadow: 0 0 18px color-mix(in srgb, var(--tp, #ffd470) 44%, transparent);
+  opacity: 1;
+  cursor: default;
+  border-color: color-mix(in srgb, var(--tp, #ffd470) 65%, #fff5d6);
+  border-left-width: 3.5px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--tp, #ff9a3c) 28%, #221628), rgba(18, 12, 22, 0.96));
+  box-shadow: 0 0 20px color-mix(in srgb, var(--tp, #ffd470) 42%, transparent), inset 0 1px 0 rgba(255, 245, 210, 0.14);
 }
 
 .talent-node.capstone {
@@ -884,9 +889,34 @@
   background: linear-gradient(165deg, color-mix(in srgb, var(--tp, #ff9a3c) 14%, #221628), rgba(14, 10, 18, 0.98));
 }
 
-.talent-node:disabled {
-  opacity: 0.56;
+.talent-node.capstone.maxed {
+  box-shadow: 0 0 26px color-mix(in srgb, var(--tp, #ffd470) 58%, transparent), inset 0 0 16px color-mix(in srgb, var(--tp, #ffd470) 18%, transparent);
+}
+
+.talent-node:disabled:not(.invested):not(.maxed) {
+  opacity: 0.46;
   cursor: default;
+}
+
+.talent-max-tag {
+  display: inline-block;
+  margin-left: 0.4em;
+  padding: 0.05em 0.46em;
+  border-radius: 99px;
+  font-size: 0.88em;
+  font-weight: 800;
+  color: #1a1006;
+  background: linear-gradient(180deg, #fff1be, color-mix(in srgb, var(--tp, #f2b632) 85%, #ffb844));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tp, #ffd470) 45%, transparent);
+}
+
+.talent-lock-tag {
+  display: inline-block;
+  margin-left: 0.4em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: rgba(220, 206, 186, 0.65);
 }
 
 .talent-top {

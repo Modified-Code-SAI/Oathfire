@@ -149,7 +149,7 @@ export class Menu {
   private readonly codexDotEl: HTMLElement;
   private readonly cmpBadgeEl: HTMLElement;
   private readonly forgeBadgeEl: HTMLElement;
-  private codexRaidStats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'> = {};
+  private codexRaidStats: CodexProgress = {};
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
   /** The duel's size, one against one or two against two, under the ways to play. */
@@ -711,19 +711,22 @@ export class Menu {
       // world, not the menu, and the stage fits it into the room between here and the right edge (stage.ts update).
       if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
     }
-    // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
-    // out by the window's size, so it is measured again only when that changes.
-    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
+    // Between the end of the active panel on the left and the start of the dock at the bottom right. Measured
+    // per active page and viewport size so wider pages (Career, Heroes) never overlap the staged 3D hero.
+    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}:${this.page}`;
     if (size !== this.edgesFor) {
       this.edgesFor = size;
-      const page = this.el.querySelector<HTMLElement>('.m-page')!;
+      const page = this.el.querySelector<HTMLElement>('.m-page.on') ?? this.el.querySelector<HTMLElement>('.m-page')!;
       const dock = this.el.querySelector<HTMLElement>('.m-dock')!;
-      this.edges.panel = page.offsetLeft + page.offsetWidth;
-      this.edges.dock = dock.offsetLeft;
+      const panelEnd = page.offsetWidth > 0 ? page.offsetLeft + page.offsetWidth : 0;
+      // Full-width pages (Campaign War Table / Hearth Forge) hide the dock and cover the stage; keep hero centered-right.
+      const dockLeft = dock.offsetWidth > 0 ? dock.offsetLeft : this.el.clientWidth * 0.82;
+      this.edges.panel = panelEnd < this.el.clientWidth * 0.72 ? panelEnd : this.el.clientWidth * 0.44;
+      this.edges.dock = Math.max(this.edges.panel + 80, dockLeft);
     }
     const scale = width / Math.max(1, this.el.clientWidth);
     const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
-    return Math.min(0.75, Math.max(0.5, middle / width));
+    return Math.min(0.76, Math.max(0.5, middle / width));
   }
 
   /** How far in from each side of the screen the menu keeps, in pixels, and the screen and setting that was worked out for. */
@@ -940,16 +943,24 @@ export class Menu {
     this.codex.close();
   }
 
-  /** Feeds Raid clear & highest Boss phase progress into the Codex Chronicle Seal badges. */
-  setCodexProgress(stats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'>): void {
-    this.codexRaidStats = { ...this.codexRaidStats, ...stats };
+  /** Feeds Campaign/Raid clear, Mastery & highest Boss phase progress into the Codex Chronicle Seal badges. */
+  setCodexProgress(stats: CodexProgress): void {
+    this.codexRaidStats = {
+      ...this.codexRaidStats,
+      ...stats,
+      heroMasteryPoints: stats.heroMasteryPoints
+        ? { ...this.codexRaidStats.heroMasteryPoints, ...stats.heroMasteryPoints }
+        : this.codexRaidStats.heroMasteryPoints,
+    };
     this.codex.setProgress(this.buildCodexProgress());
   }
 
   private buildCodexProgress(): CodexProgress {
     const heroMasteryPoints: Partial<Record<HeroId, number>> = {};
-    for (const id of HERO_IDS) heroMasteryPoints[id] = this.builds.mastery(id);
-    return { heroMasteryPoints, ...this.codexRaidStats };
+    for (const id of HERO_IDS) {
+      heroMasteryPoints[id] = Math.max(this.builds.mastery(id), this.codexRaidStats.heroMasteryPoints?.[id] ?? 0);
+    }
+    return { ...this.codexRaidStats, heroMasteryPoints };
   }
 
   private showCodexBadge(count: number): void {

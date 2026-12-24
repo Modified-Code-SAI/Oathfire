@@ -115,6 +115,7 @@ let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' | 'trophy' = 'all';
 let justTemperedUid: string | null = null;
 let lastPowerDelta: { delta: number; seq: number } = { delta: 0, seq: 0 };
 let pendingForgeBurst: { uid: string; color: string; count: number } | null = null;
+let pendingTalentBurst: { id: TalentId; color: string; count: number } | null = null;
 let attuneOpenUid: string | null = null;
 let inscribeOpenUid: string | null = null;
 
@@ -570,7 +571,7 @@ export const renderForgePage = (
       <div class="cmp-head" style="margin-bottom:0.6em">
         <div class="cmp-currencies">
           <span class="cmp-pill power">Available Oath Points: <b>${availPts}</b> (Spent ${spentPts}/${totalPts})</span>
-          <span class="relic-meta">Invest in lower tiers to ignite each Path&rsquo;s Capstone Star. Earn +1 Oath Point every Campaign Level.</span>
+          <span class="relic-meta">Click to ignite (+1) or <b>Shift+Click</b> to max a Star. Earn +1 Oath Point every Campaign Level.</span>
         </div>
         <div class="talent-presets" role="group" aria-label="1-Click Oath Archetype Builds">
           <span class="tp-lbl">Quick Build</span>
@@ -603,12 +604,15 @@ export const renderForgePage = (
                     const prevNode = idx > 0 ? nodes[idx - 1] : null;
                     const prevLit = prevNode ? Math.floor(save.talents[prevNode.id] ?? 0) > 0 : false;
                     const isCapstone = idx === nodes.length - 1;
+                    const isMaxed = cur >= t.maxRank;
+                    const isLocked = !canBuy && cur === 0 && !isMaxed;
                     const cls = [
                       'talent-node',
                       cur > 0 ? 'invested' : '',
-                      cur >= t.maxRank ? 'maxed' : '',
+                      isMaxed ? 'maxed' : '',
                       isCapstone ? 'capstone' : '',
                       canBuy && cur === 0 ? 'ready' : '',
+                      isLocked ? 'locked' : '',
                     ]
                       .filter(Boolean)
                       .join(' ');
@@ -619,9 +623,14 @@ export const renderForgePage = (
                       idx > 0
                         ? `<div class="talent-link${prevLit || cur > 0 ? ' lit' : ''}" aria-hidden="true"><span></span></div>`
                         : '';
-                    return `${linkHtml}<button type="button" class="${cls}" data-talent="${t.id}"${canBuy ? '' : ' disabled'}>
+                    const stateTag = isMaxed
+                      ? `<span class="talent-max-tag">&#9733; MAXED</span>`
+                      : isLocked && prevNode
+                        ? `<span class="talent-lock-tag">&#128274; Req ${esc(prevNode.name)}</span>`
+                        : '';
+                    return `${linkHtml}<button type="button" class="${cls}" data-talent="${t.id}" data-talent-color="${p.color}"${canBuy ? '' : ' disabled'} title="${canBuy ? 'Click to invest +1 rank (Shift+Click to max)' : isMaxed ? 'Mastered Star (Max Rank)' : prevNode ? `Invest in ${prevNode.name} first` : 'Requires Available Oath Points'}">
                       <div class="talent-top">
-                        <span class="talent-tier">${isCapstone ? '&#9733; CAPSTONE' : `TIER ${tierRomans[idx] ?? idx + 1}`}</span>
+                        <span class="talent-tier">${isCapstone ? '&#9733; CAPSTONE' : `TIER ${tierRomans[idx] ?? idx + 1}`} ${stateTag}</span>
                         <span class="talent-pips-row" aria-label="${cur} of ${t.maxRank} ranks">${pipsHtml}<em>${cur}/${t.maxRank}</em></span>
                       </div>
                       <div class="talent-name">${esc(t.name)}</div>
@@ -838,6 +847,12 @@ export const renderForgePage = (
     pendingForgeBurst = null;
     const targetRow = container.querySelector<HTMLElement>(`[data-eq-uid="${CSS.escape(burst.uid)}"]`);
     spawnAnvilSparks(targetRow, burst.color, burst.count);
+  }
+  if (pendingTalentBurst) {
+    const tb = pendingTalentBurst;
+    pendingTalentBurst = null;
+    const targetNode = container.querySelector<HTMLElement>(`[data-talent="${CSS.escape(tb.id)}"]`);
+    spawnAnvilSparks(targetNode, tb.color, tb.count);
   }
   const rerenderWithPowerDelta = (beforePower: number): void => {
     const afterPower = store.power().powerScore;
@@ -1104,10 +1119,20 @@ export const renderForgePage = (
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-talent]').forEach((btn) => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', (e) => {
+      const tid = btn.dataset.talent as TalentId;
+      const color = btn.dataset.talentColor ?? '#ffcf6e';
       const before = store.power().powerScore;
-      if (store.invest(btn.dataset.talent as TalentId)) {
-        cb.onForgeSound?.('talent');
+      let invested = 0;
+      if (e.shiftKey) {
+        while (store.invest(tid)) invested++;
+      } else if (store.invest(tid)) {
+        invested = 1;
+      }
+      if (invested > 0) {
+        const isCapstone = btn.classList.contains('capstone');
+        pendingTalentBurst = { id: tid, color, count: isCapstone || invested > 1 ? 22 : 14 };
+        cb.onForgeSound?.(isCapstone ? 'mastery' : 'talent');
         rerenderWithPowerDelta(before);
       }
     });

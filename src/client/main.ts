@@ -4763,7 +4763,13 @@ const start = async (): Promise<void> => {
       stage.setRelicOrder(null, false);
     }
     stage.setSovereignPrestige(sagaNow.sovereignSlain, lv.ascensionRank);
+    const campaignCodexMastery: Partial<Record<HeroId, number>> = {};
+    for (const hid of HERO_IDS) {
+      const hm = campaignStore.heroMastery(hid);
+      campaignCodexMastery[hid] = hm.xp;
+    }
     menu.setCodexProgress({
+      heroMasteryPoints: campaignCodexMastery,
       raidCoopClears: Math.max(codexRaidStats.raidCoopClears, s.bossesSlain),
       raidPvpveClears: codexRaidStats.raidPvpveClears,
       highestBossPhase: Math.max(
