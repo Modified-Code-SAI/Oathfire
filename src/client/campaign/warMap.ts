@@ -9,6 +9,7 @@ import {
   RELIC_SETS,
   STAR_MILESTONES,
   chapterById,
+  evaluateParMedal,
   mythicEscalationFor,
 } from '../../sim/campaign';
 import { type Body, HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
@@ -348,13 +349,17 @@ export const renderWarMapPage = (
 
           ${
             selRec.clears > 0
-              ? `<div class="war-pb-strip" aria-label="Chapter Personal Best Record">
-                  <span class="war-pb-stars">${starsText(selRec.bestStars)}</span>
-                  <span>PB <b>${selRec.bestTimeSec ? fmtSec(selRec.bestTimeSec) : '—'}</b> <small>(Par ${fmtSec(selected.starParSec)})</small></span>
-                  <span>Style <b>${esc(selRec.bestComboRank)}</b></span>
-                  <span>Clears <b>${selRec.clears}</b></span>
-                  ${selRec.clearedDifficulties.length > 0 ? `<span class="war-pb-diffs">${selRec.clearedDifficulties.map((d) => d[0]!.toUpperCase()).join('·')}</span>` : ''}
-                </div>`
+              ? (() => {
+                  const medal = evaluateParMedal(selRec.bestTimeSec, selected.starParSec);
+                  return `<div class="war-pb-strip" aria-label="Chapter Personal Best Record">
+                    <span class="war-pb-stars">${starsText(selRec.bestStars)}</span>
+                    <span>PB <b>${selRec.bestTimeSec ? fmtSec(selRec.bestTimeSec) : '—'}</b> <small>(Par ${fmtSec(selected.starParSec)})</small></span>
+                    ${medal ? `<em class="par-medal ${medal}" title="Speedrun Par Medal (${medal.toUpperCase()})">&#9733; ${medal.toUpperCase()}</em>` : ''}
+                    <span>Style <b>${esc(selRec.bestComboRank)}</b></span>
+                    <span>Clears <b>${selRec.clears}</b></span>
+                    ${selRec.clearedDifficulties.length > 0 ? `<span class="war-pb-diffs">${selRec.clearedDifficulties.map((d) => d[0]!.toUpperCase()).join('·')}</span>` : ''}
+                  </div>`;
+                })()
               : ''
           }
 

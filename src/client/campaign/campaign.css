@@ -2864,6 +2864,85 @@
   color: #fff6df;
 }
 
+/* Speedrun Par Medals (Gold / Silver / Bronze) & Compact Salvage Rarity Threshold */
+.par-medal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.12em 0.52em;
+  border-radius: 99px;
+  font: 800 0.72em var(--body);
+  font-style: normal;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.par-medal.gold {
+  background: linear-gradient(180deg, rgba(172, 118, 24, 0.55), rgba(86, 52, 12, 0.72));
+  border: 1px solid #ffd96a;
+  color: #fff6d4;
+  box-shadow: 0 0 10px rgba(255, 206, 78, 0.28);
+}
+.par-medal.silver {
+  background: linear-gradient(180deg, rgba(120, 134, 152, 0.45), rgba(54, 62, 74, 0.72));
+  border: 1px solid #c7d5e8;
+  color: #edf4ff;
+}
+.par-medal.bronze {
+  background: linear-gradient(180deg, rgba(138, 82, 46, 0.48), rgba(68, 36, 18, 0.72));
+  border: 1px solid #df9b68;
+  color: #ffebd9;
+}
+.salvage-tier {
+  display: inline-flex;
+  border: 1px solid rgba(217, 180, 90, 0.34);
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(14, 10, 18, 0.85);
+}
+.salvage-tier button {
+  padding: 0.28em 0.52em;
+  border: none;
+  border-right: 1px solid rgba(217, 180, 90, 0.22);
+  background: transparent;
+  color: #bba996;
+  cursor: pointer;
+  font: 800 0.74em var(--body);
+  letter-spacing: 0.05em;
+  transition: background 0.14s, color 0.14s;
+}
+.salvage-tier button:last-child { border-right: none; }
+.salvage-tier button:hover { color: #fff6df; background: rgba(217, 180, 90, 0.14); }
+.salvage-tier button.on {
+  background: linear-gradient(180deg, rgba(218, 128, 42, 0.55), rgba(118, 52, 18, 0.72));
+  color: #fff6df;
+}
+.bd-stars {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.28em;
+}
+.bd-stars .par-medal {
+  font-size: 0.56em;
+  padding: 0.14em 0.5em;
+}
+.bd-foot {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.36em;
+}
+.bd-foot-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5em;
+  flex-wrap: wrap;
+}
+.bd-foot .bd-actions {
+  justify-content: flex-end;
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

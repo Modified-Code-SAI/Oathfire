@@ -22,6 +22,7 @@ import {
   type TalentPath,
   canInvestTalent,
   equippedRelicMap,
+  evaluateParMedal,
   forgeUpgradeCost,
   rarityIndex,
   relicScoreOf,
@@ -62,6 +63,7 @@ const formatRelicStats = (item: RelicItem): string => {
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
+let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
 let justTemperedUid: string | null = null;
 let attuneOpenUid: string | null = null;
 const expandedChronicles = new Set<string>();
@@ -117,14 +119,11 @@ export const renderForgePage = (
       );
     });
 
-  const unequippedCommonCnt = save.inventory.filter(
-    (i) => save.equipped[i.slot] !== i.uid && !i.locked && i.rarity === 'common',
+  const salvageCap = rarityIndex(salvageTierThreshold);
+  const batchSalvageCount = save.inventory.filter(
+    (i) => save.equipped[i.slot] !== i.uid && !i.locked && rarityIndex(i.rarity) <= salvageCap,
   ).length;
-  const unequippedUncommonCnt = save.inventory.filter(
-    (i) => save.equipped[i.slot] !== i.uid && !i.locked && (i.rarity === 'common' || i.rarity === 'uncommon'),
-  ).length;
-  const batchSalvageTier: 'common' | 'uncommon' = unequippedCommonCnt > 0 ? 'common' : 'uncommon';
-  const batchSalvageCount = batchSalvageTier === 'common' ? unequippedCommonCnt : unequippedUncommonCnt;
+  const salvageLabel = salvageTierThreshold === 'common' ? 'Common' : salvageTierThreshold === 'uncommon' ? '≤ Uncommon' : '≤ Rare';
 
   const SHORT_SLOT: Record<RelicSlot, string> = {
     weapon: 'Weapon',
@@ -245,7 +244,12 @@ export const renderForgePage = (
           <h3 style="margin:0">Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
           <div class="relic-btns">
             <button type="button" class="mini-btn" data-auto-equip="true" title="Equip your strongest Relic in every slot">Auto-Equip Best</button>
-            <button type="button" class="mini-btn ghost" data-salvage-batch="${batchSalvageTier}"${batchSalvageCount === 0 ? ' disabled' : ''} title="Salvage all unequipped ${batchSalvageTier === 'common' ? 'Common' : 'Common & Uncommon'} relics for Shards & Ore">${batchSalvageTier === 'common' ? `Salvage Commons (${batchSalvageCount})` : `Salvage ≤ Uncommon (${batchSalvageCount})`}</button>
+            <div class="salvage-tier" role="group" aria-label="Auto-Salvage Rarity Threshold">
+              <button type="button" data-salvage-tier="common" class="${salvageTierThreshold === 'common' ? 'on' : ''}" title="Batch salvage Common relics only">C</button>
+              <button type="button" data-salvage-tier="uncommon" class="${salvageTierThreshold === 'uncommon' ? 'on' : ''}" title="Batch salvage Common & Uncommon relics">U</button>
+              <button type="button" data-salvage-tier="rare" class="${salvageTierThreshold === 'rare' ? 'on' : ''}" title="Batch salvage Common, Uncommon & Rare relics">R</button>
+            </div>
+            <button type="button" class="mini-btn ghost" data-salvage-batch="${salvageTierThreshold}"${batchSalvageCount === 0 ? ' disabled' : ''} title="Salvage all unequipped, unlocked ${salvageLabel} relics for Shards & Ore">Salvage ${salvageLabel} (${batchSalvageCount})</button>
           </div>
         </div>
         <div class="vault-toolbar">
@@ -488,6 +492,7 @@ export const renderForgePage = (
           const trophy = RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId];
           const accent = `#${ch.boss.accentHex.toString(16).padStart(6, '0')}`;
           const starsTxt = '★'.repeat(rec.bestStars) + '☆'.repeat(3 - rec.bestStars);
+          const medal = rec.clears > 0 ? evaluateParMedal(rec.bestTimeSec, ch.starParSec) : null;
           return `<article class="boss-dossier${rec.clears > 0 ? ' slain' : ''}" style="--bd-accent:${accent}">
             <div class="bd-head">
               <div>
@@ -495,7 +500,7 @@ export const renderForgePage = (
                 <h4>${esc(ch.boss.name)}</h4>
                 <small>${esc(ch.boss.title)}</small>
               </div>
-              <div class="bd-stars">${starsTxt}</div>
+              <div class="bd-stars"><span>${starsTxt}</span>${medal ? `<em class="par-medal ${medal}">&#9733; ${medal.toUpperCase()}</em>` : ''}</div>
             </div>
             ${
               expandedChronicles.has(ch.id)
@@ -513,8 +518,11 @@ export const renderForgePage = (
                 : `<p class="bd-quote">“${esc(rec.clears > 0 ? ch.epilogue : ch.boss.entranceLine)}”</p>`
             }
             <div class="bd-foot">
-              <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
-              <span class="bd-actions">${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
+              <div class="bd-foot-meta">
+                <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
+                <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
+              </div>
+              <span class="bd-actions">${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
             </div>
           </article>`;
         }).join('')}
@@ -709,8 +717,17 @@ export const renderForgePage = (
     }
   });
 
+  container.querySelectorAll<HTMLButtonElement>('[data-salvage-tier]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      salvageTierThreshold = btn.dataset.salvageTier as 'common' | 'uncommon' | 'rare';
+      renderForgePage(container, store, cb);
+    });
+  });
+
   container.querySelector<HTMLButtonElement>('[data-salvage-batch]')?.addEventListener('click', (e) => {
-    const tier = ((e.currentTarget as HTMLButtonElement).dataset.salvageBatch === 'uncommon' ? 'uncommon' : 'common') as 'common' | 'uncommon';
+    const raw = (e.currentTarget as HTMLButtonElement).dataset.salvageBatch;
+    const tier: 'common' | 'uncommon' | 'rare' =
+      raw === 'rare' ? 'rare' : raw === 'uncommon' ? 'uncommon' : 'common';
     const res = store.salvageLowRarity(tier);
     if (res.count > 0) {
       cb.onForgeSound?.('salvage');

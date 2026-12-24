@@ -189,3 +189,14 @@ export const evaluateMissionStars = (opts: {
   }
   return { stars, reasons };
 };
+
+export type ParMedal = 'gold' | 'silver' | 'bronze' | null;
+
+/** Evaluates a Speedrun Par Medal against the chapter's star par time (Gold <= 70%, Silver <= 100%, Bronze <= 135%). */
+export const evaluateParMedal = (bestTimeSec: number | null, starParSec: number): ParMedal => {
+  if (bestTimeSec === null || !Number.isFinite(bestTimeSec) || bestTimeSec <= 0 || starParSec <= 0) return null;
+  if (bestTimeSec <= starParSec * 0.7) return 'gold';
+  if (bestTimeSec <= starParSec) return 'silver';
+  if (bestTimeSec <= starParSec * 1.35) return 'bronze';
+  return null;
+};

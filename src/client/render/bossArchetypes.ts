@@ -273,59 +273,65 @@ const buildKilnHeraldRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   bodyPivot.position.set(0, 2.05, 0); // Levitates visibly above ground
   root.add(bodyPivot);
 
-  // Flowing armored seraph robe skirt hovering above a glowing suspension ring
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.54, 1.02, 1.56, 8, 1, true), p.cloth, 'seraph_skirt', [0, -0.78, 0]);
-  part(ctx, bodyPivot, new THREE.TorusGeometry(0.92, 0.06, 8, 24), p.core, 'levitation_ring', [0, -1.62, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.66, 0.44, 1.12, 8), p.armor, 'cuirass', [0, 0.62, 0]);
+  // Flowing smooth 16-seg armored seraph robe skirt hovering above a double glowing suspension ring
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.56, 1.08, 1.62, 16, 1, true), p.cloth, 'seraph_skirt', [0, -0.78, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.62, 0.055, 8, 24), p.trim, 'seraph_sash', [0, 0.04, 0], [Math.PI / 2, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.94, 0.06, 10, 28), p.core, 'levitation_ring', [0, -1.62, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(1.16, 0.032, 8, 28), p.trim, 'levitation_outer_ring', [0, -1.64, 0], [Math.PI / 2, 0, 0]);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.68, 0.46, 1.14, 14), p.armor, 'cuirass', [0, 0.62, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.54, 0.08, 10, 24), p.trim, 'seraph_collar', [0, 1.2, 0], [Math.PI / 2 + 0.14, 0, 0]);
   const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.36, 1), p.core, 'kiln_heart', [0, 0.68, 0.5], [0, 0, 0], [0.85, 1.35, 0.55], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.04, 8, 24), p.rune, 'kiln_halo', [0, 0.68, 0.58], [0, 0, 0], [1, 1, 1], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.04, 10, 24), p.rune, 'kiln_halo', [0, 0.68, 0.58], [0, 0, 0], [1, 1, 1], true);
 
-  // Six sweeping articulated Flame-Blade Seraph Wings mounted on tailPivot (flaps/sways gently!)
+  // Six sweeping articulated Tapered Flame-Pinion Seraph Wings mounted on tailPivot (flaps/sways gently!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.05, -0.38);
   bodyPivot.add(tailPivot);
   for (const side of [-1, 1] as const) {
     for (let w = 0; w < 3; w++) {
-      const span = 1.65 - w * 0.24;
-      const yOff = 0.55 - w * 0.48;
+      const span = 1.72 - w * 0.24;
+      const yOff = 0.58 - w * 0.46;
       const zTilt = side * -(0.35 + w * 0.34);
-      part(ctx, tailPivot, new THREE.BoxGeometry(span, 0.24, 0.06), p.trim, `wing_rib_${side}_${w}`, [side * (0.55 + span * 0.42), yOff, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt]);
-      part(ctx, tailPivot, new THREE.BoxGeometry(span * 0.92, 0.11, 0.08), p.core, `wing_flame_${side}_${w}`, [side * (0.58 + span * 0.44), yOff - 0.14, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt], [1, 1, 1], true);
+      part(ctx, tailPivot, new THREE.SphereGeometry(0.14, 10, 8), p.trim, `wing_socket_${side}_${w}`, [side * 0.42, yOff + 0.06, -0.14 - w * 0.06]);
+      part(ctx, tailPivot, shieldPlate(span, 0.32 - w * 0.02, 0.055), p.trim, `wing_rib_${side}_${w}`, [side * (0.56 + span * 0.42), yOff, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt]);
+      part(ctx, tailPivot, shieldPlate(span * 0.94, 0.16, 0.07), p.core, `wing_flame_${side}_${w}`, [side * (0.6 + span * 0.44), yOff - 0.15, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt], [1, 1, 1], true);
     }
   }
 
-  // Veiled Iron Furnace-Mask Head + Orbiting Halo Crown
+  // Veiled Iron Furnace-Mask Head + Domed Crest + Orbiting Halo Crown
   const headPivot = new THREE.Group();
   headPivot.name = 'head_pivot';
   headPivot.position.set(0, 1.32, 0.04);
   bodyPivot.add(headPivot);
-  part(ctx, headPivot, new THREE.CylinderGeometry(0.24, 0.32, 0.56, 12), p.armor, 'furnace_mask', [0, 0.28, 0]);
-  part(ctx, headPivot, new THREE.BoxGeometry(0.065, 0.36, 0.08), p.core, 'mask_slit', [0, 0.28, 0.3], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.25, 0.33, 0.56, 14), p.armor, 'furnace_mask', [0, 0.28, 0]);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), p.trim, 'mask_crown_cap', [0, 0.54, 0]);
+  part(ctx, headPivot, new THREE.BoxGeometry(0.065, 0.36, 0.08), p.core, 'mask_slit', [0, 0.28, 0.31], [0, 0, 0], [1, 1, 1], true);
   const crownPivot = new THREE.Group();
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.54, -0.12);
   headPivot.add(crownPivot);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.58, 0.045, 8, 24), p.core, 'seraph_halo', [0, 0.1, 0], [0, 0, 0], [1, 1, 1], true);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.42, 0.035, 8, 20), p.trim, 'seraph_halo_inner', [0, 0.1, 0.02]);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.6, 0.045, 10, 28), p.core, 'seraph_halo', [0, 0.1, 0], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.42, 0.035, 8, 24), p.trim, 'seraph_halo_inner', [0, 0.1, 0.02]);
 
-  // Slender Armored Seraph Arms + Orbiting Censer (Left) & Blazing Sun-Spear (Right)
+  // Slender Armored Seraph Arms + Orbiting Astrolabe Censer (Left) & Blazing Sun-Spear (Right)
   const makeArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
     arm.position.set(side * 0.88, 1.12, 0);
     bodyPivot.add(arm);
-    part(ctx, arm, new THREE.ConeGeometry(0.38, 0.62, 10), p.trim, 'mantle_cap', [side * 0.1, 0.18, 0], [0, 0, side * -0.35]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.17, 0.14, 0.68, 10), p.armor, 'upper_arm', [side * 0.08, -0.36, 0]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.15, 0.18, 0.68, 10), p.dark, 'forearm', [side * 0.1, -0.96, 0.08], [-0.14, 0, 0]);
+    part(ctx, arm, new THREE.ConeGeometry(0.38, 0.62, 12), p.trim, 'mantle_cap', [side * 0.1, 0.18, 0], [0, 0, side * -0.35]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.17, 0.14, 0.68, 12), p.armor, 'upper_arm', [side * 0.08, -0.36, 0]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.15, 0.18, 0.68, 12), p.dark, 'forearm', [side * 0.1, -0.96, 0.08], [-0.14, 0, 0]);
     return arm;
   };
   const armLeft = makeArm(-1);
   const armRight = makeArm(1);
 
-  // Left-hand swinging Molten Thurible Censer
-  part(ctx, armLeft, new THREE.CylinderGeometry(0.025, 0.025, 0.72, 6), p.trim, 'censer_chain', [-0.12, -1.62, 0.14]);
-  part(ctx, armLeft, new THREE.OctahedronGeometry(0.28, 1), p.core, 'censer_orb', [-0.12, -2.02, 0.14], [0, 0, 0], [1, 1.25, 1], true);
+  // Left-hand swinging Double-Ringed Astrolabe Thurible Censer
+  part(ctx, armLeft, new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8), p.trim, 'censer_chain', [-0.12, -1.62, 0.14]);
+  part(ctx, armLeft, new THREE.TorusGeometry(0.34, 0.035, 8, 20), p.trim, 'censer_gyro_ring', [-0.12, -2.02, 0.14], [0.45, 0.3, 0]);
+  part(ctx, armLeft, new THREE.OctahedronGeometry(0.26, 1), p.core, 'censer_orb', [-0.12, -2.02, 0.14], [0, 0, 0], [1, 1.25, 1], true);
 
   // Right-hand Blazing 3.8m Sun-Spear
   const weaponPivot = new THREE.Group();
@@ -360,68 +366,80 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
 
   const { legLeft, legRight } = buildHeavyLegs(ctx, bodyPivot, p, 1.85, 0.42);
 
-  // Cathedral Vestments + Vertical Gilded Stole + Chest Reliquary Cage
-  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.76, 0.56, 1.24, 8), p.armor, 'torso', [0, 0.78, 0]);
-  part(ctx, bodyPivot, new THREE.BoxGeometry(0.42, 1.75, 0.09), p.cloth, 'front_stole', [0, -0.25, 0.48]);
-  part(ctx, bodyPivot, new THREE.BoxGeometry(0.46, 1.72, 0.06), p.trim, 'stole_trim', [0, -0.25, 0.46]);
+  // Smooth 14-seg Cathedral Vestments + Flared Cassock Skirt + Gilded Rib-Collar + Chest Reliquary
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.78, 0.56, 1.24, 14), p.armor, 'torso', [0, 0.78, 0]);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.56, 0.94, 1.48, 14, 1, true), p.cloth, 'cathedral_cassock', [0, -0.58, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.68, 0.085, 10, 24), p.trim, 'gothic_collar', [0, 1.38, 0], [Math.PI / 2 + 0.12, 0, 0]);
+  part(ctx, bodyPivot, shieldPlate(0.52, 1.66, 0.08), p.cloth, 'front_stole', [0, -0.22, 0.48]);
+  part(ctx, bodyPivot, shieldPlate(0.58, 1.72, 0.05), p.trim, 'stole_trim', [0, -0.22, 0.44]);
   const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'reliquary_heart', [0, 0.9, 0.56], [0, 0, 0], [0.9, 1.3, 0.52], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.46, 0.045, 8, 24), p.rune, 'reliquary_ring', [0, 0.9, 0.64], [0, 0, 0], [1, 1, 1], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.46, 0.048, 10, 24), p.rune, 'reliquary_ring', [0, 0.9, 0.64], [0, 0, 0], [1, 1, 1], true);
 
   // Flowing Cathedral Vestment Cape
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.38, -0.44);
   bodyPivot.add(tailPivot);
-  part(ctx, tailPivot, shieldPlate(1.24, 2.35, 0.05), p.cloth, 'vestment_cape', [0, -1.16, -0.14], [0.14, 0, 0]);
+  part(ctx, tailPivot, shieldPlate(1.28, 2.35, 0.05), p.cloth, 'vestment_cape', [0, -1.16, -0.14], [0.14, 0, 0]);
 
-  // Tall Pointed Gilded Choir-Mitre Helm + 12-Spoke Stained-Glass Sunburst Halo
+  // Sculpted Twin-Peaked Gilded Choir-Mitre Helm + 12-Spoke Stained-Glass Sunburst Halo
   const headPivot = new THREE.Group();
   headPivot.name = 'head_pivot';
   headPivot.position.set(0, 1.54, 0.04);
   bodyPivot.add(headPivot);
-  part(ctx, headPivot, new THREE.CylinderGeometry(0.26, 0.32, 0.52, 8), p.armor, 'mitre_base', [0, 0.26, 0]);
-  part(ctx, headPivot, new THREE.ConeGeometry(0.3, 0.92, 4), p.trim, 'choir_mitre', [0, 0.92, 0], [0, Math.PI / 4, 0], [0.82, 1, 1.1]);
-  part(ctx, headPivot, new THREE.BoxGeometry(0.3, 0.06, 0.06), p.core, 'inquisitor_eyes', [0, 0.3, 0.32], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.27, 0.33, 0.52, 14), p.armor, 'mitre_base', [0, 0.26, 0]);
+  part(ctx, headPivot, new THREE.TorusGeometry(0.3, 0.045, 8, 20), p.trim, 'mitre_brow_band', [0, 0.48, 0], [Math.PI / 2, 0, 0]);
+  part(ctx, headPivot, shieldPlate(0.54, 0.94, 0.14), p.trim, 'choir_mitre_front', [0, 0.92, 0.14], [-0.08, 0, 0]);
+  part(ctx, headPivot, shieldPlate(0.5, 0.88, 0.12), p.armor, 'choir_mitre_back', [0, 0.9, -0.14], [0.08, 0, 0]);
+  part(ctx, headPivot, new THREE.OctahedronGeometry(0.11, 0), p.core, 'mitre_gem', [0, 0.78, 0.24], [0, 0, 0], [0.9, 1.4, 0.45], true);
+  part(ctx, headPivot, new THREE.BoxGeometry(0.32, 0.06, 0.06), p.core, 'inquisitor_eyes', [0, 0.3, 0.33], [0, 0, 0], [1, 1, 1], true);
 
   const crownPivot = new THREE.Group();
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.52, -0.22);
   headPivot.add(crownPivot);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.84, 0.055, 8, 28), p.trim, 'sunburst_ring', [0, 0.16, 0]);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.72, 0.03, 6, 24), p.core, 'sunburst_glow', [0, 0.16, -0.02], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.86, 0.055, 10, 28), p.trim, 'sunburst_ring', [0, 0.16, 0]);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.72, 0.032, 8, 24), p.core, 'sunburst_glow', [0, 0.16, -0.02], [0, 0, 0], [1, 1, 1], true);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    const len = i % 2 === 0 ? 0.42 : 0.24;
-    const r = 0.84 + len * 0.45;
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, len, 4), i % 2 === 0 ? p.trim : p.core, `halo_ray_${i}`, [Math.sin(a) * r, 0.16 + Math.cos(a) * r, 0], [0, 0, -a], [1, 1, 1], i % 2 !== 0);
+    const len = i % 2 === 0 ? 0.44 : 0.26;
+    const r = 0.86 + len * 0.45;
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.052, len, 6), i % 2 === 0 ? p.trim : p.core, `halo_ray_${i}`, [Math.sin(a) * r, 0.16 + Math.cos(a) * r, 0], [0, 0, -a], [1, 1, 1], i % 2 !== 0);
   }
 
-  // Arms + Colossal Abbey Bell-Greathammer
+  // Smooth 12-seg Armored Cathedral Arms + Left Sanctuary Thurible Bell + Right Abbey Bell-Greathammer
   const makeArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
     arm.position.set(side * 0.98, 1.3, 0);
     bodyPivot.add(arm);
-    part(ctx, arm, shieldPlate(0.68, 0.62, 0.16), p.trim, 'mantle_plate', [side * 0.14, 0.14, 0], [0, side * 0.3, side * -0.4]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.22, 0.18, 0.72, 7), p.armor, 'upper_arm', [side * 0.12, -0.38, 0]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.19, 0.23, 0.72, 7), p.dark, 'forearm', [side * 0.14, -1.04, 0.08], [-0.14, 0, 0]);
+    part(ctx, arm, shieldPlate(0.72, 0.64, 0.16), p.trim, 'mantle_plate', [side * 0.14, 0.14, 0], [0, side * 0.3, side * -0.4]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.22, 0.18, 0.72, 12), p.armor, 'upper_arm', [side * 0.12, -0.38, 0]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.19, 0.23, 0.72, 12), p.dark, 'forearm', [side * 0.14, -1.04, 0.08], [-0.14, 0, 0]);
+    part(ctx, arm, new THREE.BoxGeometry(0.28, 0.28, 0.28), p.trim, 'gauntlet', [side * 0.14, -1.42, 0.14]);
     return arm;
   };
   const armLeft = makeArm(-1);
   const armRight = makeArm(1);
+
+  // Left-hand swinging Sanctuary Bell-Censer on gold chain
+  part(ctx, armLeft, new THREE.CylinderGeometry(0.025, 0.025, 0.64, 8), p.trim, 'bell_censer_chain', [-0.14, -1.78, 0.18]);
+  part(ctx, armLeft, new THREE.CylinderGeometry(0.14, 0.28, 0.38, 14), p.trim, 'sanctuary_bell', [-0.14, -2.24, 0.18]);
+  part(ctx, armLeft, new THREE.SphereGeometry(0.12, 10, 8), p.core, 'sanctuary_bell_core', [-0.14, -2.44, 0.18], [0, 0, 0], [1, 1, 1], true);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'weapon_pivot';
   weaponPivot.position.set(0.14, -1.46, 0.2);
   weaponPivot.rotation.set(Math.PI * 0.42, 0, -0.06);
   armRight.add(weaponPivot);
-  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.065, 0.075, 3.35, 7), p.dark, 'hammer_haft', [0, 1.05, 0]);
-  // Twin resonant Abbey Bell hammer heads
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.065, 0.075, 3.35, 10), p.dark, 'hammer_haft', [0, 1.05, 0]);
+  // Twin smooth 16-seg resonant Abbey Bell hammer heads with acoustic bronze rims
   for (const s of [-1, 1] as const) {
-    part(ctx, weaponPivot, new THREE.CylinderGeometry(0.28, 0.46, 0.64, 10), p.trim, `bell_head_${s}`, [s * 0.44, 2.38, 0], [0, 0, s * -Math.PI / 2]);
-    part(ctx, weaponPivot, new THREE.SphereGeometry(0.16, 8, 8), p.core, `bell_clapper_${s}`, [s * 0.78, 2.38, 0], [0, 0, 0], [1, 1, 1], true);
+    part(ctx, weaponPivot, new THREE.CylinderGeometry(0.28, 0.48, 0.66, 16), p.trim, `bell_head_${s}`, [s * 0.44, 2.38, 0], [0, 0, s * -Math.PI / 2]);
+    part(ctx, weaponPivot, new THREE.TorusGeometry(0.47, 0.048, 8, 22), p.armor, `bell_rim_${s}`, [s * 0.76, 2.38, 0], [0, Math.PI / 2, 0]);
+    part(ctx, weaponPivot, new THREE.SphereGeometry(0.17, 10, 8), p.core, `bell_clapper_${s}`, [s * 0.8, 2.38, 0], [0, 0, 0], [1, 1, 1], true);
   }
-  part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.24, 0), p.trim, 'bell_finial', [0, 2.86, 0]);
+  part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.24, 0), p.trim, 'bell_finial', [0, 2.88, 0]);
 
   return {
     root, bodyPivot, headPivot, crownPivot, armLeft, armRight, weaponPivot, legLeft, legRight, tailPivot,

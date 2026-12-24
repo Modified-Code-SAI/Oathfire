@@ -382,8 +382,8 @@ export class CampaignStore {
     return upgraded;
   }
 
-  /** Melts all unequipped, unlocked Common (and optionally Uncommon) relics into Ember Shards & Sunfire Ore in one stroke. */
-  salvageLowRarity(maxRarity: 'common' | 'uncommon' = 'common'): { count: number; shards: number; ore: number } {
+  /** Melts all unequipped, unlocked relics at or below `maxRarity` into Ember Shards & Sunfire Ore in one stroke. */
+  salvageLowRarity(maxRarity: 'common' | 'uncommon' | 'rare' = 'common'): { count: number; shards: number; ore: number } {
     const cap = rarityIndex(maxRarity);
     const equippedIds = new Set(Object.values(this.state.equipped).filter(Boolean));
     const targets = this.state.inventory.filter(

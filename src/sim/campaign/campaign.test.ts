@@ -25,6 +25,7 @@ import {
   defaultCampaignSave,
   equipRelic,
   evaluateMissionStars,
+  evaluateParMedal,
   forgeUpgradeCost,
   heroMasteryOf,
   instantiateRelic,
@@ -358,6 +359,12 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
 
     combo.onDamaged(true);
     expect(combo.snapshot().score).toBeLessThan(snap.score);
+
+    expect(evaluateParMedal(null, 300)).toBeNull();
+    expect(evaluateParMedal(180, 300)).toBe('gold');
+    expect(evaluateParMedal(270, 300)).toBe('silver');
+    expect(evaluateParMedal(380, 300)).toBe('bronze');
+    expect(evaluateParMedal(500, 300)).toBeNull();
     combo.step(10);
     expect(combo.snapshot().rank).toBe('D');
     expect(combo.snapshot().peakRank).toBe('OATHBOUND');
