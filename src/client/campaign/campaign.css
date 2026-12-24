@@ -3117,6 +3117,16 @@
   font: 500 0.82em/1.35 var(--body);
   color: #e6dac8;
 }
+.cmp-pop.execute {
+  color: #ff6b82;
+  font-size: 1.32em;
+  text-shadow: 0 2px 0 #1b060c, 0 0 18px rgba(255, 64, 98, 0.92);
+}
+.cmp-pop.ward {
+  color: #8ee6ff;
+  font-size: 1.08em;
+  text-shadow: 0 2px 0 #091820, 0 0 14px rgba(102, 224, 255, 0.85);
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {

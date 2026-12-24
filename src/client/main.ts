@@ -3234,12 +3234,37 @@ const start = async (): Promise<void> => {
         raidHud.showCue(ev.kind);
         raidHud.dismissPrompt('detonate');
         shake(0.26);
+        const cmpPwr = session.config.campaign?.power;
+        if (byMe(ev.source) && cmpPwr && cmpPwr.detonationRefund > 0) {
+          wpProj.set(ev.pos.x, ev.pos.y + 2.2, ev.pos.z).project(gfx.camera);
+          if (wpProj.z <= 1) {
+            campaignHud.spawnHitPopup(
+              (wpProj.x * 0.5 + 0.5) * gfx.width,
+              (-wpProj.y * 0.5 + 0.5) * gfx.height,
+              `IGNITION -${Math.round(cmpPwr.detonationRefund * 100)}% CD!`,
+              'weakpoint',
+            );
+          }
+        }
       }
     } else if (ev.type === 'oathstep' && ev.unit === hero.id) {
       raidHud.showCue('oathstep');
       raidHud.dismissPrompt('dodge');
       combo.record('oathstep');
       burst(0xffe6a3, 0.25);
+      const cmpPwr = session.config.campaign?.power;
+      if (cmpPwr && cmpPwr.shieldOnOathstep > 0) {
+        dopamineAudio.playCritPing(true);
+        wpProj.set(hero.pos.x, hero.pos.y + 2.1, hero.pos.z).project(gfx.camera);
+        if (wpProj.z <= 1) {
+          campaignHud.spawnHitPopup(
+            (wpProj.x * 0.5 + 0.5) * gfx.width,
+            (-wpProj.y * 0.5 + 0.5) * gfx.height,
+            `OATHSTEP WARD +${cmpPwr.shieldOnOathstep}!`,
+            'ward',
+          );
+        }
+      }
     } else if (ev.type === 'staggerBreak') {
       shake(0.32);
     } else if (ev.type === 'phoenixVow' && ev.unit === hero.id) {
@@ -3280,11 +3305,14 @@ const start = async (): Promise<void> => {
                 const sx = (wpProj.x * 0.5 + 0.5) * gfx.width;
                 const sy = (-wpProj.y * 0.5 + 0.5) * gfx.height;
                 const dmg = Math.round(ev.amount);
+                const cmpPwr = session.config.campaign?.power;
+                const isExecute =
+                  Boolean(isBossTarget && rv?.boss.alive && rv.boss.maxHp > 0 && rv.boss.hp / rv.boss.maxHp <= 0.35 && cmpPwr && cmpPwr.executeBonus > 0);
                 campaignHud.spawnHitPopup(
                   sx,
                   sy,
-                  ev.weakpoint ? `WEAKPOINT ${dmg}!` : `CRIT ${dmg}!`,
-                  ev.weakpoint ? 'weakpoint' : 'crit',
+                  isExecute ? `EXECUTE ${dmg}!` : ev.weakpoint ? `WEAKPOINT ${dmg}!` : `CRIT ${dmg}!`,
+                  isExecute ? 'execute' : ev.weakpoint ? 'weakpoint' : 'crit',
                 );
               }
             }

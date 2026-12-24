@@ -91,6 +91,7 @@ let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
+let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' = 'all';
 let justTemperedUid: string | null = null;
 let attuneOpenUid: string | null = null;
 const expandedChronicles = new Set<string>();
@@ -551,9 +552,34 @@ export const renderForgePage = (
           })
           .join('')}
       </div>
-      <h3 class="chronicle-sec-title" style="margin-top:0.85em">Story Boss Bestiary (12 Encounters)</h3>
+      ${(() => {
+        const needStars = CAMPAIGN_CHAPTERS.filter((ch) => (save.chapters[ch.id]?.bestStars ?? 0) < 3).length;
+        const needGold = CAMPAIGN_CHAPTERS.filter((ch) => {
+          const rec = save.chapters[ch.id]!;
+          return rec.clears === 0 || evaluateParMedal(rec.bestTimeSec, ch.starParSec) !== 'gold';
+        }).length;
+        const needM20 = CAMPAIGN_CHAPTERS.filter((ch) => (save.chapters[ch.id]?.bestMythicKey ?? 0) < 20).length;
+        const filteredChapters = CAMPAIGN_CHAPTERS.filter((ch) => {
+          const rec = save.chapters[ch.id]!;
+          if (bestiaryFilter === 'stars') return rec.bestStars < 3;
+          if (bestiaryFilter === 'gold') return rec.clears === 0 || evaluateParMedal(rec.bestTimeSec, ch.starParSec) !== 'gold';
+          if (bestiaryFilter === 'mythic20') return rec.bestMythicKey < 20;
+          return true;
+        });
+        return `<div class="chronicle-sec-row" style="margin-top:0.85em">
+        <h3 class="chronicle-sec-title" style="margin:0">Story Boss Bestiary (${filteredChapters.length}/12 Encounters)</h3>
+        <div class="vault-filters" role="tablist" aria-label="Filter Bestiary by Mastery Goal">
+          <button type="button" data-bfilter="all" class="${bestiaryFilter === 'all' ? 'on' : ''}">All (12)</button>
+          <button type="button" data-bfilter="stars" class="${bestiaryFilter === 'stars' ? 'on' : ''}">Needs 3★ (${needStars})</button>
+          <button type="button" data-bfilter="gold" class="${bestiaryFilter === 'gold' ? 'on' : ''}">Needs Gold Par (${needGold})</button>
+          <button type="button" data-bfilter="mythic20" class="${bestiaryFilter === 'mythic20' ? 'on' : ''}">Needs M+20 (${needM20})</button>
+        </div>
+      </div>
       <div class="chronicle-grid">
-        ${CAMPAIGN_CHAPTERS.map((ch) => {
+        ${
+          filteredChapters.length === 0
+            ? `<p class="relic-meta" style="grid-column:1/-1;margin:0.4em 0">&#9733; Every encounter in this Mastery category is 100% conquered — Sovereign Perfection!</p>`
+            : filteredChapters.map((ch) => {
           const rec = save.chapters[ch.id]!;
           const trophy = RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId];
           const accent = `#${ch.boss.accentHex.toString(16).padStart(6, '0')}`;
@@ -591,8 +617,10 @@ export const renderForgePage = (
               <span class="bd-actions">${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
             </div>
           </article>`;
-        }).join('')}
+        }).join('')
+        }
       </div>`;
+      })()}`;
   };
 
   container.innerHTML = `
@@ -632,6 +660,13 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-vfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       vaultSlotFilter = btn.dataset.vfilter as 'all' | RelicSlot;
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-bfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      bestiaryFilter = btn.dataset.bfilter as 'all' | 'stars' | 'gold' | 'mythic20';
       renderForgePage(container, store, cb);
     });
   });

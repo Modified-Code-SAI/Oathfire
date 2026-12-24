@@ -230,8 +230,13 @@ export class CampaignHudOverlay {
     this.hideVictory();
   }
 
-  /** Spawns a lightweight 3D-projected floating combat impact callout (PRD Crit, Weakpoint, Stagger Break). */
-  spawnHitPopup(x: number, y: number, text: string, kind: 'crit' | 'weakpoint' | 'stagger' = 'crit'): void {
+  /** Spawns a lightweight 3D-projected floating combat impact callout (PRD Crit, Weakpoint, Execute, Order Proc). */
+  spawnHitPopup(
+    x: number,
+    y: number,
+    text: string,
+    kind: 'crit' | 'weakpoint' | 'stagger' | 'execute' | 'ward' = 'crit',
+  ): void {
     const el = document.createElement('div');
     el.className = `cmp-pop ${kind}`;
     const jitterX = (((this.popupSeq++ * 37) % 5) - 2) * 14;
