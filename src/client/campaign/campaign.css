@@ -2239,6 +2239,107 @@
 .chest-pity span.hot.mythic { color: #ff7c92; }
 .loot-card.salvaged { opacity: 0.52; filter: grayscale(0.55); }
 
+/* 3-Slot Buildcraft Loadout Armory Bar (Hearth Forge & War Table Switcher) */
+.armory-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.42em;
+  margin-bottom: 0.55em;
+}
+.armory-slot {
+  display: flex;
+  align-items: stretch;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(16, 12, 22, 0.9);
+  border: 1px solid rgba(217, 180, 90, 0.28);
+}
+.armory-slot.active {
+  border-color: #ffcf6e;
+  background: linear-gradient(165deg, rgba(108, 60, 22, 0.85), rgba(20, 13, 20, 0.94));
+  box-shadow: 0 0 14px rgba(255, 174, 54, 0.28);
+}
+.armory-slot.empty { opacity: 0.78; }
+.armory-equip {
+  flex: 1;
+  min-width: 0;
+  padding: 0.34em 0.45em;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  background: transparent;
+  border: none;
+  color: #f4ebd8;
+  cursor: pointer;
+  font: 700 0.72em var(--body);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.armory-equip:disabled { cursor: default; color: var(--cmp-muted); }
+.armory-equip em {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-family: var(--display);
+  color: #ffcf6e;
+  font-size: 0.96em;
+}
+.armory-equip span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.armory-equip b { color: #ffe6a3; font-size: 0.95em; }
+.armory-save {
+  padding: 0 0.52em;
+  cursor: pointer;
+  border: none;
+  border-left: 1px solid rgba(217, 180, 90, 0.26);
+  background: rgba(217, 180, 90, 0.12);
+  color: #ffe299;
+  font: 800 0.66em var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: background 0.12s;
+}
+.armory-save:hover { background: rgba(255, 178, 64, 0.28); color: #fff8e6; }
+
+.war-loadout-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.38em;
+  padding: 0.36em 0.55em;
+  border-radius: 4px;
+  background: rgba(16, 12, 22, 0.82);
+  border: 1px solid rgba(217, 180, 90, 0.24);
+}
+.wls-lbl {
+  font: 800 0.68em var(--body);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--cmp-muted);
+  margin-right: 0.2em;
+}
+.wls-btn {
+  padding: 0.26em 0.56em;
+  cursor: pointer;
+  border-radius: 3px;
+  border: 1px solid rgba(217, 180, 90, 0.32);
+  background: rgba(26, 20, 32, 0.88);
+  color: #e6dcc8;
+  font: 700 0.72em var(--body);
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.12s, background 0.12s;
+}
+.wls-btn b { color: #ffcf6e; margin-left: 0.25em; }
+.wls-btn.on {
+  border-color: #ffcf6e;
+  background: linear-gradient(180deg, rgba(140, 74, 24, 0.9), rgba(64, 34, 14, 0.94));
+  color: #fff6df;
+}
+.wls-btn:hover { border-color: #ffcf6e; }
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

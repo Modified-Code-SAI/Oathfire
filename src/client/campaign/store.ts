@@ -17,11 +17,13 @@ import {
   RELIC_SLOTS,
   STAR_MILESTONES,
   type TalentId,
+  applyBuildLoadout,
   bestRelicInSlot,
   claimOathBounty,
   claimOathDeed,
   claimStarMilestone,
   cleanCampaignSave,
+  clearBuildLoadout,
   craftChestAtForge,
   defaultCampaignSave,
   equipRelic,
@@ -34,6 +36,7 @@ import {
   recordBountyProgress,
   respecTalents,
   salvageRelicItem,
+  saveBuildLoadout,
   settleChapterVictory,
   spentTalentPoints,
   temperRelic,
@@ -224,6 +227,20 @@ export class CampaignStore {
 
   respec(): void {
     this.commit(respecTalents(this.state));
+  }
+
+  saveLoadout(slotIndex: number, customName?: string): void {
+    this.commit(saveBuildLoadout(this.state, slotIndex, customName));
+  }
+
+  applyLoadout(slotIndex: number): boolean {
+    const res = applyBuildLoadout(this.state, slotIndex);
+    if (res.applied) this.commit(res.save);
+    return res.applied;
+  }
+
+  clearLoadout(slotIndex: number): void {
+    this.commit(clearBuildLoadout(this.state, slotIndex));
   }
 
   equip(uid: string): void {

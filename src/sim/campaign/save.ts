@@ -29,12 +29,14 @@ import {
   canInvestTalent,
   computeCampaignPower,
   levelFromXp,
+  totalTalentPointsForLevel,
 } from './progression';
 import {
   CRAFT_CHEST_COSTS,
   type ChestOpenResult,
   type PityState,
   RELIC_RARITIES,
+  RELIC_SETS,
   RELIC_SLOTS,
   RELIC_TEMPLATE_BY_ID,
   type RelicItem,
@@ -50,6 +52,14 @@ import {
 
 export const CAMPAIGN_SAVE_VERSION = 1;
 export const MAX_INVENTORY_ITEMS = 120;
+export const MAX_BUILD_LOADOUTS = 3;
+
+export interface BuildLoadout {
+  readonly name: string;
+  readonly equipped: Partial<Record<RelicSlot, string>>;
+  readonly talents: Partial<Record<TalentId, number>>;
+  readonly savedPower: number;
+}
 
 export interface ChapterRecord {
   unlocked: boolean;
@@ -103,6 +113,8 @@ export interface CampaignSave {
   mythicKeyUnlocked: number;
   selectedMythicKey: number;
   heroMastery: Record<string, HeroMasteryRecord>;
+  loadouts: Array<BuildLoadout | null>;
+  activeLoadout: number | null;
   totalKills: number;
   bossesSlain: number;
   highestCombo: number;
@@ -166,6 +178,8 @@ export const defaultCampaignSave = (): CampaignSave => {
     mythicKeyUnlocked: 1,
     selectedMythicKey: 0,
     heroMastery: {},
+    loadouts: [null, null, null],
+    activeLoadout: null,
     totalKills: 0,
     bossesSlain: 0,
     highestCombo: 0,
@@ -669,7 +683,114 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
     }
   }
 
+  const maxPts = totalTalentPointsForLevel(levelFromXp(out.xp).level);
+  const byUid = new Map(out.inventory.map((i) => [i.uid, i]));
+  out.loadouts = [null, null, null];
+  if (Array.isArray(raw.loadouts)) {
+    for (let idx = 0; idx < MAX_BUILD_LOADOUTS; idx++) {
+      const entry = raw.loadouts[idx];
+      if (!isObject(entry)) continue;
+      const nameRaw = typeof entry.name === 'string' ? entry.name.trim().slice(0, 28) : '';
+      const name = nameRaw || `Loadout ${['I', 'II', 'III'][idx]}`;
+      const eq: Partial<Record<RelicSlot, string>> = {};
+      if (isObject(entry.equipped)) {
+        for (const slot of RELIC_SLOTS) {
+          const uid = entry.equipped[slot];
+          if (typeof uid === 'string') {
+            const match = byUid.get(uid);
+            if (match && match.slot === slot) eq[slot] = uid;
+          }
+        }
+      }
+      const tals: Partial<Record<TalentId, number>> = {};
+      let spent = 0;
+      if (isObject(entry.talents)) {
+        for (const tid of TALENT_IDS) {
+          const rk = Math.min(3, wholeUpTo(entry.talents[tid], 3));
+          if (rk > 0 && spent + rk <= maxPts) {
+            tals[tid] = rk;
+            spent += rk;
+          }
+        }
+      }
+      const savedPower = wholeUpTo(entry.savedPower, 99999);
+      out.loadouts[idx] = { name, equipped: eq, talents: tals, savedPower };
+    }
+  }
+  out.activeLoadout =
+    typeof raw.activeLoadout === 'number' &&
+    Number.isInteger(raw.activeLoadout) &&
+    raw.activeLoadout >= 0 &&
+    raw.activeLoadout < MAX_BUILD_LOADOUTS &&
+    out.loadouts[raw.activeLoadout] !== null
+      ? raw.activeLoadout
+      : null;
+
   return out;
+};
+
+/** Snapshots current equipped Relics & Oath Talents into Armory Loadout slot `0..2`. */
+export const saveBuildLoadout = (save: CampaignSave, slotIndex: number, customName?: string): CampaignSave => {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_BUILD_LOADOUTS) return save;
+  const next = cleanCampaignSave(save);
+  const power = powerProfileOf(next);
+  let autoName = `Loadout ${['I', 'II', 'III'][slotIndex]}`;
+  const topSet = power.activeSets.find((s) => s.fourPiece) ?? power.activeSets[0];
+  if (topSet) {
+    autoName = RELIC_SETS[topSet.setId].name.split(' ')[0]!;
+  }
+  const cleanName = (customName ?? '').trim().slice(0, 28) || autoName;
+  next.loadouts[slotIndex] = {
+    name: cleanName,
+    equipped: { ...next.equipped },
+    talents: { ...next.talents },
+    savedPower: power.powerScore,
+  };
+  next.activeLoadout = slotIndex;
+  return next;
+};
+
+/** Equips all still-owned Relics & restores legal Oath Talents from Armory Loadout slot `0..2`. */
+export const applyBuildLoadout = (save: CampaignSave, slotIndex: number): { save: CampaignSave; applied: boolean } => {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_BUILD_LOADOUTS) {
+    return { save, applied: false };
+  }
+  const next = cleanCampaignSave(save);
+  const preset = next.loadouts[slotIndex];
+  if (!preset) return { save, applied: false };
+  const byUid = new Map(next.inventory.map((i) => [i.uid, i]));
+  const eq: Partial<Record<RelicSlot, string>> = {};
+  for (const slot of RELIC_SLOTS) {
+    const uid = preset.equipped[slot];
+    if (uid) {
+      const match = byUid.get(uid);
+      if (match && match.slot === slot) eq[slot] = uid;
+    }
+  }
+  const maxPts = totalTalentPointsForLevel(levelFromXp(next.xp).level);
+  const tals: Partial<Record<TalentId, number>> = {};
+  let spent = 0;
+  for (const tid of TALENT_IDS) {
+    const rk = Math.min(3, Math.max(0, Math.floor(preset.talents[tid] ?? 0)));
+    if (rk > 0 && spent + rk <= maxPts) {
+      tals[tid] = rk;
+      spent += rk;
+    }
+  }
+  next.equipped = eq;
+  next.talents = tals;
+  next.activeLoadout = slotIndex;
+  const freshPwr = powerProfileOf(next).powerScore;
+  next.loadouts[slotIndex] = { ...preset, savedPower: freshPwr };
+  return { save: next, applied: true };
+};
+
+export const clearBuildLoadout = (save: CampaignSave, slotIndex: number): CampaignSave => {
+  if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex >= MAX_BUILD_LOADOUTS) return save;
+  const next = cleanCampaignSave(save);
+  next.loadouts[slotIndex] = null;
+  if (next.activeLoadout === slotIndex) next.activeLoadout = null;
+  return next;
 };
 
 const MASTERY_TITLES: readonly string[] = [

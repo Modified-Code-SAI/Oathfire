@@ -114,6 +114,23 @@ export const renderForgePage = (
     <div class="forge-layout">
       <div class="forge-card">
         <h3>Equipped Oath Relics &amp; Stats</h3>
+        <div class="armory-bar" aria-label="Buildcraft Loadout Armory">
+          ${[0, 1, 2]
+            .map((idx) => {
+              const roman = ['I', 'II', 'III'][idx]!;
+              const preset = save.loadouts[idx];
+              const isActive = save.activeLoadout === idx && preset !== null;
+              return `<div class="armory-slot${isActive ? ' active' : ''}${preset ? '' : ' empty'}">
+                <button type="button" class="armory-equip" data-loadout-apply="${idx}"${preset ? '' : ' disabled'} title="${preset ? `Equip ${esc(preset.name)} Relics & Talents` : 'Save your current build here first'}">
+                  <em>${roman}</em>
+                  <span>${preset ? esc(preset.name) : 'Empty Slot'}</span>
+                  ${preset ? `<b>${preset.savedPower}</b>` : ''}
+                </button>
+                <button type="button" class="armory-save" data-loadout-save="${idx}" title="Save current Equipped Relics & Talents into Loadout ${roman}">Save</button>
+              </div>`;
+            })
+            .join('')}
+        </div>
         <div class="stat-strip">
           <div class="stat-cell"><span>Power</span><b>${Math.round(power.damageMult * 100)}%</b></div>
           <div class="stat-cell"><span>Bonus HP</span><b>+${power.maxHpBonus}</b></div>
@@ -419,6 +436,23 @@ export const renderForgePage = (
     btn.addEventListener('click', () => {
       vaultSlotFilter = btn.dataset.vfilter as 'all' | RelicSlot;
       renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-loadout-save]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.saveLoadout(Number(btn.dataset.loadoutSave));
+      cb.onForgeSound?.('temper');
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-loadout-apply]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.applyLoadout(Number(btn.dataset.loadoutApply))) {
+        cb.onForgeSound?.('equip');
+        renderForgePage(container, store, cb);
+      }
     });
   });
 

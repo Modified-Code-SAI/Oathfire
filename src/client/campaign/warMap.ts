@@ -358,6 +358,21 @@ export const renderWarMapPage = (
               : ''
           }
 
+          ${
+            save.loadouts.some((l) => l !== null)
+              ? `<div class="war-loadout-strip" aria-label="Quick Build Loadout Switcher">
+                  <span class="wls-lbl">Build</span>
+                  ${save.loadouts
+                    .map((l, idx) =>
+                      l
+                        ? `<button type="button" class="wls-btn${save.activeLoadout === idx ? ' on' : ''}" data-war-loadout="${idx}" title="Equip Loadout ${['I', 'II', 'III'][idx]}: ${esc(l.name)} (PWR ${l.savedPower})">${['I', 'II', 'III'][idx]} &middot; ${esc(l.name)} <b>${l.savedPower}</b></button>`
+                        : '',
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+
           <div class="war-launch-row">
             <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
               ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
@@ -465,5 +480,14 @@ export const renderWarMapPage = (
 
   container.querySelector<HTMLButtonElement>('[data-hero-custom]')?.addEventListener('click', () => {
     cb.hero?.onCustomize();
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-war-loadout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (store.applyLoadout(Number(btn.dataset.warLoadout))) {
+        cb.onWarSound?.('select');
+        renderWarMapPage(container, store, cb);
+      }
+    });
   });
 };

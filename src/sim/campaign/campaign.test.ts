@@ -11,12 +11,14 @@ import {
   RELIC_TEMPLATES,
   STAR_MILESTONES,
   TALENT_IDS,
+  applyBuildLoadout,
   armorMitigation,
   awardCampaignXp,
   campaignLayoutFor,
   canInvestTalent,
   claimStarMilestone,
   cleanCampaignSave,
+  clearBuildLoadout,
   computeCampaignPower,
   craftChestAtForge,
   defaultCampaignSave,
@@ -32,6 +34,7 @@ import {
   relicScoreOf,
   respecTalents,
   salvageRelicItem,
+  saveBuildLoadout,
   settleChapterVictory,
   stepPrdProc,
   temperRelic,
@@ -267,6 +270,32 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     const roundTrip = cleanCampaignSave(JSON.parse(JSON.stringify(save)));
     expect(totalCampaignStars(roundTrip)).toBe(36);
     expect(powerProfileOf(roundTrip).powerScore).toBe(powerProfileOf(save).powerScore);
+
+    // Save Build Loadout I (Flame talents + weapon), swap to Stone talents, save Loadout II, then swap back to I!
+    save = saveBuildLoadout(save, 0, 'Flame DPS');
+    expect(save.loadouts[0]?.name).toBe('Flame DPS');
+    expect(save.activeLoadout).toBe(0);
+
+    save = respecTalents(save);
+    save = investTalent(save, 'temperedPlate');
+    save = saveBuildLoadout(save, 1, 'Bastion');
+    expect(save.talents.temperedPlate).toBe(1);
+    expect(save.talents.emberstrike).toBeUndefined();
+
+    const restored = applyBuildLoadout(save, 0);
+    expect(restored.applied).toBe(true);
+    save = restored.save;
+    expect(save.talents.emberstrike).toBe(1);
+    expect(save.talents.temperedPlate).toBeUndefined();
+    expect(save.activeLoadout).toBe(0);
+
+    // Round-trip serialization preserves loadouts & clearBuildLoadout cleans slot cleanly
+    const roundTrip2 = cleanCampaignSave(JSON.parse(JSON.stringify(save)));
+    expect(roundTrip2.loadouts[0]?.name).toBe('Flame DPS');
+    expect(roundTrip2.loadouts[1]?.name).toBe('Bastion');
+    const cleared = clearBuildLoadout(roundTrip2, 0);
+    expect(cleared.loadouts[0]).toBeNull();
+    expect(cleared.activeLoadout).toBeNull();
 
     save = respecTalents(save);
     expect(save.talents.emberstrike).toBeUndefined();
