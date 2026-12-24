@@ -106,7 +106,7 @@ let vaultSearchQuery = '';
 let vaultUpgradesOnly = false;
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let salvageTierThreshold: 'common' | 'uncommon' | 'rare' = 'uncommon';
-let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' = 'all';
+let bestiaryFilter: 'all' | 'stars' | 'gold' | 'mythic20' | 'trophy' = 'all';
 let justTemperedUid: string | null = null;
 let attuneOpenUid: string | null = null;
 let inscribeOpenUid: string | null = null;
@@ -667,6 +667,9 @@ export const renderForgePage = (
           .join('')}
       </div>
       ${(() => {
+        const ownedTemplates = new Set(save.inventory.map((it) => it.templateId));
+        const trophiesOwned = CAMPAIGN_CHAPTERS.filter((ch) => ownedTemplates.has(ch.boss.trophyRelicTemplateId)).length;
+        const needTrophy = CAMPAIGN_CHAPTERS.length - trophiesOwned;
         const needStars = CAMPAIGN_CHAPTERS.filter((ch) => (save.chapters[ch.id]?.bestStars ?? 0) < 3).length;
         const needGold = CAMPAIGN_CHAPTERS.filter((ch) => {
           const rec = save.chapters[ch.id]!;
@@ -678,6 +681,7 @@ export const renderForgePage = (
           if (bestiaryFilter === 'stars') return rec.bestStars < 3;
           if (bestiaryFilter === 'gold') return rec.clears === 0 || evaluateParMedal(rec.bestTimeSec, ch.starParSec) !== 'gold';
           if (bestiaryFilter === 'mythic20') return rec.bestMythicKey < 20;
+          if (bestiaryFilter === 'trophy') return !ownedTemplates.has(ch.boss.trophyRelicTemplateId);
           return true;
         });
         const rush = store.bossRushSummary();
@@ -686,10 +690,12 @@ export const renderForgePage = (
           rush.rushedCount > 0
             ? `<em class="rush-pb-chip" title="Aggregate Boss Rush Speedrun Split across ${rush.rushedCount} of 12 Story Bosses">${rush.allComplete ? '&#9733; ALL-12 RUSH' : `&#9889; RUSH ${rush.rushedCount}/12`} &middot; ${rushFmt}</em>`
             : '';
+        const trophyBadge = `<em class="bd-trophy-total${trophiesOwned >= CAMPAIGN_CHAPTERS.length ? ' all' : ''}" title="Unique Story Boss Signature Relic Trophies currently held in your Vault">&#9733; Trophies ${trophiesOwned}/${CAMPAIGN_CHAPTERS.length}</em>`;
         return `<div class="chronicle-sec-row" style="margin-top:0.85em">
-        <div style="display:flex;align-items:center;gap:0.55em;flex-wrap:wrap"><h3 class="chronicle-sec-title" style="margin:0">Story Boss Bestiary (${filteredChapters.length}/12 Encounters)</h3>${rushBadge}</div>
+        <div style="display:flex;align-items:center;gap:0.55em;flex-wrap:wrap"><h3 class="chronicle-sec-title" style="margin:0">Story Boss Bestiary (${filteredChapters.length}/12 Encounters)</h3>${trophyBadge}${rushBadge}</div>
         <div class="vault-filters" role="tablist" aria-label="Filter Bestiary by Mastery Goal">
           <button type="button" data-bfilter="all" class="${bestiaryFilter === 'all' ? 'on' : ''}">All (12)</button>
+          <button type="button" data-bfilter="trophy" class="${bestiaryFilter === 'trophy' ? 'on' : ''}">Needs Trophy (${needTrophy})</button>
           <button type="button" data-bfilter="stars" class="${bestiaryFilter === 'stars' ? 'on' : ''}">Needs 3★ (${needStars})</button>
           <button type="button" data-bfilter="gold" class="${bestiaryFilter === 'gold' ? 'on' : ''}">Needs Gold Par (${needGold})</button>
           <button type="button" data-bfilter="mythic20" class="${bestiaryFilter === 'mythic20' ? 'on' : ''}">Needs M+20 (${needM20})</button>
@@ -702,6 +708,8 @@ export const renderForgePage = (
             : filteredChapters.map((ch) => {
           const rec = save.chapters[ch.id]!;
           const trophy = RELIC_TEMPLATE_BY_ID[ch.boss.trophyRelicTemplateId];
+          const hasTrophy = ownedTemplates.has(ch.boss.trophyRelicTemplateId);
+          const trophyCol = trophy ? RARITY_SPECS[trophy.minRarity].color : '#ffe6a3';
           const accent = `#${ch.boss.accentHex.toString(16).padStart(6, '0')}`;
           const starsTxt = '★'.repeat(rec.bestStars) + '☆'.repeat(3 - rec.bestStars);
           const medal = rec.clears > 0 ? evaluateParMedal(rec.bestTimeSec, ch.starParSec) : null;
@@ -731,7 +739,7 @@ export const renderForgePage = (
             }
             <div class="bd-foot">
               <div class="bd-foot-meta">
-                <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
+                <span>Trophy: <b style="color:${trophyCol}">${esc(trophy?.name ?? 'Relic Trophy')}</b> <em class="bd-trophy-flag${hasTrophy ? ' own' : ''}">${hasTrophy ? '&#10003; Owned' : '◇ Hunt'}</em></span>
                 <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}${rec.bestBossRushSec ? ` · <em class="rush-pb-chip" title="Boss Rush Speedrun Personal Best">&#9889; ${rec.bestBossRushSec}s</em>` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
               </div>
               <span class="bd-actions">${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
@@ -832,7 +840,7 @@ export const renderForgePage = (
 
   container.querySelectorAll<HTMLButtonElement>('[data-bfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      bestiaryFilter = btn.dataset.bfilter as 'all' | 'stars' | 'gold' | 'mythic20';
+      bestiaryFilter = btn.dataset.bfilter as 'all' | 'stars' | 'gold' | 'mythic20' | 'trophy';
       renderForgePage(container, store, cb);
     });
   });
