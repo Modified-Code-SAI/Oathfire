@@ -25,6 +25,9 @@ export interface CampaignPauseSnapshot {
   readonly bossRush: boolean;
   readonly elapsedSec: number;
   readonly kills: number;
+  readonly damageDealt?: number;
+  readonly detonations?: number;
+  readonly staggers?: number;
   readonly sealsBroken: number;
   readonly sealsTotal: number;
   readonly peakComboRank: string;
@@ -136,8 +139,8 @@ export class CampaignPausePanel {
       <div class="cpp-telemetry">
         <span>Time <b>${fmtClock(snap.elapsedSec)}</b><small>/${fmtClock(effectiveParSec)}</small>${parPace ? ` <em class="par-medal ${parPace}">&#9733; ${parPace.toUpperCase()}</em>` : ''}</span>
         ${snap.bossRush && rushPb ? `<span>Rush PB <b>${fmtClock(rushPb)}</b></span>` : `<span>Seals <b>${snap.sealsBroken}/${snap.sealsTotal}</b></span>`}
-        <span>Slain <b>${snap.kills}</b></span>
-        <span>Peak <b>${esc(snap.peakComboRank)}</b></span>
+        ${snap.damageDealt && snap.damageDealt > 0 ? `<span>Damage <b>${snap.damageDealt.toLocaleString()}</b></span>` : `<span>Slain <b>${snap.kills}</b></span>`}
+        <span>Peak <b>${esc(snap.peakComboRank)}</b>${snap.staggers ? ` <small>&middot; ${snap.staggers} Brk</small>` : ''}</span>
       </div>
       <div class="cpp-stats">
         <div><span>Damage</span><b>${Math.round(snap.power.damageMult * 100)}%</b></div>

@@ -308,6 +308,9 @@ const start = async (): Promise<void> => {
   const combo = new ComboTracker();
   const lootDrops = new LootDropVisuals();
   let campaignKills = 0;
+  let campaignDetonations = 0;
+  let campaignStaggers = 0;
+  let campaignOathsteps = 0;
   let campaignSealsBroken = 0;
   let campaignCachesFound = 0;
   let campaignPhoenixUsed = false;
@@ -1098,6 +1101,7 @@ const start = async (): Promise<void> => {
         const cue = BOSS_ATTACK_CUE[ev.attack];
         if (cue) audio.playBossCue(cue, ev.pos);
       } else if (ev.type === 'bossStaggerBreak') {
+        campaignStaggers++;
         audio.playStaggerBreak(raid?.boss.pos ?? null);
         dopamineAudio.playStaggerBreak();
         combo.record('staggerBreak');
@@ -1658,6 +1662,9 @@ const start = async (): Promise<void> => {
     combo.reset();
     lootDrops.clear();
     campaignKills = 0;
+    campaignDetonations = 0;
+    campaignStaggers = 0;
+    campaignOathsteps = 0;
     campaignSealsBroken = 0;
     campaignCachesFound = 0;
     campaignPhoenixUsed = false;
@@ -2221,6 +2228,9 @@ const start = async (): Promise<void> => {
         bossRush: Boolean(cmp.bossRush),
         elapsedSec: matchPlayed,
         kills: campaignKills,
+        damageDealt: Math.round(session.me.damage),
+        detonations: campaignDetonations,
+        staggers: campaignStaggers,
         sealsBroken: broken,
         sealsTotal: total,
         peakComboRank: combo.snapshot().peakRank,
@@ -2795,6 +2805,10 @@ const start = async (): Promise<void> => {
         {
           elapsedSec: Math.max(1, Math.round(matchPlayed)),
           kills: campaignKills,
+          damageDealt: Math.round(me.damage),
+          detonations: campaignDetonations,
+          staggers: campaignStaggers,
+          oathsteps: campaignOathsteps,
           peakComboRank: combo.snapshot().peakRank,
           mythicKey: cmp.mythicKey,
           mythicKeyUnlockedAfter: afterMythicKey > beforeMythicKey ? afterMythicKey : null,
@@ -2821,6 +2835,8 @@ const start = async (): Promise<void> => {
           mythicKey: cmp.mythicKey,
           elapsedSec: Math.max(1, Math.round(matchPlayed)),
           kills: campaignKills + me.defeats,
+          damageDealt: Math.round(me.damage),
+          staggers: campaignStaggers,
           consolationXp,
           consolationShards,
           leveledUp: dropRes.leveledUp,
@@ -3254,6 +3270,7 @@ const start = async (): Promise<void> => {
     if (ev.type === 'detonation') {
       pendingDetonations.push({ kind: ev.kind, pos: ev.pos, radius: ev.radius });
       if (byMe(ev.source) || ev.target === hero.id) {
+        if (byMe(ev.source)) campaignDetonations++;
         raidHud.showCue(ev.kind);
         raidHud.dismissPrompt('detonate');
         shake(0.26);
@@ -3273,6 +3290,7 @@ const start = async (): Promise<void> => {
         }
       }
     } else if (ev.type === 'oathstep' && ev.unit === hero.id) {
+      campaignOathsteps++;
       raidHud.showCue('oathstep');
       raidHud.dismissPrompt('dodge');
       combo.record('oathstep');

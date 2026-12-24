@@ -243,14 +243,14 @@ export const renderForgePage = (
             .join('')}
         </div>
         <div class="stat-strip">
-          <div class="stat-cell"><span>Power</span><b>${Math.round(power.damageMult * 100)}%</b></div>
-          <div class="stat-cell"><span>Bonus HP</span><b>+${power.maxHpBonus}</b></div>
-          <div class="stat-cell"><span>Armor DR</span><b>${Math.round(power.damageReduction * 100)}%</b></div>
-          <div class="stat-cell"><span>PRD Crit</span><b>${Math.round(power.critChance * 100)}%</b></div>
-          <div class="stat-cell"><span>Stagger</span><b>${Math.round(power.staggerMult * 100)}%</b></div>
-          <div class="stat-cell"><span>Haste</span><b>${Math.round(power.cooldownRate * 100)}%</b></div>
-          <div class="stat-cell"><span>Leech</span><b>${Math.round(power.lifesteal * 100)}%</b></div>
-          <div class="stat-cell"><span>Shard Luck</span><b>+${Math.round(power.shardBonus * 100)}%</b></div>
+          <div class="stat-cell" title="Total PvE Damage Multiplier from Campaign Level, Oath Talents, Equipped Relics, Hearth Runes, Set Orders &amp; Ascension (Ult Charge +${Math.round((power.ultChargeRate - 1) * 100)}%)"><span>Power</span><b>${Math.round(power.damageMult * 100)}%</b></div>
+          <div class="stat-cell" title="Flat Bonus Max HP added to your Hero in Campaign &amp; Raid encounters${power.shieldOnOathstep > 0 ? ` · Oathstep Barrier +${power.shieldOnOathstep}` : ''}"><span>Bonus HP</span><b>+${power.maxHpBonus}</b></div>
+          <div class="stat-cell" title="Hyperbolic EHP Armor Mitigation: armor / (armor + 100) — scales smoothly with zero cliff"><span>Armor DR</span><b>${Math.round(power.damageReduction * 100)}%</b></div>
+          <div class="stat-cell" title="Pseudo-Random Distribution (PRD) Critical Strike Chance dealing ${power.critMult.toFixed(2)}× Critical Damage"><span>PRD Crit</span><b>${Math.round(power.critChance * 100)}%</b></div>
+          <div class="stat-cell" title="Boss &amp; Vanguard Posture Break Multiplier — fill Boss Stagger bars faster to open 1.65× burst windows"><span>Stagger</span><b>${Math.round(power.staggerMult * 100)}%</b></div>
+          <div class="stat-cell" title="Ability Cooldown Recharge Speed (${Math.round(power.cooldownRate * 100)}%) · Move Speed +${Math.round((power.moveSpeedMult - 1) * 100)}%"><span>Haste</span><b>${Math.round(power.cooldownRate * 100)}%</b></div>
+          <div class="stat-cell" title="Life Leech restoring HP on every hit dealt to Vanguard &amp; Story Bosses"><span>Leech</span><b>${Math.round(power.lifesteal * 100)}%</b></div>
+          <div class="stat-cell" title="Bonus Ember Shards earned from clears &amp; field drops · Reliquary Rarity Luck +${Math.round(power.rarityLuck * 100)}%"><span>Shard Luck</span><b>+${Math.round(power.shardBonus * 100)}%</b></div>
         </div>
 
         ${

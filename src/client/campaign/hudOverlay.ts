@@ -563,6 +563,10 @@ export class CampaignHudOverlay {
     report?: {
       elapsedSec?: number;
       kills?: number;
+      damageDealt?: number;
+      detonations?: number;
+      staggers?: number;
+      oathsteps?: number;
       peakComboRank?: string;
       mythicKey?: number;
       mythicKeyUnlockedAfter?: number | null;
@@ -632,8 +636,12 @@ export class CampaignHudOverlay {
           report
             ? `<div class="war-rewards" style="justify-content:center">
                 ${timeTxt ? `<span class="cmp-pill">Clear Time <b>${timeTxt}</b></span>` : ''}
+                ${report.damageDealt && report.damageDealt > 0 ? `<span class="cmp-pill power">Damage <b>${report.damageDealt.toLocaleString()}</b></span>` : ''}
                 ${report.peakComboRank ? `<span class="cmp-pill">Peak Style <b>${esc(report.peakComboRank)}</b></span>` : ''}
-                ${report.kills !== undefined ? `<span class="cmp-pill">Vanguard Slain <b>${report.kills}</b></span>` : ''}
+                ${report.staggers && report.staggers > 0 ? `<span class="cmp-pill">Staggers <b>${report.staggers}</b></span>` : ''}
+                ${report.detonations && report.detonations > 0 ? `<span class="cmp-pill">Detonations <b>${report.detonations}</b></span>` : ''}
+                ${report.oathsteps && report.oathsteps > 0 ? `<span class="cmp-pill">Oathsteps <b>${report.oathsteps}</b></span>` : ''}
+                ${report.kills !== undefined && report.kills > 0 ? `<span class="cmp-pill">Vanguard Slain <b>${report.kills}</b></span>` : ''}
               </div>`
             : ''
         }
@@ -745,6 +753,8 @@ export class CampaignHudOverlay {
       mythicKey?: number;
       elapsedSec: number;
       kills: number;
+      damageDealt?: number;
+      staggers?: number;
       consolationXp: number;
       consolationShards: number;
       leveledUp?: boolean;
@@ -775,6 +785,8 @@ export class CampaignHudOverlay {
         <div class="war-rewards" style="justify-content:center">
           <span class="cmp-pill">Foe <b>${esc(ch.boss.name)}</b></span>
           <span class="cmp-pill">Time Survived <b>${timeTxt}</b></span>
+          ${opts.damageDealt && opts.damageDealt > 0 ? `<span class="cmp-pill power">Damage <b>${opts.damageDealt.toLocaleString()}</b></span>` : ''}
+          ${opts.staggers && opts.staggers > 0 ? `<span class="cmp-pill">Staggers <b>${opts.staggers}</b></span>` : ''}
           <span class="cmp-pill">Vanguard Slain <b>${opts.kills}</b></span>
         </div>
         <p class="war-line" style="max-width:38em;color:#f2d8c8"><strong>Tactical Counsel:</strong> ${esc(tip)}</p>
