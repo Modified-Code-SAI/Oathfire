@@ -452,9 +452,8 @@
 
 .raid-prompt {
   position: absolute;
-  left: 50%;
-  bottom: 162px;
-  transform: translateX(-50%);
+  right: calc(36px + var(--inset, 0px));
+  bottom: 112px;
   display: inline-flex;
   align-items: center;
   gap: 8px;

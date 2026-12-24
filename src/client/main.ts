@@ -1116,6 +1116,7 @@ const start = async (): Promise<void> => {
         }
         dopamineAudio.playBossExecution();
         campaignHud.dismissBossEntrance();
+        raidHud.dismissPrompt();
         campaignHud.showStaggerBreak(
           `${activeChapter ? activeChapter.boss.name : 'Sovereign'} Vanquished!`,
           'Claiming Reliquary Hoard',

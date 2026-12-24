@@ -775,10 +775,10 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
   bodyPivot.position.set(0, 0.96, 0);
   root.add(bodyPivot);
 
-  // Heavy torso & oath-runed breastplate
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.46, 0.34, 0.72, 8), p.obsidian, 'cuirass_core', [0, 0.42, 0]);
+  // Smooth 14-seg Gothic cathedral torso & oath-runed breastplate
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.46, 0.34, 0.72, 14), p.obsidian, 'cuirass_core', [0, 0.42, 0]);
   addMesh(ctx, bodyPivot, hexPlateGeometry(0.76, 0.64, 0.18), p.obsidian, 'breastplate', [0, 0.46, 0.24]);
-  addMesh(ctx, bodyPivot, hexPlateGeometry(0.8, 0.16, 0.2), p.bronze, 'chest_trim', [0, 0.74, 0.12]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.42, 0.052, 8, 20), p.bronze, 'chest_trim', [0, 0.76, 0.04], [Math.PI / 2 + 0.16, 0, 0]);
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
@@ -790,18 +790,19 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
     [1, 1, 1],
     true,
   );
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.38, 0.42, 0.26, 8), p.darkBronze, 'fauld', [0, 0.02, 0]);
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.38, 0.42, 0.26, 14), p.darkBronze, 'fauld', [0, 0.02, 0]);
 
-  // Horned greathelm (reaches ~2.15 m)
+  // Smooth 14-seg Domed Horned Greathelm (reaches ~2.15 m)
   const headPivot = new THREE.Group();
   headPivot.name = 'head_pivot';
   headPivot.position.set(0, 0.84, 0.02);
   bodyPivot.add(headPivot);
-  addMesh(ctx, headPivot, new THREE.CylinderGeometry(0.17, 0.2, 0.32, 7), p.obsidian, 'helm', [0, 0.16, 0]);
-  addMesh(ctx, headPivot, new THREE.BoxGeometry(0.04, 0.32, 0.1), p.bronze, 'helm_ridge', [0, 0.18, 0.17]);
+  addMesh(ctx, headPivot, new THREE.CylinderGeometry(0.17, 0.2, 0.32, 14), p.obsidian, 'helm', [0, 0.16, 0]);
+  addMesh(ctx, headPivot, new THREE.SphereGeometry(0.175, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), p.bronze, 'helm_dome', [0, 0.3, 0]);
+  addMesh(ctx, headPivot, new THREE.BoxGeometry(0.04, 0.34, 0.1), p.bronze, 'helm_ridge', [0, 0.18, 0.17]);
   addMesh(ctx, headPivot, new THREE.BoxGeometry(0.2, 0.04, 0.04), p.emberCore, 'visor_glow', [0, 0.17, 0.19], [0, 0, 0], [1, 1, 1], true);
   for (const side of [-1, 1] as const) {
-    addMesh(ctx, headPivot, new THREE.ConeGeometry(0.05, 0.28, 4), p.bronze, `helm_horn_${side}`, [side * 0.2, 0.28, 0], [0, 0, side * -0.35]);
+    addMesh(ctx, headPivot, new THREE.ConeGeometry(0.05, 0.3, 8), p.bronze, `helm_horn_${side}`, [side * 0.2, 0.28, 0], [0, 0, side * -0.35]);
   }
 
   // Heavy greaves grounded to y = 0 (smooth 12-seg gothic plate)
@@ -1094,31 +1095,34 @@ const buildEmberShrineRig = (ctx: RigBuilderCtx): RaidRigParts => {
   bodyPivot.name = 'body_pivot';
   root.add(bodyPivot);
 
-  // Tiered octagonal carved obsidian plinth grounded cleanly at y = 0
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(1.12, 1.24, 0.22, 8), p.obsidian, 'plinth_step_0', [0, 0.11, 0]);
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.92, 1.02, 0.64, 8), p.obsidian, 'plinth_base', [0, 0.54, 0]);
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.98, 0.96, 0.1, 8), p.bronze, 'plinth_cornice', [0, 0.88, 0]);
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.95, 0.95, 0.08, 8), p.emberRune, 'plinth_oath_band', [0, 0.54, 0], [0, 0, 0], [1, 1, 1], true);
+  // Tiered smooth 16-seg carved obsidian plinth grounded cleanly at y = 0 with gilded cornice molding
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(1.14, 1.26, 0.22, 16), p.obsidian, 'plinth_step_0', [0, 0.11, 0]);
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.92, 1.04, 0.64, 16), p.obsidian, 'plinth_base', [0, 0.54, 0]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.98, 0.055, 10, 28), p.bronze, 'plinth_cornice', [0, 0.88, 0], [Math.PI / 2, 0, 0]);
+  addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.97, 0.04, 8, 28), p.emberRune, 'plinth_oath_band', [0, 0.54, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
 
-  // Four fluted gilded bronze cathedral buttress pillars & canopy spire (reaches 3.20 m)
+  // Four smooth fluted gilded bronze cathedral buttress pillars with corner miniature ember braziers (reaches 3.20 m)
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2 + Math.PI / 4;
     const x = Math.cos(a) * 0.72;
     const z = Math.sin(a) * 0.72;
-    addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.085, 0.11, 1.26, 6), p.bronze, `pillar_${i}`, [x, 1.56, z]);
-    addMesh(ctx, bodyPivot, new THREE.ConeGeometry(0.11, 0.34, 4), p.bronze, `pinnacle_${i}`, [x, 2.34, z]);
+    addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.085, 0.11, 1.26, 12), p.bronze, `pillar_${i}`, [x, 1.56, z]);
+    addMesh(ctx, bodyPivot, new THREE.TorusGeometry(0.115, 0.025, 8, 16), p.bronze, `pillar_cap_${i}`, [x, 2.18, z], [Math.PI / 2, 0, 0]);
+    addMesh(ctx, bodyPivot, new THREE.ConeGeometry(0.11, 0.34, 8), p.bronze, `pinnacle_${i}`, [x, 2.34, z]);
+    addMesh(ctx, bodyPivot, new THREE.OctahedronGeometry(0.068, 0), p.emberCore, `pinnacle_flame_${i}`, [x, 2.54, z], [0, 0, 0], [0.85, 1.35, 0.85], true);
   }
 
   const crownPivot = new THREE.Group();
   crownPivot.name = 'canopy_spire';
   crownPivot.position.set(0, 2.18, 0);
   bodyPivot.add(crownPivot);
-  addMesh(ctx, crownPivot, new THREE.CylinderGeometry(0.56, 0.78, 0.22, 8), p.bronze, 'canopy_ring', [0, 0.08, 0]);
-  addMesh(ctx, crownPivot, new THREE.ConeGeometry(0.46, 0.86, 8), p.darkBronze, 'canopy_spire_cone', [0, 0.58, 0]);
-  addMesh(ctx, crownPivot, new THREE.OctahedronGeometry(0.11, 0), p.bronze, 'finial', [0, 1.0, 0], [0, 0, 0], [0.7, 1.5, 0.7]);
+  addMesh(ctx, crownPivot, new THREE.CylinderGeometry(0.56, 0.78, 0.22, 16), p.bronze, 'canopy_ring', [0, 0.08, 0]);
+  addMesh(ctx, crownPivot, new THREE.TorusGeometry(0.76, 0.038, 8, 24), p.emberRune, 'canopy_trim_rune', [0, -0.02, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  addMesh(ctx, crownPivot, new THREE.ConeGeometry(0.46, 0.86, 16), p.darkBronze, 'canopy_spire_cone', [0, 0.58, 0]);
+  addMesh(ctx, crownPivot, new THREE.OctahedronGeometry(0.12, 0), p.emberCore, 'finial', [0, 1.0, 0], [0, 0, 0], [0.75, 1.55, 0.75], true);
 
-  // Cradled faceted molten ember crystal core + rotating oath ring
-  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.28, 0.36, 0.22, 8), p.bronze, 'brazier_cup', [0, 1.04, 0]);
+  // Cradled faceted molten ember crystal core + dual angled astrolabe oath rings
+  addMesh(ctx, bodyPivot, new THREE.CylinderGeometry(0.28, 0.38, 0.22, 14), p.bronze, 'brazier_cup', [0, 1.04, 0]);
   const weakpointCore = addMesh(
     ctx,
     bodyPivot,
@@ -1133,13 +1137,22 @@ const buildEmberShrineRig = (ctx: RigBuilderCtx): RaidRigParts => {
   const weakpointHalo = addMesh(
     ctx,
     bodyPivot,
-    new THREE.TorusGeometry(0.54, 0.036, 8, 24),
+    new THREE.TorusGeometry(0.54, 0.036, 10, 28),
     p.emberRune,
     'shrine_rune_ring',
     [0, 1.58, 0],
-    [Math.PI / 2, 0, 0],
+    [Math.PI / 2 + 0.35, 0.25, 0],
     [1, 1, 1],
     true,
+  );
+  addMesh(
+    ctx,
+    bodyPivot,
+    new THREE.TorusGeometry(0.44, 0.026, 8, 24),
+    p.bronze,
+    'shrine_astrolabe_inner',
+    [0, 1.58, 0],
+    [Math.PI / 2 - 0.52, -0.35, 0],
   );
 
   return {
