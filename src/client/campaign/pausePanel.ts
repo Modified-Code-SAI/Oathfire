@@ -48,6 +48,17 @@ const SHORT_SLOT: Record<string, string> = {
   crown: 'Crown',
 };
 
+const PAUSE_BOSS_INTEL: Readonly<Record<string, string>> = {
+  warlord: 'Oathstep the red cleave arc & punish exposed Chest Core.',
+  kilnHerald: 'Break line-of-sight on Solar Lance wind-up & stagger during descent.',
+  inquisitor: 'Trigger Elemental Detonations to shatter Choir Aegis.',
+  forgemaster: 'Leap clear of seismic rings & punish anvil slam recovery.',
+  blightstalker: 'Time Oathstep on lunge telegraphs for Barrier burst.',
+  revenant: 'Shatter exposed Heartwood Core during vine channel.',
+  sentinel: 'Circle under orbital sweeps & focus Chest Reactor to stagger.',
+  sovereign: 'Duck behind pillars on Solar Beam & save Detonations for Aegis.',
+};
+
 const fmtClock = (sec: number): string => {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
@@ -126,6 +137,7 @@ export class CampaignPausePanel {
       </div>`;
     }).join('');
 
+    const bossIntel = PAUSE_BOSS_INTEL[ch.boss.archetype];
     this.el.innerHTML = `
       <div class="cpp-head">
         <div>
@@ -135,6 +147,7 @@ export class CampaignPausePanel {
         </div>
         <span class="cpp-pwr">PWR ${snap.power.powerScore}</span>
       </div>
+      ${bossIntel ? `<div class="cpp-tactic"><b>Counter-Intel:</b> ${esc(bossIntel)}</div>` : ''}
       ${affixesHtml}
       <div class="cpp-telemetry">
         <span>Time <b>${fmtClock(snap.elapsedSec)}</b><small>/${fmtClock(effectiveParSec)}</small>${parPace ? ` <em class="par-medal ${parPace}">&#9733; ${parPace.toUpperCase()}</em>` : ''}</span>

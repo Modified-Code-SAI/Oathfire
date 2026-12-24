@@ -2843,6 +2843,11 @@ const start = async (): Promise<void> => {
       const consolationShards = Math.max(35, Math.round(ch.rewards.shards * 0.3));
       const dropRes = campaignStore.awardFieldDrop(consolationShards, 0, consolationXp);
       dopamineAudio.playDefeatToll();
+      const bossSnap = session.raidView?.()?.boss;
+      const bossHpPct =
+        bossSnap && bossSnap.maxHp > 0 && bossSnap.alive
+          ? Math.max(1, Math.min(100, Math.round((bossSnap.hp / bossSnap.maxHp) * 100)))
+          : null;
       campaignHud.showDefeat(
         {
           chapterId: cmp.chapterId,
@@ -2852,6 +2857,7 @@ const start = async (): Promise<void> => {
           kills: campaignKills + me.defeats,
           damageDealt: Math.round(me.damage),
           staggers: campaignStaggers,
+          bossHpPct,
           consolationXp,
           consolationShards,
           leveledUp: dropRes.leveledUp,

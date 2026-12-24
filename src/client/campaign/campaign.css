@@ -3593,6 +3593,54 @@
   border: 1px dashed rgba(217, 180, 90, 0.3);
 }
 
+/* Loop 72: Victory/Defeat Telemetry Deltas, Keycap Hints & Pause Boss Counter-Intel */
+.v-par-ahead {
+  font-style: normal;
+  font-weight: 700;
+  color: #82f0a4;
+}
+.v-par-behind {
+  font-style: normal;
+  font-weight: 700;
+  color: #ffbd6c;
+}
+.v-boss-close {
+  border-color: #ff6256 !important;
+  background: linear-gradient(180deg, rgba(146, 30, 34, 0.52), rgba(54, 14, 20, 0.88)) !important;
+  color: #ffdcd8 !important;
+}
+.v-boss-close b {
+  color: #ff9c8a !important;
+}
+.v-kbd {
+  display: inline-block;
+  margin-left: 0.38em;
+  padding: 0.04em 0.36em;
+  border-radius: 3px;
+  font: 700 0.74em var(--body);
+  letter-spacing: 0;
+  vertical-align: 0.08em;
+  background: rgba(10, 8, 16, 0.56);
+  border: 1px solid rgba(255, 232, 182, 0.38);
+  color: #fff2ce;
+}
+.cpp-tactic {
+  padding: 0.36em 0.58em;
+  border-radius: 3px;
+  background: rgba(40, 22, 20, 0.72);
+  border: 1px solid rgba(255, 138, 64, 0.34);
+  border-left: 2.5px solid #ff9b42;
+  font: 500 0.76em/1.28 var(--body);
+  color: #eadcc8;
+}
+.cpp-tactic b {
+  font-family: var(--display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffbd66;
+  margin-right: 0.25em;
+}
+
 @media (max-width: 600px) {
   .stat-strip, .craft-row, .vault-grid, .bounty-strip, .armory-bar, .loot-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;

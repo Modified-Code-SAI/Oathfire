@@ -112,6 +112,7 @@ export class CampaignHudOverlay {
   private radioActiveSec = 0;
   private radioCooldownSec = 0;
   private readonly toasts: Array<{ el: HTMLElement; age: number }> = [];
+  private victoryKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(root: HTMLElement) {
     this.el = document.createElement('div');
@@ -584,6 +585,17 @@ export class CampaignHudOverlay {
     const timeTxt = mins !== null && secs !== null ? `${mins}:${secs < 10 ? '0' : ''}${secs}` : null;
     const milestones: string[] = [];
     const effectivePar = report?.bossRush ? Math.max(45, Math.round(ch.starParSec * 0.35)) : ch.starParSec;
+    const parDeltaSec = report?.elapsedSec !== undefined ? Math.round(report.elapsedSec) - effectivePar : null;
+    const fmtDelta = (d: number): string => {
+      const a = Math.abs(d);
+      const m = Math.floor(a / 60);
+      const s = a % 60;
+      return `${d <= 0 ? '-' : '+'}${m}:${s < 10 ? '0' : ''}${s}`;
+    };
+    const avgDps =
+      report?.damageDealt && report.damageDealt > 0 && report.elapsedSec && report.elapsedSec > 0
+        ? Math.round(report.damageDealt / report.elapsedSec)
+        : null;
     const parMedal = report?.elapsedSec !== undefined ? evaluateParMedal(report.elapsedSec, effectivePar) : null;
     if (outcome.newBossRushPb && timeTxt) {
       milestones.push(`<span class="v-badge gold">&#9889; New Boss Rush PB &middot; ${timeTxt}!</span>`);
@@ -635,8 +647,8 @@ export class CampaignHudOverlay {
         ${
           report
             ? `<div class="war-rewards" style="justify-content:center">
-                ${timeTxt ? `<span class="cmp-pill">Clear Time <b>${timeTxt}</b></span>` : ''}
-                ${report.damageDealt && report.damageDealt > 0 ? `<span class="cmp-pill power">Damage <b>${report.damageDealt.toLocaleString()}</b></span>` : ''}
+                ${timeTxt ? `<span class="cmp-pill">Clear Time <b>${timeTxt}</b>${parDeltaSec !== null ? ` <em class="${parDeltaSec <= 0 ? 'v-par-ahead' : 'v-par-behind'}">(${fmtDelta(parDeltaSec)} vs Par)</em>` : ''}</span>` : ''}
+                ${report.damageDealt && report.damageDealt > 0 ? `<span class="cmp-pill power">Damage <b>${report.damageDealt.toLocaleString()}</b>${avgDps ? ` <small>&middot; ${avgDps.toLocaleString()} DPS</small>` : ''}</span>` : ''}
                 ${report.peakComboRank ? `<span class="cmp-pill">Peak Style <b>${esc(report.peakComboRank)}</b></span>` : ''}
                 ${report.staggers && report.staggers > 0 ? `<span class="cmp-pill">Staggers <b>${report.staggers}</b></span>` : ''}
                 ${report.detonations && report.detonations > 0 ? `<span class="cmp-pill">Detonations <b>${report.detonations}</b></span>` : ''}
@@ -658,24 +670,32 @@ export class CampaignHudOverlay {
           <span class="cmp-pill">Seals <b>+${outcome.sealsGained}</b></span>
         </div>
         <div class="cmp-victory-actions">
-          <button type="button" class="cmp-chest-cta" data-v-chest="true">Unseal ${esc(outcome.chestAwarded.label)}</button>
+          <button type="button" class="cmp-chest-cta" data-v-chest="true">Unseal ${esc(outcome.chestAwarded.label)} <kbd class="v-kbd">U</kbd></button>
           ${
             report?.mythicKeyUnlockedAfter && actions.onPushMythicKey
-              ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-push-key="${report.mythicKeyUnlockedAfter}">&#9889; Push Mythic +${report.mythicKeyUnlockedAfter}</button>`
+              ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-push-key="${report.mythicKeyUnlockedAfter}">&#9889; Push Mythic +${report.mythicKeyUnlockedAfter} <kbd class="v-kbd">↵</kbd></button>`
               : report?.bossRush && nextCh && actions.onBossRushChain
-                ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-rush-next="${esc(nextCh.id)}">&#9889; Boss Rush Ch ${nextCh.index} &rsaquo;</button>`
+                ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-rush-next="${esc(nextCh.id)}">&#9889; Boss Rush Ch ${nextCh.index} &rsaquo; <kbd class="v-kbd">↵</kbd></button>`
                 : nextCh
-                  ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.5em;font-size:1.05em" data-v-next="${esc(nextCh.id)}">Next: Ch ${nextCh.index} &rsaquo;</button>`
+                  ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.5em;font-size:1.05em" data-v-next="${esc(nextCh.id)}">Next: Ch ${nextCh.index} &rsaquo; <kbd class="v-kbd">↵</kbd></button>`
                   : ''
           }
           ${report?.bossRush && actions.onReplayBossRush ? `<button type="button" class="mini-btn" data-v-rush-retry="true" title="Immediately rerun this Boss Rush for a faster speedrun PB">&#9889; Retry PB</button>` : ''}
-          ${actions.onHearthForge ? `<button type="button" class="mini-btn" data-v-forge="true">Hearth Forge</button>` : ''}
-          <button type="button" class="mini-btn ghost" data-v-map="true">War Table</button>
+          ${actions.onHearthForge ? `<button type="button" class="mini-btn" data-v-forge="true">Hearth Forge <kbd class="v-kbd">F</kbd></button>` : ''}
+          <button type="button" class="mini-btn ghost" data-v-map="true">War Table <kbd class="v-kbd">Esc</kbd></button>
         </div>
       </div>`;
 
+    this.unbindVictoryKeys();
     this.victoryEl.classList.remove('hidden');
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-chest]')?.addEventListener('click', () => actions.onOpenChest());
+    const chestBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-v-chest]');
+    const primaryBtn =
+      this.victoryEl.querySelector<HTMLButtonElement>('[data-v-push-key]') ??
+      this.victoryEl.querySelector<HTMLButtonElement>('[data-v-rush-next]') ??
+      this.victoryEl.querySelector<HTMLButtonElement>('[data-v-next]');
+    const forgeBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-v-forge]');
+    const mapBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]');
+    chestBtn?.addEventListener('click', () => actions.onOpenChest());
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-push-key]')?.addEventListener('click', (e) => {
       const k = Number((e.currentTarget as HTMLButtonElement).dataset.vPushKey);
       this.hideVictory();
@@ -695,13 +715,28 @@ export class CampaignHudOverlay {
       this.hideVictory();
       actions.onNextChapter(id);
     });
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-forge]')?.addEventListener('click', () => {
+    forgeBtn?.addEventListener('click', () => {
       this.hideVictory();
       actions.onHearthForge?.();
     });
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]')?.addEventListener('click', () => {
+    mapBtn?.addEventListener('click', () => {
       this.hideVictory();
       actions.onWarTable();
+    });
+    this.bindVictoryKeys((e) => {
+      if (e.key === 'u' || e.key === 'U' || e.key === ' ') {
+        e.preventDefault();
+        chestBtn?.click();
+      } else if (e.key === 'Enter' && primaryBtn) {
+        e.preventDefault();
+        primaryBtn.click();
+      } else if ((e.key === 'f' || e.key === 'F') && forgeBtn) {
+        e.preventDefault();
+        forgeBtn.click();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        mapBtn?.click();
+      }
     });
   }
 
@@ -755,6 +790,7 @@ export class CampaignHudOverlay {
       kills: number;
       damageDealt?: number;
       staggers?: number;
+      bossHpPct?: number | null;
       consolationXp: number;
       consolationShards: number;
       leveledUp?: boolean;
@@ -784,6 +820,7 @@ export class CampaignHudOverlay {
         <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
         <div class="war-rewards" style="justify-content:center">
           <span class="cmp-pill">Foe <b>${esc(ch.boss.name)}</b></span>
+          ${opts.bossHpPct !== undefined && opts.bossHpPct !== null ? `<span class="cmp-pill${opts.bossHpPct <= 25 ? ' v-boss-close' : ''}">Boss HP <b>${opts.bossHpPct}%${opts.bossHpPct <= 25 ? ' · So Close!' : ''}</b></span>` : ''}
           <span class="cmp-pill">Time Survived <b>${timeTxt}</b></span>
           ${opts.damageDealt && opts.damageDealt > 0 ? `<span class="cmp-pill power">Damage <b>${opts.damageDealt.toLocaleString()}</b></span>` : ''}
           ${opts.staggers && opts.staggers > 0 ? `<span class="cmp-pill">Staggers <b>${opts.staggers}</b></span>` : ''}
@@ -795,28 +832,66 @@ export class CampaignHudOverlay {
           <span class="cmp-pill">Salvaged Shards <b>+${opts.consolationShards}</b></span>
         </div>
         <div class="cmp-victory-actions">
-          <button type="button" class="war-launch" style="width:auto;padding:0.54em 1.6em;font-size:1.05em" data-d-retry="true">Retry Chapter ${ch.index}</button>
-          <button type="button" class="cmp-chest-cta" data-d-forge="true">Upgrade at Hearth Forge</button>
-          <button type="button" class="mini-btn ghost" data-d-map="true">War Table</button>
+          <button type="button" class="war-launch" style="width:auto;padding:0.54em 1.6em;font-size:1.05em" data-d-retry="true">Retry Chapter ${ch.index} <kbd class="v-kbd">↵</kbd></button>
+          <button type="button" class="cmp-chest-cta" data-d-forge="true">Upgrade at Hearth Forge <kbd class="v-kbd">F</kbd></button>
+          <button type="button" class="mini-btn ghost" data-d-map="true">War Table <kbd class="v-kbd">Esc</kbd></button>
         </div>
       </div>`;
 
+    this.unbindVictoryKeys();
     this.victoryEl.classList.remove('hidden');
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-retry]')?.addEventListener('click', () => {
+    const retryBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-d-retry]');
+    const forgeBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-d-forge]');
+    const mapBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-d-map]');
+    retryBtn?.addEventListener('click', () => {
       this.hideVictory();
       actions.onRetry();
     });
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-forge]')?.addEventListener('click', () => {
+    forgeBtn?.addEventListener('click', () => {
       this.hideVictory();
       actions.onForge();
     });
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-map]')?.addEventListener('click', () => {
+    mapBtn?.addEventListener('click', () => {
       this.hideVictory();
       actions.onWarTable();
     });
+    this.bindVictoryKeys((e) => {
+      if (e.key === 'Enter' || e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        retryBtn?.click();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        forgeBtn?.click();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        mapBtn?.click();
+      }
+    });
+  }
+
+  private bindVictoryKeys(handler: (e: KeyboardEvent) => void): void {
+    if (typeof window === 'undefined') return;
+    this.unbindVictoryKeys();
+    this.victoryKeyHandler = (e: KeyboardEvent) => {
+      if (this.victoryEl.classList.contains('hidden')) return;
+      if (document.querySelector('.chest-modal:not(.hidden), .codex.open')) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      handler(e);
+    };
+    window.addEventListener('keydown', this.victoryKeyHandler);
+  }
+
+  private unbindVictoryKeys(): void {
+    if (this.victoryKeyHandler && typeof window !== 'undefined') {
+      window.removeEventListener('keydown', this.victoryKeyHandler);
+    }
+    this.victoryKeyHandler = null;
   }
 
   hideVictory(): void {
+    this.unbindVictoryKeys();
     this.victoryEl.classList.add('hidden');
     this.victoryEl.innerHTML = '';
   }
