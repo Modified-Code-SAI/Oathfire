@@ -101,6 +101,26 @@ const statLine = (item: RelicItem): string => {
   return out.join(' · ');
 };
 
+const lootDiffHtml = (candidate: RelicItem, equipped: RelicItem): string => {
+  const a = relicStatsAtLevel(candidate);
+  const b = relicStatsAtLevel(equipped);
+  const rows: Array<[string, number, boolean]> = [
+    ['Power', Math.round((a.power - b.power) * 100), true],
+    ['HP', Math.round(a.maxHp - b.maxHp), false],
+    ['Armor', Math.round(a.armor - b.armor), false],
+    ['Stagger', Math.round((a.stagger - b.stagger) * 100), true],
+    ['Crit', Math.round((a.critChance - b.critChance) * 100), true],
+    ['Haste', Math.round((a.cooldownRate - b.cooldownRate) * 100), true],
+    ['Leech', Math.round((a.lifesteal - b.lifesteal) * 100), true],
+  ];
+  const chips: string[] = [];
+  for (const [label, delta, pct] of rows) {
+    if (delta === 0) continue;
+    chips.push(`<span class="${delta > 0 ? 'rd-pos' : 'rd-neg'}">${delta > 0 ? '+' : ''}${delta}${pct ? '%' : ''} ${label}</span>`);
+  }
+  return chips.length > 0 ? `<div class="relic-diff">vs Equipped: ${chips.slice(0, 3).join(' &middot; ')}</div>` : '';
+};
+
 export class ReliquaryChestModal {
   readonly el: HTMLDivElement;
   private revealTimer = 0;
@@ -247,9 +267,14 @@ export class ReliquaryChestModal {
       const cur = eqMap[item.slot];
       return !cur || relicScoreOf(item) > relicScoreOf(cur);
     });
+    const downgrades = res.items.filter((item) => {
+      const cur = eqMap[item.slot];
+      return Boolean(cur) && save.equipped[item.slot] !== item.uid && relicScoreOf(item) <= relicScoreOf(cur!);
+    });
+    const isHaul = res.items.length > 3;
 
     this.el.innerHTML = `
-      <div class="chest-stage${res.items.length > 3 ? ' haul' : ''}" style="border-color:${topSpec.color}">
+      <div class="chest-stage${isHaul ? ' haul' : ''}" style="border-color:${topSpec.color}">
         <p class="war-act" style="color:${topSpec.color}">${esc(topSpec.label.toUpperCase())} DISCOVERY &middot; ${esc(label)}</p>
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill">Ember Shards <b>+${res.bonusShards}</b></span>
@@ -282,6 +307,7 @@ export class ReliquaryChestModal {
                 ${item.setId ? `<div class="relic-meta" style="color:${RELIC_SETS[item.setId].accent}">Set: ${esc(RELIC_SETS[item.setId].name)}</div>` : ''}
                 ${item.passiveName ? `<div class="relic-meta" style="color:#ffe6a3">Passive: ${esc(item.passiveName)}</div>` : ''}
                 <div class="relic-stats">${esc(statLine(item))}</div>
+                ${!isHaul && !equipped && curInSlot ? lootDiffHtml(item, curInSlot) : ''}
                 <p class="loot-lore">${esc(item.lore)}</p>
                 <div class="relic-btns" style="margin-top:0.35em">
                   <button type="button" class="mini-btn" data-loot-equip="${esc(item.uid)}"${equipped ? ' disabled' : ''}>${equipped ? 'Equipped' : 'Equip Now'}</button>
@@ -301,6 +327,7 @@ export class ReliquaryChestModal {
         ${this.renderPityStrip()}
         <div class="cmp-victory-actions">
           ${upgrades.length > 0 ? `<button type="button" class="mini-btn cmp-claim-all" data-equip-upgrades="true">Equip All Upgrades (${upgrades.length})</button>` : ''}
+          ${downgrades.length > 0 ? `<button type="button" class="mini-btn ghost" data-salvage-downgrades="true">Salvage Downgrades (${downgrades.length})</button>` : ''}
           ${more > 0 ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.8em" data-next-chest="true">Unseal Next (${more})</button>` : ''}
           ${more >= 2 ? `<button type="button" class="mini-btn" data-unseal-all="true">Unseal All (${more})</button>` : ''}
           <button type="button" class="mini-btn ghost" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>
@@ -349,6 +376,35 @@ export class ReliquaryChestModal {
           eb.textContent = 'Equipped';
         }
       });
+    });
+
+    this.el.querySelector<HTMLButtonElement>('[data-salvage-downgrades]')?.addEventListener('click', (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      const curEq = this.store.get().equipped;
+      let totalS = 0;
+      let count = 0;
+      for (const item of downgrades) {
+        if (Object.values(curEq).includes(item.uid)) continue;
+        const r = this.store.salvage(item.uid);
+        if (r.shards > 0 || r.ore > 0) {
+          totalS += r.shards;
+          count++;
+          const sb = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(item.uid)}"]`);
+          if (sb) {
+            sb.disabled = true;
+            sb.textContent = `Salvaged +${r.shards}S`;
+          }
+          const eb = this.el.querySelector<HTMLButtonElement>(`[data-loot-equip="${CSS.escape(item.uid)}"]`);
+          if (eb) {
+            eb.disabled = true;
+            eb.textContent = 'Salvaged';
+          }
+          sb?.closest('.loot-card')?.classList.add('salvaged');
+        }
+      }
+      if (count > 0) this.cb.onSound?.('salvage');
+      btn.disabled = true;
+      btn.textContent = count > 0 ? `Salvaged ${count} (+${totalS}S)` : 'None Salvaged';
     });
 
     this.el.querySelector<HTMLButtonElement>('[data-next-chest]')?.addEventListener('click', () => this.show());

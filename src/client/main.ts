@@ -3223,6 +3223,10 @@ const start = async (): Promise<void> => {
       shake(0.35);
       audio.play('oath.lit', null, { great: true });
       campaignHud.showLootToast('UNBROKEN VOW · PHOENIX SPARK!', 'mythic');
+      dopamineAudio.playLevelUp();
+      gfx.shock(0.55);
+      burst(0xffd264, 0.58);
+      lootDrops.spawnBossAscensionPillar(hero.pos, 0xffd264, 0.56);
     } else if (ev.type === 'damage') {
       if (byMe(ev.source) && ev.target !== hero.id && ev.amount > 0) {
         const res = combo.record(ev.weakpoint || ev.crit ? 'weakpoint' : 'hit');
@@ -3238,6 +3242,7 @@ const start = async (): Promise<void> => {
         }
         if (ev.crit || ev.weakpoint) {
           burst(0xffd268, 0.14);
+          if (ev.weakpoint) shake(0.08);
           if (session.config.campaign || session.raidView()) {
             dopamineAudio.playCritPing(Boolean(ev.weakpoint));
             const victim = sim.unit(ev.target);

@@ -11,6 +11,7 @@ import {
   RELIC_SLOT_LABELS,
   chapterById,
   equippedRelicMap,
+  evaluateParMedal,
   mythicEscalationFor,
 } from '../../sim/campaign';
 import type { CampaignSave } from '../../sim/campaign/save';
@@ -65,7 +66,8 @@ export class CampaignPausePanel {
   show(snap: CampaignPauseSnapshot): void {
     const ch = chapterById(snap.chapterId);
     const equipped = equippedRelicMap(snap.save);
-    const mythic = snap.difficulty === 'mythic' ? mythicEscalationFor(snap.mythicKey) : null;
+    const mythic = snap.difficulty === 'mythic' ? mythicEscalationFor(snap.mythicKey, ch.index) : null;
+    const parPace = evaluateParMedal(Math.max(1, snap.elapsedSec), ch.starParSec);
     const diffLabel =
       snap.difficulty === 'mythic' && snap.mythicKey > 0
         ? `Mythic +${snap.mythicKey}`
@@ -82,7 +84,7 @@ export class CampaignPausePanel {
         ? `<div class="cpp-sets">${snap.power.activeSets
             .map((s) => {
               const def = RELIC_SETS[s.setId];
-              return `<span class="cpp-set-pill" style="--set-c:${def.accent}"><b>${esc(def.name)} (${s.count}/4)</b> ${esc(s.fourPiece ? def.fourPieceLabel : def.twoPieceLabel)}</span>`;
+              return `<span class="cpp-set-pill" style="--set-c:${def.accent}"><b>${esc(def.name)} (${Math.min(4, s.count)}/4)</b> ${esc(s.fourPiece ? def.fourPieceLabel : def.twoPieceLabel)}</span>`;
             })
             .join('')}</div>`
         : '';
@@ -119,7 +121,7 @@ export class CampaignPausePanel {
       </div>
       ${affixesHtml}
       <div class="cpp-telemetry">
-        <span>Time <b>${fmtClock(snap.elapsedSec)}</b></span>
+        <span>Time <b>${fmtClock(snap.elapsedSec)}</b><small>/${fmtClock(ch.starParSec)}</small>${parPace ? ` <em class="par-medal ${parPace}">&#9733; ${parPace.toUpperCase()}</em>` : ''}</span>
         <span>Seals <b>${snap.sealsBroken}/${snap.sealsTotal}</b></span>
         <span>Slain <b>${snap.kills}</b></span>
         <span>Peak <b>${esc(snap.peakComboRank)}</b></span>

@@ -2990,7 +2990,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cmp-chest-cta, .chest-crest.shaking, .loot-card, .cmp-combo.pop .cmp-combo-rank {
+  .cmp-chest-cta, .chest-crest.shaking, .loot-card, .cmp-combo.pop .cmp-combo-rank, .v-star.lit {
     animation: none !important;
   }
+}
+:root[data-reduced-motion='on'] .cmp-chest-cta,
+:root[data-reduced-motion='on'] .chest-crest.shaking,
+:root[data-reduced-motion='on'] .loot-card,
+:root[data-reduced-motion='on'] .cmp-combo.pop .cmp-combo-rank,
+:root[data-reduced-motion='on'] .v-star.lit {
+  animation: none !important;
 }
