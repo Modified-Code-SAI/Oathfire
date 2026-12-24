@@ -472,7 +472,7 @@ export const buildCrucibleHazards = (): {
   const ownedGeos: THREE.BufferGeometry[] = [];
   const ownedMats: THREE.Material[] = [];
   const updraftMats: THREE.ShaderMaterial[] = [];
-  const anchorMats: THREE.MeshBasicMaterial[] = [];
+  const anchorMats: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
 
   const lavaMaterial = createLavaSurfaceMaterial({
     crustScale: 0.08,
@@ -568,21 +568,65 @@ export const buildCrucibleHazards = (): {
     colorHex: number,
     opacity: number,
   ): void => {
-    const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
+    const padOuter = outerR * 1.18;
+    const innerNorm = Math.max(0.1, (innerR / padOuter) * 0.94);
+    const outerNorm = outerR / padOuter;
+    const midNorm = (innerNorm + outerNorm) * 0.5;
+    const halfBand = Math.max(0.035, (outerNorm - innerNorm) * 0.55);
+    const mat = new THREE.ShaderMaterial({
+      name: 'crucible_anchor_ring_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: opacity },
+        uColor: { value: new THREE.Color(colorHex) },
+        uMid: { value: midNorm },
+        uBand: { value: halfBand },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        uniform float uMid;
+        uniform float uBand;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < max(0.05, uMid - uBand * 3.0)) discard;
+          float ang = atan(p.y, p.x);
+          float core = exp(-pow((r - uMid) / uBand, 2.0));
+          float crisp = exp(-pow((r - (uMid + uBand * 0.35)) / (uBand * 0.28), 2.0)) * 0.65;
+          float runes = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(ang * 16.0 - uTime * 1.15), 2.5);
+          float edge = (1.0 - smoothstep(0.86, 1.0, r)) * smoothstep(0.08, 0.25, r);
+          float alpha = clamp((core * runes + crisp) * edge * uOpacity, 0.0, 0.85);
+          if (alpha < 0.004) discard;
+          vec3 col = mix(uColor, vec3(1.0, 0.94, 0.72), crisp * 0.6);
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
       transparent: true,
-      opacity,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
-    const geo = new THREE.RingGeometry(innerR, outerR, 40).rotateX(-Math.PI / 2);
+    const geo = new THREE.PlaneGeometry(padOuter * 2, padOuter * 2).rotateX(-Math.PI / 2);
     ownedGeos.push(geo);
     ownedMats.push(mat);
-    anchorMats.push(mat);
+    anchorMats.push({ mat, baseOpacity: opacity });
     const ring = new THREE.Mesh(geo, mat);
     ring.name = name;
-    ring.position.set(pos.x, pos.y + 0.05, pos.z);
+    ring.position.set(pos.x, pos.y + 0.048, pos.z);
     ring.renderOrder = 3;
     group.add(ring);
   };
@@ -620,7 +664,9 @@ export const buildCrucibleHazards = (): {
       }
       const pulse = 0.85 + 0.15 * Math.sin(time * 2.6);
       for (let i = 0; i < anchorMats.length; i++) {
-        anchorMats[i]!.opacity = (i < 3 ? 0.55 : 0.44) * pulse;
+        const entry = anchorMats[i]!;
+        entry.mat.uniforms.uTime!.value = time + i * 0.8;
+        entry.mat.uniforms.uOpacity!.value = entry.baseOpacity * pulse;
       }
     },
     dispose() {
