@@ -114,6 +114,20 @@ export class DopamineAudio {
     this.tone(ctx, 587.33 * lift, 0.09, 0.38, v * 0.45, 'triangle');
   }
 
+  /** Resonant golden cathedral anvil strike + soaring fifth harmonic bell shimmer on Masterwork (+10) completion! */
+  playMasterworkForge(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.28;
+    this.tone(ctx, 146.83, 0, 0.95, v * 0.9, 'triangle', 98);
+    this.tone(ctx, 1046.5, 0.006, 0.55, v * 0.48, 'sine');
+    [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66].forEach((hz, i) => {
+      this.tone(ctx, hz, 0.05 + i * 0.055, 0.78, v * 0.56, 'triangle');
+      this.tone(ctx, hz * 2, 0.065 + i * 0.055, 0.48, v * 0.2, 'sine');
+    });
+  }
+
   /** Ascending pentatonic sting as Style & Combo Rank rises (C -> OATHBOUND). */
   playComboRankUp(rankIndex: number): void {
     const r = this.ready();

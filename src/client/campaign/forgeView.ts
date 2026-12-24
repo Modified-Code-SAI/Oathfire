@@ -40,7 +40,7 @@ import type { CampaignStore } from './store';
 
 export interface ForgeCallbacks {
   onOpenChests: () => void;
-  onForgeSound?: (kind: 'temper' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
+  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
   onBossRush?: (chapterId: string) => void;
 }
 
@@ -58,6 +58,32 @@ const formatRelicStats = (item: RelicItem): string => {
   if (s.lifesteal > 0) parts.push(`+${Math.round(s.lifesteal * 100)}% Leech`);
   if (s.shardBonus > 0) parts.push(`+${Math.round(s.shardBonus * 100)}% Shards`);
   return parts.join(' · ') || 'Base Relic';
+};
+
+/** Renders concise green/coral per-stat deltas comparing a Vault Relic against the currently equipped Relic in that slot. */
+const formatRelicDiffHtml = (candidate: RelicItem, equipped: RelicItem): string => {
+  const a = relicStatsAtLevel(candidate);
+  const b = relicStatsAtLevel(equipped);
+  const rows: Array<[string, number, boolean]> = [
+    ['Power', Math.round((a.power - b.power) * 100), true],
+    ['HP', Math.round(a.maxHp - b.maxHp), false],
+    ['Armor', Math.round(a.armor - b.armor), false],
+    ['Stagger', Math.round((a.stagger - b.stagger) * 100), true],
+    ['Crit', Math.round((a.critChance - b.critChance) * 100), true],
+    ['Crit Dmg', Math.round((a.critMult - b.critMult) * 100), true],
+    ['Haste', Math.round((a.cooldownRate - b.cooldownRate) * 100), true],
+    ['Speed', Math.round((a.moveSpeed - b.moveSpeed) * 100), true],
+    ['Leech', Math.round((a.lifesteal - b.lifesteal) * 100), true],
+    ['Shards', Math.round((a.shardBonus - b.shardBonus) * 100), true],
+  ];
+  const chips: string[] = [];
+  for (const [label, delta, pct] of rows) {
+    if (delta === 0) continue;
+    const sign = delta > 0 ? '+' : '';
+    const unit = pct ? '%' : '';
+    chips.push(`<span class="${delta > 0 ? 'rd-pos' : 'rd-neg'}">${sign}${delta}${unit} ${label}</span>`);
+  }
+  return chips.length > 0 ? `<div class="relic-diff">vs Equipped: ${chips.slice(0, 4).join(' &middot; ')}</div>` : '';
 };
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
@@ -318,11 +344,13 @@ export const renderForgePage = (
                         else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
                       }
                     }
+                    const diffStatsHtml = !isEq && curInSlot ? formatRelicDiffHtml(item, curInSlot) : '';
                     return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isLocked ? ' locked' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
                       <div>
                         <div class="relic-name">${isLocked ? '<span class="lock-mark" title="Protected from Salvage">&#128274;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''} ${deltaHtml}</div>
                         <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : isLocked ? ' &middot; PROTECTED' : ''}</div>
                         <div class="relic-stats">${esc(formatRelicStats(item))}</div>
+                        ${diffStatsHtml}
                       </div>
                       <div class="relic-btns">
                         <button type="button" class="mini-btn ghost lock-btn${isLocked ? ' on' : ''}" data-lock="${esc(item.uid)}" aria-pressed="${isLocked}" title="${isLocked ? 'Unlock Relic (allow Salvage)' : 'Lock Relic (protect from Salvage)'}">${isLocked ? '&#128274;' : '&#128275;'}</button>
@@ -684,7 +712,8 @@ export const renderForgePage = (
       const uid = btn.dataset.temper!;
       if (store.temper(uid)) {
         justTemperedUid = uid;
-        cb.onForgeSound?.('temper');
+        const updated = store.get().inventory.find((i) => i.uid === uid);
+        cb.onForgeSound?.(updated && forgeUpgradeCost(updated) === null ? 'masterwork' : 'temper');
         renderForgePage(container, store, cb);
         justTemperedUid = null;
       }
@@ -696,7 +725,8 @@ export const renderForgePage = (
       const uid = btn.dataset.temperMax!;
       if (store.temperMax(uid).steps > 0) {
         justTemperedUid = uid;
-        cb.onForgeSound?.('temper');
+        const updated = store.get().inventory.find((i) => i.uid === uid);
+        cb.onForgeSound?.(updated && forgeUpgradeCost(updated) === null ? 'masterwork' : 'temper');
         renderForgePage(container, store, cb);
         justTemperedUid = null;
       }

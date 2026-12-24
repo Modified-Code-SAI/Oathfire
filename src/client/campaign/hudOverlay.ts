@@ -388,6 +388,24 @@ export class CampaignHudOverlay {
     this.radioQueue.push(line);
   }
 
+  /** Immediately presents a high-impact narrative transmission (e.g. Boss Phase shift or Final Words on defeat). */
+  showImmediateTransmission(line: StoryDialogueLine): void {
+    this.radioQueue.length = 0;
+    this.radioCooldownSec = 0;
+    this.radioEl.style.setProperty('--spk', line.accent);
+    this.radioAvatarEl.classList.toggle('boss', !line.heroId);
+    if (line.heroId) {
+      this.radioAvatarEl.innerHTML = `<img src="${facePicture(line.heroId, HERO_DEFAULT_BODY[line.heroId])}" alt="" draggable="false">`;
+    } else {
+      this.radioAvatarEl.innerHTML = BOSS_SIGIL_SVG;
+    }
+    this.radioSpeakerEl.textContent = line.speaker;
+    this.radioRoleEl.textContent = line.role;
+    this.radioBodyEl.textContent = line.text;
+    this.radioEl.classList.add('on');
+    this.radioActiveSec = RADIO_SHOW_SEC;
+  }
+
   showLootToast(text: string, rarity: RelicRarity = 'rare'): void {
     const pill = document.createElement('div');
     pill.className = 'cmp-loot-pill';

@@ -443,7 +443,9 @@ const start = async (): Promise<void> => {
           },
           onForgeSound: (kind) => {
             audio.start();
-            if (kind === 'temper') {
+            if (kind === 'masterwork') {
+              dopamineAudio.playMasterworkForge();
+            } else if (kind === 'temper') {
               dopamineAudio.playForgeHammer(3);
             } else if (kind === 'attune') {
               dopamineAudio.playOrderAttune();
@@ -1058,7 +1060,7 @@ const start = async (): Promise<void> => {
           ev.phase === 3 ? 0xff4620 : 0xff9a34,
         );
         if (activeChapter && ev.phase === 2) {
-          campaignHud.queueTransmission(activeChapter.transmissions.onBossPhase, true);
+          campaignHud.showImmediateTransmission(activeChapter.transmissions.onBossPhase);
         }
         if (ev.phase > codexRaidStats.highestBossPhase) {
           codexRaidStats.highestBossPhase = ev.phase;
@@ -1117,6 +1119,14 @@ const start = async (): Promise<void> => {
         dopamineAudio.playBossExecution();
         campaignHud.dismissBossEntrance();
         raidHud.dismissPrompt();
+        if (activeChapter) {
+          campaignHud.showImmediateTransmission({
+            speaker: activeChapter.boss.name,
+            role: activeChapter.boss.title,
+            accent: `#${activeChapter.boss.accentHex.toString(16).padStart(6, '0')}`,
+            text: activeChapter.boss.defeatLine,
+          });
+        }
         campaignHud.showStaggerBreak(
           `${activeChapter ? activeChapter.boss.name : 'Sovereign'} Vanquished!`,
           'Claiming Reliquary Hoard',

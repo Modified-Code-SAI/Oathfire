@@ -2963,6 +2963,19 @@
 .bd-foot .bd-actions {
   justify-content: flex-end;
 }
+.relic-diff {
+  margin-top: 0.16em;
+  font: 700 0.72em var(--body);
+  letter-spacing: 0.03em;
+  color: #a99b88;
+  font-variant-numeric: tabular-nums;
+}
+.rd-pos {
+  color: #7ee89c;
+}
+.rd-neg {
+  color: #f48676;
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
