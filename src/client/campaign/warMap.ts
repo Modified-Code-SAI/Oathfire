@@ -128,6 +128,38 @@ const powerReadinessOf = (
 
 let warKeyState: { container: HTMLElement; store: CampaignStore; cb: WarMapCallbacks } | null = null;
 let warKeyBound = false;
+let pendingWarChestSpark = false;
+
+/** Spawns golden claim celebration sparks on the War Table Reliquary CTA (respects Reduced Motion). */
+const spawnWarSparks = (anchor: HTMLElement | null): void => {
+  if (!anchor || typeof document === 'undefined') return;
+  if (
+    document.documentElement.dataset.reducedMotion === 'on' ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return;
+  }
+  const layer = document.createElement('span');
+  layer.className = 'forge-spark-layer';
+  layer.setAttribute('aria-hidden', 'true');
+  const count = 18;
+  for (let i = 0; i < count; i++) {
+    const sp = document.createElement('i');
+    sp.className = 'forge-spark';
+    const ang = ((i + ((i % 3) - 1) * 0.14) / count) * Math.PI * 2;
+    const dist = 36 + (i % 4) * 18;
+    sp.style.setProperty('--sx', `${(Math.cos(ang) * dist).toFixed(1)}px`);
+    sp.style.setProperty('--sy', `${(Math.sin(ang) * dist - 8).toFixed(1)}px`);
+    sp.style.setProperty('--sc', i % 3 === 0 ? '#ffe894' : '#ffae44');
+    sp.style.setProperty('--sd', `${(i % 4) * 24}ms`);
+    const sz = 3.5 + (i % 3) * 1.4;
+    sp.style.width = `${sz}px`;
+    sp.style.height = `${sz}px`;
+    layer.appendChild(sp);
+  }
+  anchor.appendChild(layer);
+  window.setTimeout(() => layer.remove(), 880);
+};
 
 const ensureWarKeyListener = (): void => {
   if (warKeyBound || typeof window === 'undefined') return;
@@ -352,7 +384,7 @@ export const renderWarMapPage = (
               .filter(Boolean)
               .join(' ');
             return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})${rec.bestMythicKey > 0 ? ` · Best Mythic +${rec.bestMythicKey}` : ''}${isDaily ? ' · DAILY PACT CONTRACT (+40% XP, +50% Shards & Bonus Reliquary!)' : ''}" ${!rec.unlocked ? 'disabled' : ''}>
-              ${rec.bestMythicKey > 0 ? `<span class="war-node-mkey">+${rec.bestMythicKey}</span>` : isDaily ? `<span class="war-node-daily">★2×</span>` : ''}
+              ${isDaily ? `<span class="war-node-daily">★2×${rec.bestMythicKey > 0 ? ` +${rec.bestMythicKey}` : ''}</span>` : rec.bestMythicKey > 0 ? `<span class="war-node-mkey">+${rec.bestMythicKey}</span>` : ''}
               ${ch.index}
               ${rec.bestStars > 0 ? `<span class="war-node-stars">${starsText(rec.bestStars)}</span>` : ''}
             </button>`;
@@ -575,11 +607,15 @@ export const renderWarMapPage = (
 
           <div class="war-launch-row">
             <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
-              ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
+              ${
+                selRec.clears > 0
+                  ? `Replay Chapter ${selected.index} (${selectedDiff === 'mythic' && mythicKey > 0 ? `Mythic +${mythicKey}` : diffSpec.label})`
+                  : `March to Chapter ${selected.index}`
+              }
             </button>
             ${
               selRec.clears > 0
-                ? `<button type="button" class="war-boss-rush" data-war-rush="true" title="Skip Seals: Draft 1 Oath Boon and confront ${esc(selected.boss.name)} immediately!">Boss Rush &#9889;</button>`
+                ? `<button type="button" class="war-boss-rush" data-war-rush="true" title="Skip Seals: Draft 1 Oath Boon and confront ${esc(selected.boss.name)} immediately! (Shortcut: B)">Boss Rush &#9889;</button>`
                 : ''
             }
           </div>
@@ -595,6 +631,11 @@ export const renderWarMapPage = (
       })
       .join(''),
   );
+
+  if (pendingWarChestSpark) {
+    pendingWarChestSpark = false;
+    spawnWarSparks(container.querySelector<HTMLElement>('[data-war-chests]'));
+  }
 
   container.querySelectorAll<HTMLButtonElement>('[data-ch]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -615,6 +656,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-ms]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (store.claimMilestone(btn.dataset.ms!)) {
+        pendingWarChestSpark = true;
         cb.onWarSound?.('claim');
         cb.onMilestoneClaimed?.();
         renderWarMapPage(container, store, cb);
@@ -644,6 +686,7 @@ export const renderWarMapPage = (
   container.querySelector<HTMLButtonElement>('[data-war-claim-all]')?.addEventListener('click', () => {
     const res = store.claimAllReady();
     if (res.bounties > 0 || res.milestones > 0 || res.vaultSeals > 0) {
+      pendingWarChestSpark = true;
       cb.onWarSound?.('claim');
       cb.onMilestoneClaimed?.();
       renderWarMapPage(container, store, cb);
@@ -653,6 +696,7 @@ export const renderWarMapPage = (
   container.querySelectorAll<HTMLButtonElement>('[data-vault-claim]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (store.claimWeeklyVault(Number(btn.dataset.vaultClaim))) {
+        pendingWarChestSpark = true;
         cb.onWarSound?.('claim');
         cb.onMilestoneClaimed?.();
         renderWarMapPage(container, store, cb);
@@ -681,6 +725,7 @@ export const renderWarMapPage = (
     btn.addEventListener('click', () => {
       const res = store.claimBounty(btn.dataset.bountyClaim!);
       if (res.claimed) {
+        pendingWarChestSpark = true;
         cb.onWarSound?.('claim');
         cb.onMilestoneClaimed?.();
         renderWarMapPage(container, store, cb);
