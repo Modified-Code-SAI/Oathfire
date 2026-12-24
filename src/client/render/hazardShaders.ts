@@ -94,9 +94,10 @@ void main() {
   float shore = 1.0 - smoothstep(0.0, max(0.02, uShoreWidth), edgeDist + shoreNoise);
   float shoreRim = pow(max(0.0, shore), 1.85) * (0.85 + 0.25 * sin(uTime * 3.2 + wp.x * 5.0));
 
-  float heat = clamp((cracks * 1.25 + magmaPool * 0.52) * heatPulse, 0.0, 1.0);
-  vec3 col = mix(uCoolCrust, uMoltenMid, smoothstep(0.12, 0.62, heat));
-  col = mix(col, uMoltenHot * uEmissiveBoost, smoothstep(0.58, 0.98, heat));
+  float heat = clamp((cracks * 1.28 + magmaPool * 0.56) * heatPulse, 0.0, 1.0);
+  vec3 warmCrust = uCoolCrust + vec3(0.18, 0.04, 0.01) * pow(clamp(nA.b, 0.0, 1.0), 2.2);
+  vec3 col = mix(warmCrust, uMoltenMid, smoothstep(0.12, 0.60, heat));
+  col = mix(col, uMoltenHot * uEmissiveBoost, smoothstep(0.56, 0.96, heat));
   col = mix(col, uShoreColor * (uEmissiveBoost * 1.15), clamp(shoreRim * 0.92, 0.0, 1.0));
 
   gl_FragColor = vec4(col, 1.0);

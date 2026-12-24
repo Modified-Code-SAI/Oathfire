@@ -481,10 +481,10 @@ export const buildCrucibleHazards = (): {
   const anchorMats: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
 
   const lavaMaterial = createLavaSurfaceMaterial({
-    crustScale: 0.08,
+    crustScale: 0.085,
     flowSpeed: 0.055,
     shoreWidth: 0.12,
-    emissiveBoost: 1.4,
+    emissiveBoost: 1.52,
   });
   const lavaGeo = new THREE.PlaneGeometry(96, 108, 1, 1).rotateX(-Math.PI / 2);
   ownedGeos.push(lavaGeo);
@@ -1799,10 +1799,19 @@ export const buildRealWorld = (
         dressWall(piece);
         break;
       case 'pier': {
-        // A pier of the bridge, with a pointed cutwater up and down stream.
+        // A pier of the bridge: over a flowing river (`site.water`), add pointed upstream/downstream cutwaters.
+        // Over volcanic moats or cathedral galleries (`!site.water`), dress as a clean architectural basalt pier
+        // with a cornice collar and magma-line plinth so cutwater prisms never poke into open lava moats or flumes.
         solid.add('wall', box(w, h, d), p, { gradient: [0.66, 1.0] });
-        const r = d / Math.sqrt(3);
-        for (const sx of [-1, 1]) solid.add('wall', new THREE.CylinderGeometry(r, r, h, 3), V(p.x + sx * (w / 2 + r / 2 - 0.02), p.y, p.z), { gradient: [0.66, 1.0] }, [0, sx * Math.PI / 2, 0]);
+        if (site.water) {
+          const r = d / Math.sqrt(3);
+          for (const sx of [-1, 1]) solid.add('wall', new THREE.CylinderGeometry(r, r, h, 3), V(p.x + sx * (w / 2 + r / 2 - 0.02), p.y, p.z), { gradient: [0.66, 1.0] }, [0, sx * Math.PI / 2, 0]);
+        } else {
+          solid.add('dressed', box(w + 0.16, 0.22, d + 0.16), V(p.x, top - 0.14, p.z), { tint: 0xc2b8a8 });
+          if (p.y - h / 2 < CRUCIBLE_MOAT_LAVA_Y && top > CRUCIBLE_MOAT_LAVA_Y + 0.4) {
+            solid.add('dressed', box(w + 0.24, 0.32, d + 0.24), V(p.x, CRUCIBLE_MOAT_LAVA_Y + 0.08, p.z), { tint: 0x8f7a68 });
+          }
+        }
         break;
       }
       case 'earth': {

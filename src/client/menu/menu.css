@@ -55,13 +55,15 @@
 .m-veil { position: absolute; inset: 0; pointer-events: none; transition: background 0.35s, backdrop-filter 0.35s; }
 .menu[data-view='title'] .m-veil {
   background:
+    radial-gradient(ellipse 46% 52% at calc(var(--inset) + var(--frame) * 0.21) 42%, rgba(10, 7, 13, 0.58), transparent 72%),
+    radial-gradient(ellipse 50% 34% at calc(var(--inset) + var(--frame) * 0.22) 94%, rgba(10, 7, 13, 0.68), transparent 76%),
     radial-gradient(ellipse 115% 88% at 66% 48%, transparent 38%, rgba(13, 10, 18, 0.52) 100%),
     linear-gradient(90deg,
-      rgba(13, 10, 18, 0.82) 0%,
-      rgba(13, 10, 18, 0.70) calc(var(--inset) + var(--frame) * 0.16),
-      rgba(13, 10, 18, 0.48) calc(var(--inset) + var(--frame) * 0.30),
-      rgba(13, 10, 18, 0.22) calc(var(--inset) + var(--frame) * 0.44),
-      rgba(13, 10, 18, 0.05) calc(var(--inset) + var(--frame) * 0.54),
+      rgba(13, 10, 18, 0.86) 0%,
+      rgba(13, 10, 18, 0.74) calc(var(--inset) + var(--frame) * 0.17),
+      rgba(13, 10, 18, 0.50) calc(var(--inset) + var(--frame) * 0.31),
+      rgba(13, 10, 18, 0.20) calc(var(--inset) + var(--frame) * 0.45),
+      rgba(13, 10, 18, 0.04) calc(var(--inset) + var(--frame) * 0.55),
       rgba(13, 10, 18, 0.00) calc(var(--inset) + var(--frame) * 0.64));
 }
 .menu[data-view='pages'] .m-veil, .menu[data-view='summary'] .m-veil {
@@ -132,8 +134,8 @@
 .t-mark { max-width: calc(var(--frame) * 0.97 - 2 * var(--pad)); --name-fits: calc((var(--frame) * 0.97 - 2 * var(--pad)) / 6.3); }
 .t-mark h1 { font-size: min(7.2em, var(--name-fits)); }
 .t-mark p {
-  margin: 0.9em 0 0 0.3em; max-width: 31em; font: 800 0.96em/1.45 var(--body); letter-spacing: 0.32em; text-transform: uppercase; color: #f6d582; text-wrap: balance;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.85); animation: t-rise 1.4s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  margin: 0.9em 0 0 0.3em; max-width: 34em; font: 800 0.96em/1.5 var(--body); letter-spacing: 0.24em; text-transform: uppercase; color: #fce29c; text-wrap: balance;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.98), 0 2px 10px rgba(0, 0, 0, 0.92), 0 0 22px rgba(0, 0, 0, 0.85); animation: t-rise 1.4s 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .t-mark::after { content: ''; display: block; width: 18em; height: 1px; margin: 1.4em 0 0 0.3em; background: linear-gradient(90deg, var(--gold), transparent); }
 @keyframes t-rise { from { opacity: 0; transform: translateY(0.4em); } }
@@ -190,7 +192,7 @@
 .t-load i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); transition: transform 0.5s; background: linear-gradient(90deg, var(--fire), var(--gold-bright)); }
 .menu.ready .t-load, .menu.ready .t-step { display: none; }
 .t-step { margin: 0; font: 700 0.95em var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--gold); }
-.t-tip { margin: 0.2em 0 0; max-width: 34em; font: 500 1em/1.35 var(--body); color: var(--parchment-dim); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85); }
+.t-tip { margin: 0.2em 0 0; max-width: 34em; font: 500 1em/1.38 var(--body); color: #e4dac8; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 2px 10px rgba(0, 0, 0, 0.9); }
 .t-tip::before { content: 'Tip'; margin-right: 0.7em; font: 800 0.78em var(--body); letter-spacing: 0.2em; text-transform: uppercase; color: var(--gold); }
 
 /* --------------------------------------------------------------- the top bar */

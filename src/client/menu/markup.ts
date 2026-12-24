@@ -29,7 +29,7 @@ export const menuMarkup = (): string => `
         <div class="t-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="t-mark">
           <h1>Oathfire</h1>
-          <p>6-Act Story Campaign &middot; Eight Heroes &middot; Hearth Forge &middot; 5v5 &amp; Raids</p>
+          <p>6-Act&nbsp;Story&nbsp;Campaign &middot; Eight&nbsp;Heroes<br>Hearth&nbsp;Forge &middot; 5v5&nbsp;&amp;&nbsp;Raids</p>
         </div>
         <div class="t-foot">
           <div class="t-actions">

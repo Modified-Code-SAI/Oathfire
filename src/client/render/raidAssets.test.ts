@@ -386,6 +386,27 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
       // Advancing world.update(time) advances the lava surface shader clock cleanly
       world.update(3.5);
       expect(world.lavaMaterial!.uniforms.uTime!.value).toBe(3.5);
+
+      // Architectural piers must NOT emit triangular river cutwaters poking into Crucible's open lava moat or flumes
+      let moatIntrusions = 0;
+      let flumeIntrusions = 0;
+      world.group.traverse((obj) => {
+        if (!('isMesh' in obj) || !(obj as THREE.Mesh).isMesh || !obj.name.startsWith('batch:')) return;
+        const pos = (obj as THREE.Mesh).geometry?.getAttribute('position');
+        if (!pos) return;
+        for (let i = 0; i < pos.count; i++) {
+          const x = Math.abs(pos.getX(i));
+          const y = pos.getY(i);
+          const z = Math.abs(pos.getZ(i));
+          if (y > -2.5 && y < 0.2) {
+            if (x > 5.0 && x < 14.5 && z > 15.5 && z < 22.5) moatIntrusions++;
+            if (x > 11.5 && x < 18.0 && z > 36.5 && z < 45.5) flumeIntrusions++;
+          }
+        }
+      });
+      expect(moatIntrusions).toBe(0);
+      expect(flumeIntrusions).toBe(0);
+
       world.disposeRaidVisuals();
     } finally {
       if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
