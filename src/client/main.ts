@@ -4710,7 +4710,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, raidHud, boonDraft, campaignHud, campaignStore, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

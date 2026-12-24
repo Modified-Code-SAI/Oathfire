@@ -22,6 +22,9 @@ interface ActiveDrop {
   readonly spec: LootDropKind;
   readonly group: THREE.Group;
   readonly crystal: THREE.Object3D;
+  readonly orbitals: THREE.Mesh[];
+  readonly sparks: THREE.Mesh[];
+  readonly beamHeight: number;
   readonly ownedMats: THREE.Material[];
   readonly beam: THREE.Mesh;
   readonly halo: THREE.Mesh;
@@ -59,10 +62,11 @@ void main() {
   float facing = abs(dot(normalize(vNormalView), normalize(vViewPos)));
   float core = pow(max(0.0, facing), 1.65);
   float rise = 0.72 + 0.28 * sin(y * 16.0 - uTime * 5.2 + vUv.x * 6.2832);
-  float vFade = smoothstep(0.0, 0.08, y) * pow(max(0.0, 1.0 - y), 1.45);
-  float a = core * vFade * rise * uAlpha;
+  float helix = pow(max(0.0, 0.5 + 0.5 * sin((vUv.x * 2.0 + y * 2.6) * 6.2832 - uTime * 3.8)), 4.0);
+  float vFade = smoothstep(0.0, 0.08, y) * pow(max(0.0, 1.0 - y), 1.42);
+  float a = (core * rise + helix * 0.34 * facing) * vFade * uAlpha;
   if (a < 0.004) discard;
-  vec3 col = mix(uColor, vec3(1.0, 0.98, 0.90), core * 0.45 * (1.0 - y));
+  vec3 col = mix(uColor, vec3(1.0, 0.98, 0.90), clamp((core * 0.42 + helix * 0.45) * (1.0 - y * 0.7), 0.0, 1.0));
   gl_FragColor = vec4(col * a * 1.45, a);
 }
 `;
@@ -144,6 +148,8 @@ export class LootDropVisuals {
   private clock = 0;
 
   private readonly crystalGeo = new THREE.OctahedronGeometry(0.28, 0);
+  private readonly shardGeo = new THREE.OctahedronGeometry(0.085, 0);
+  private readonly sparkGeo = new THREE.OctahedronGeometry(0.055, 0);
   private readonly chestBodyGeo = new THREE.BoxGeometry(0.76, 0.38, 0.52);
   private readonly chestLidGeo = new THREE.CylinderGeometry(0.25, 0.28, 0.76, 8, 1, false, 0, Math.PI).rotateZ(Math.PI / 2);
   private readonly chestStrapGeo = new THREE.BoxGeometry(0.085, 0.44, 0.55);
@@ -301,6 +307,35 @@ export class LootDropVisuals {
     ring.scale.setScalar(opts.kind === 'chest' ? 1.35 : 0.92);
     ring.renderOrder = 4;
 
+    const orbitals: THREE.Mesh[] = [];
+    const sparks: THREE.Mesh[] = [];
+    const isHighTier = opts.rarity === 'epic' || opts.rarity === 'legendary' || opts.rarity === 'mythic' || opts.kind === 'chest';
+    if (isHighTier) {
+      const orbCount = opts.rarity === 'mythic' || opts.kind === 'chest' ? 4 : opts.rarity === 'legendary' ? 3 : 2;
+      const sparkCount = opts.rarity === 'mythic' || opts.kind === 'chest' ? 6 : 4;
+      const sparkMat = new THREE.MeshBasicMaterial({
+        color: col.clone().lerp(new THREE.Color(0xfff6d4), 0.52),
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      ownedMats.push(sparkMat);
+      for (let oi = 0; oi < orbCount; oi++) {
+        const orb = new THREE.Mesh(this.shardGeo, crystalMat);
+        orb.scale.set(0.75, 1.35, 0.75);
+        root.add(orb);
+        orbitals.push(orb);
+      }
+      for (let si = 0; si < sparkCount; si++) {
+        const sp = new THREE.Mesh(this.sparkGeo, sparkMat);
+        sp.renderOrder = 6;
+        root.add(sp);
+        sparks.push(sp);
+      }
+    }
+
     root.add(halo, ring, beam, crystal);
     this.group.add(root);
 
@@ -308,6 +343,9 @@ export class LootDropVisuals {
       spec,
       group: root,
       crystal,
+      orbitals,
+      sparks,
+      beamHeight,
       ownedMats,
       beam,
       halo,
@@ -398,6 +436,8 @@ export class LootDropVisuals {
         d.ring.scale.setScalar(s);
         (d.ring.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = (1 - p) * 0.95;
         d.crystal.visible = false;
+        for (const o of d.orbitals) o.visible = false;
+        for (const sp of d.sparks) sp.visible = false;
         (d.beam.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = (1 - p) * 0.9;
         (d.halo.material as THREE.ShaderMaterial).uniforms.uAlpha!.value = (1 - p) * 0.75;
         if (p >= 1) {
@@ -422,6 +462,31 @@ export class LootDropVisuals {
       d.ring.scale.setScalar(baseRingScale * (0.94 + 0.1 * Math.sin(this.clock * 4 + d.spec.id)));
       (d.ring.material as THREE.ShaderMaterial).uniforms.uTime!.value = this.clock;
       (d.beam.material as THREE.ShaderMaterial).uniforms.uTime!.value = this.clock;
+      // Orbiting rarity crown shards + spiraling rising sparks on Epic/Legendary/Mythic drops & Coffers
+      const baseR = d.spec.kind === 'chest' ? 0.82 : 0.56;
+      const baseY = d.spec.kind === 'chest' ? 0.62 : 0.82;
+      for (let oi = 0; oi < d.orbitals.length; oi++) {
+        const orb = d.orbitals[oi]!;
+        const ang = this.clock * 2.1 + (oi * Math.PI * 2) / d.orbitals.length;
+        orb.position.set(
+          Math.cos(ang) * baseR,
+          baseY + bounce * 0.75 + Math.sin(this.clock * 3.8 + oi * 1.7) * 0.14,
+          Math.sin(ang) * baseR,
+        );
+        orb.rotation.y = -ang * 1.5;
+        orb.rotation.z = Math.sin(this.clock * 2.4 + oi) * 0.25;
+      }
+      const maxH = Math.max(1.8, d.beamHeight * 0.62);
+      for (let si = 0; si < d.sparks.length; si++) {
+        const sp = d.sparks[si]!;
+        const phase = (this.clock * 0.55 + si / d.sparks.length) % 1;
+        const spiralAng = phase * Math.PI * 4 + si * 1.1;
+        const spiralR = (0.36 + 0.16 * Math.sin(phase * Math.PI)) * (d.spec.kind === 'chest' ? 1.35 : 1.0);
+        sp.position.set(Math.cos(spiralAng) * spiralR, 0.25 + phase * maxH, Math.sin(spiralAng) * spiralR);
+        const sc = Math.sin(phase * Math.PI) * 1.15;
+        sp.scale.setScalar(Math.max(0.01, sc));
+        sp.rotation.y = spiralAng;
+      }
 
       // Magnetic pull & auto-collect when player walks within 7.5 m (or instant vacuum at victory)
       if (playerPos && d.age > 0.3) {
@@ -491,6 +556,8 @@ export class LootDropVisuals {
   dispose(): void {
     this.clear();
     this.crystalGeo.dispose();
+    this.shardGeo.dispose();
+    this.sparkGeo.dispose();
     this.chestBodyGeo.dispose();
     this.chestLidGeo.dispose();
     this.chestStrapGeo.dispose();

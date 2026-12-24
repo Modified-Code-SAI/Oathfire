@@ -354,18 +354,32 @@ export class ReliquaryChestModal {
         </div>
       </div>`;
 
-    const syncDowngradeBtn = (): void => {
-      const dBtn = this.el.querySelector<HTMLButtonElement>('[data-salvage-downgrades]');
-      if (!dBtn) return;
+    const syncActionBtns = (): void => {
       const liveSave = this.store.get();
-      const liveEq = Object.values(liveSave.equipped);
-      const remaining = downgrades.filter((it) => {
-        if (liveEq.includes(it.uid)) return false;
-        const found = liveSave.inventory.find((x) => x.uid === it.uid);
-        return Boolean(found) && !found!.locked;
-      }).length;
-      dBtn.disabled = remaining === 0;
-      dBtn.textContent = remaining > 0 ? `Salvage Downgrades (${remaining})` : 'No Unlocked Downgrades';
+      const liveEqMap = equippedRelicMap(liveSave);
+      const liveEqUids = new Set(Object.values(liveSave.equipped).filter(Boolean));
+      const dBtn = this.el.querySelector<HTMLButtonElement>('[data-salvage-downgrades]');
+      if (dBtn) {
+        const remainingDown = downgrades.filter((it) => {
+          if (liveEqUids.has(it.uid)) return false;
+          const found = liveSave.inventory.find((x) => x.uid === it.uid);
+          return Boolean(found) && !found!.locked;
+        }).length;
+        dBtn.disabled = remainingDown === 0;
+        dBtn.textContent = remainingDown > 0 ? `Salvage Downgrades (${remainingDown})` : 'No Unlocked Downgrades';
+      }
+      const uBtn = this.el.querySelector<HTMLButtonElement>('[data-equip-upgrades]');
+      if (uBtn) {
+        const remainingUp = upgrades.filter((it) => {
+          if (liveEqUids.has(it.uid)) return false;
+          const found = liveSave.inventory.find((x) => x.uid === it.uid);
+          if (!found) return false;
+          const cur = liveEqMap[it.slot];
+          return !cur || relicScoreOf(found) > relicScoreOf(cur);
+        }).length;
+        uBtn.disabled = remainingUp === 0;
+        uBtn.textContent = remainingUp > 0 ? `Equip All Upgrades (${remainingUp})` : 'Upgrades Equipped';
+      }
     };
 
     this.el.querySelectorAll<HTMLButtonElement>('[data-loot-lock]').forEach((btn) => {
@@ -379,7 +393,7 @@ export class ReliquaryChestModal {
         btn.closest('.loot-card')?.classList.toggle('locked', locked);
         const sal = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`);
         if (sal) sal.disabled = locked;
-        syncDowngradeBtn();
+        syncActionBtns();
       });
     });
 
@@ -392,6 +406,7 @@ export class ReliquaryChestModal {
         btn.textContent = 'Equipped';
         const sal = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`);
         if (sal) sal.remove();
+        syncActionBtns();
       });
     });
 
@@ -409,6 +424,7 @@ export class ReliquaryChestModal {
             eq.textContent = 'Salvaged';
           }
           btn.closest('.loot-card')?.classList.add('salvaged');
+          syncActionBtns();
         }
       });
     });

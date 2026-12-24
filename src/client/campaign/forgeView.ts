@@ -726,6 +726,13 @@ export const renderForgePage = (
         </div>
       </div>
       <div class="cmp-currencies">
+        ${(() => {
+          const eqItems = Object.values(equipped).filter((x): x is RelicItem => Boolean(x));
+          const mwCount = eqItems.filter((x) => forgeUpgradeCost(x) === null).length;
+          const runeCount = eqItems.filter((x) => Boolean(x.inscription)).length;
+          return `<span class="cmp-pill" title="Masterwork Equipped Relics (tempered to max tier)">&#9733; Masterwork <b>${mwCount}/5</b></span>
+          <span class="cmp-pill" title="Equipped Relics etched with permanent Hearth Runes">&#5855; Runes <b>${runeCount}/5</b></span>`;
+        })()}
         <span class="cmp-pill">Shards <b>${save.shards.toLocaleString()}</b></span>
         <span class="cmp-pill">Ore <b>${save.ore.toLocaleString()}</b></span>
         <span class="cmp-pill">Seals <b>${save.seals}</b></span>
