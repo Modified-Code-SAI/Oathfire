@@ -1062,15 +1062,29 @@ export class Hud {
   }
 
   /** A number that floats up from a hit. Quick hits on one target add together. */
-  damageNumber(target: number, amount: number, pos: THREE.Vector3, killed: boolean, warded = false): void {
+  damageNumber(
+    target: number,
+    amount: number,
+    pos: THREE.Vector3,
+    killed: boolean,
+    warded = false,
+    opts?: { crit?: boolean; weakpoint?: boolean },
+  ): void {
     this.total += amount;
     this.recent.push([this.clock, amount]);
     const f = this.floater(target, amount, pos, 'harm');
     f.killed = killed;
-    f.el.textContent = `${Math.round(f.amount)}`;
+    const isWeak = opts?.weakpoint === true;
+    const isCrit = opts?.crit === true;
+    if (isWeak || isCrit) {
+      f.el.innerHTML = `✦${Math.round(f.amount)}<small>${isWeak ? 'WEAK' : 'CRIT'}</small>`;
+    } else {
+      f.el.textContent = `${Math.round(f.amount)}`;
+    }
     // Harm that a shield soaked up is pale blue: it has not yet reached the body.
-    f.el.className = `dmg outlined${killed ? ' kill' : warded ? ' ward' : f.amount >= 600 ? ' big' : ''}`;
-    f.el.style.fontSize = `${Math.round(23 + Math.min(20, f.amount / 55))}px`;
+    f.el.className = `dmg outlined${killed ? ' kill' : warded ? ' ward' : isWeak ? ' weakpoint' : isCrit ? ' crit' : f.amount >= 600 ? ' big' : ''}`;
+    const bonusSize = isWeak ? 10 : isCrit ? 6 : 0;
+    f.el.style.fontSize = `${Math.round(23 + bonusSize + Math.min(20, f.amount / 55))}px`;
   }
 
   /** A green number that floats up from someone the player has healed. Quick heals on one target add together. */

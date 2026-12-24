@@ -120,14 +120,18 @@ export class BlowsTold {
           if (target?.hero && target.team !== hero.team && ev.amount > 0) this.host.guided.hitFoe();
           // Mostly soaked by a shield, the mark and the number are pale blue, as the sound of it is glassy.
           const warded = ev.amount > 0 && ev.absorbed / ev.amount > 0.6;
-          const crit = ev.amount >= 450;
+          const crit = ev.crit === true || ev.weakpoint === true || ev.amount >= 450;
           const shieldBreak = ev.absorbed > 0 && target !== undefined && target.shield <= 0;
           if (crit || shieldBreak) hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body', { crit, shieldBreak });
           else hud.hit(ev.killed, ev.amount, warded ? 'ward' : 'body');
           if (shieldBreak) impactHud.shieldBreak?.();
           // A tick in the hands for each blow landed, and a knock for one that fells.
           this.host.rumble(ev.killed ? 0.3 : 0.04);
-          if (target) hud.damageNumber(ev.target, ev.amount, v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z), ev.killed, warded);
+          if (target) {
+            const p = v1.set(target.pos.x, target.pos.y + target.height + 0.7, target.pos.z);
+            if (ev.crit || ev.weakpoint) hud.damageNumber(ev.target, ev.amount, p, ev.killed, warded, { crit: ev.crit, weakpoint: ev.weakpoint });
+            else hud.damageNumber(ev.target, ev.amount, p, ev.killed, warded);
+          }
         }
         break;
       }

@@ -63,12 +63,12 @@ const PALE = 'vec3( 1.0, 0.97, 0.9 )';
 const SHAFT_FRAGMENT = /* glsl */ `#include <color_fragment>
 	// Seen side on, a face of the shaft is looked through edgewise at its middle and glancingly at its sides.
 	float shaftFacing = abs( dot( normalize( vLightNormal ), normalize( vLightView ) ) );
-	float shaftBody = pow( shaftFacing, 1.7 );
+	float shaftBody = pow( max( 0.0, shaftFacing ), 1.7 );
 	float shaftUp = vLightUv.y * shaftHeight;
 	// Streaks of brighter light running up it, a few to each side of it, or down it when it falls.
 	float shaftStreak = smoothstep( 0.45, 0.85, texture2D( billowMap, vec2( vLightUv.x * 3.0, shaftUp * 0.07 - lightTime * 0.45 * shaftFall ) ).g );
 	// It fades as it rises, and comes out of the ground softly rather than at a line.
-	float shaftRise = pow( 1.0 - vLightUv.y, 1.2 ) * smoothstep( 0.0, 0.03, vLightUv.y );
+	float shaftRise = pow( max( 0.0, 1.0 - vLightUv.y ), 1.2 ) * smoothstep( 0.0, 0.03, vLightUv.y );
 	float shaftFoot = exp( - shaftUp * 1.4 );
 	float shaftLight = shaftBody * ( shaftRise * ( 0.5 + 0.9 * shaftStreak ) + shaftFoot * 0.8 );
 	diffuseColor.rgb = mix( diffuseColor.rgb, ${PALE}, clamp( shaftBody * shaftBody * 0.35 + shaftFoot * 0.35, 0.0, 0.6 ) ) * shaftLight * 1.8;`;
@@ -81,8 +81,8 @@ const BEAM_FRAGMENT = /* glsl */ `#include <color_fragment>
 	float beamSide = sqrt( max( 1.0 - beamAlong * beamAlong, 0.0001 ) );
 	// Looked through at its heart, glancingly at its sides.
 	float beamFacing = clamp( abs( dot( normalize( vLightNormal ), beamEye ) ) / beamSide, 0.0, 1.0 );
-	float beamBody = pow( beamFacing, 1.4 ) * min( 1.0 / beamSide, 1.5 );
-	float beamHeart = pow( beamFacing, 5.0 );
+	float beamBody = pow( max( 0.0, beamFacing ), 1.4 ) * min( 1.0 / beamSide, 1.5 );
+	float beamHeart = pow( max( 0.0, beamFacing ), 5.0 );
 	// Pulses of brighter light running along it, the way it pours: each a band all the way round it, read down one
 	// line of the noise, since read round it too the noise would be blurred away across so thin a thing.
 	float beamPulse = smoothstep( 0.4, 0.75, texture2D( billowMap, vec2( 0.31, vLightUv.y * beamLength * 0.2 - lightTime * 1.6 ) ).g );
@@ -94,7 +94,7 @@ const BEAM_FRAGMENT = /* glsl */ `#include <color_fragment>
 const SHELL_FRAGMENT = /* glsl */ `#include <color_fragment>
 	// All but clear where it faces the eye, bright at its edges, where the eye looks along it.
 	float shellFacing = abs( dot( normalize( vLightNormal ), normalize( vLightView ) ) );
-	float shellRim = pow( 1.0 - shellFacing, 2.4 );
+	float shellRim = pow( max( 0.0, 1.0 - shellFacing ), 2.4 );
 	float shellShimmer = texture2D( billowMap, vLightUv * vec2( 4.0, 2.0 ) + vec2( lightTime * 0.04, - lightTime * 0.1 ) ).g;
 	vec3 shellTint = mix( diffuseColor.rgb, shellEdge, smoothstep( 0.05, 0.5, shellRim ) );
 	diffuseColor.rgb = mix( shellTint, ${PALE}, shellRim * 0.3 ) * ( 0.18 + 1.6 * shellRim ) * ( 0.7 + 0.6 * shellShimmer );`;
@@ -103,7 +103,7 @@ const BOLT_FRAGMENT = /* glsl */ `#include <color_fragment>
 	// Looked through at its heart, glancingly at its edges, so it has no outline: a smooth shape lit from within.
 	float boltFacing = abs( dot( normalize( vLightNormal ), normalize( vLightView ) ) );
 	float boltBody = smoothstep( 0.0, 0.85, boltFacing );
-	float boltHeart = pow( boltFacing, 3.0 );
+	float boltHeart = pow( max( 0.0, boltFacing ), 3.0 );
 	// Brighter and darker patches running back along it as it flies.
 	float boltFlicker = texture2D( billowMap, vec2( vLightUv.x * 2.0, vLightUv.y * 1.5 + lightTime * 2.6 ) ).g;
 	vec3 boltColor = mix( diffuseColor.rgb * diffuseColor.rgb, diffuseColor.rgb, smoothstep( 0.0, 0.5, boltBody ) );

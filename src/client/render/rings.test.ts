@@ -32,7 +32,7 @@ describe('the column of light over an objective', () => {
     const { mesh, material } = lightColumn();
     const shader = built(material, 'basic');
     expect(shader.vertexShader).toContain('vColumnNormal = normalize( normalMatrix * normal );');
-    expect(shader.fragmentShader).toContain('pow( columnFacing, mix( 1.6, 0.4, columnFar ) )');
+    expect(shader.fragmentShader).toContain('pow( max( 0.0, columnFacing ), mix( 1.6, 0.4, columnFar ) )');
     // Every column rises by the same clock, set as one is drawn.
     const other = built(lightColumn().material, 'basic');
     expect(other.uniforms.columnTime).toBe(shader.uniforms.columnTime);

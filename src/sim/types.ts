@@ -233,7 +233,7 @@ interface SummonState {
 
 export interface Unit {
   id: number;
-  kind: 'hero' | 'dummy' | 'summon';
+  kind: 'hero' | 'dummy' | 'summon' | 'raid';
   team: number;
   /** Feet position. */
   pos: V3;
@@ -289,6 +289,8 @@ export interface Unit {
   hero?: HeroState;
   dummy?: DummyState;
   summon?: SummonState;
+  /** Lightweight combat proxy bridging Sim attacks/primers directly to a Raid/Campaign Boss or Mob. */
+  raidProxy?: { kind: 'boss' | 'mob'; raidId: number };
 }
 
 // ----------------------------------------------------- things in the world
@@ -464,6 +466,10 @@ export type SimEvent =
       pos: V3;
       ability: string;
       killed: boolean;
+      /** True when a Campaign PRD critical strike triggered on this hit. */
+      crit?: boolean;
+      /** True when this hit struck a Boss weakpoint core. */
+      weakpoint?: boolean;
     }
   | { type: 'heal'; target: number; source: number; amount: number; ability: string }
   | { type: 'shield'; target: number; source: number; amount: number; duration: number; ability: string }
@@ -559,4 +565,5 @@ export type SimEvent =
   | { type: 'oathBounty'; killer: number; victim: number; ultBonus: number }
   | { type: 'hazardPulse'; mapId: string; kind: string; pos: V3; radius: number }
   | { type: 'shrineSurge'; active: boolean; pos: V3; owner: number }
-  | { type: 'boonPick'; unit: number; boon: BoonId };
+  | { type: 'boonPick'; unit: number; boon: BoonId }
+  | { type: 'phoenixVow'; unit: number; pos: V3; restoredHp: number };

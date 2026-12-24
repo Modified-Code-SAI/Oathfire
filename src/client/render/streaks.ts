@@ -75,9 +75,9 @@ void main() {
 	float along = vUv.y;
 	float widthProfile = sin( clamp( along, 0.0, 1.0 ) * 3.14159265 );
 	float edge = across / max( widthProfile, 0.08 );
-	float body = exp( - edge * edge * 2.8 ) * smoothstep( 0.0, 0.25, along ) * smoothstep( 1.0, 0.82, along );
+	float body = exp( - edge * edge * 2.8 ) * smoothstep( 0.0, 0.25, along ) * ( 1.0 - smoothstep( 0.82, 1.0, along ) );
 	if ( body * vCol.a < 0.004 ) discard;
-	float core = exp( - edge * edge * 9.5 ) * smoothstep( 0.35, 0.82, along ) * smoothstep( 1.0, 0.84, along );
+	float core = exp( - edge * edge * 9.5 ) * smoothstep( 0.35, 0.82, along ) * ( 1.0 - smoothstep( 0.84, 1.0, along ) );
 	vec3 col = mix( vCol.rgb, vec3( 1.85, 1.75, 1.55 ), clamp( core * 0.85, 0.0, 0.9 ) );
 	gl_FragColor = vec4( col * body * vCol.a * 1.35, 1.0 );
 }

@@ -33,6 +33,10 @@ export interface BoonCard {
   icon?: BoonGlyphKind | string;
   accent?: string;
   tag?: string;
+  /** Optional scannable numeric stat badges (auto-populated for all 12 Oath Boons). */
+  stats?: readonly string[];
+  /** Optional buildcraft synergy highlight (e.g. matching active Sacred Relic Order). */
+  synergy?: { readonly label: string; readonly accent: string };
 }
 
 export interface NormalizedBoonCard {
@@ -42,6 +46,8 @@ export interface NormalizedBoonCard {
   glyph: BoonGlyphKind;
   accent: string;
   tag: string;
+  stats: readonly string[];
+  synergy?: { readonly label: string; readonly accent: string };
 }
 
 export interface BoonDraftGamepadInput {
@@ -53,23 +59,24 @@ export interface BoonDraftGamepadInput {
 export interface BoonDraftOpenOptions {
   heading?: string;
   kicker?: string;
+  subtitle?: string;
   /** Optional countdown seconds before automatically confirming the highlighted card. */
   timeoutSec?: number;
 }
 
-const BOON_ID_DEFAULTS: Readonly<Record<string, { glyph: BoonGlyphKind; accent: string; tag: string }>> = {
-  pyreHaste: { glyph: 'flame', accent: '#ff8a3a', tag: 'HASTE' },
-  aegisWard: { glyph: 'shield', accent: '#7fd8ff', tag: 'WARD' },
-  sunderStrike: { glyph: 'anvil', accent: '#ffd36e', tag: 'STAGGER' },
-  cinderEcho: { glyph: 'echo', accent: '#ff9d42', tag: 'COMBO' },
-  ironStep: { glyph: 'boot', accent: '#c9d4e4', tag: 'OATHSTEP' },
-  executionersVow: { glyph: 'blade', accent: '#ff6e54', tag: 'EXECUTE' },
-  stormConduit: { glyph: 'storm', accent: '#78b8ff', tag: 'STORM' },
-  vowLeech: { glyph: 'fang', accent: '#7ce892', tag: 'LEECH' },
-  galeStride: { glyph: 'wind', accent: '#9ae6d4', tag: 'SPEED' },
-  radiantAegis: { glyph: 'sun', accent: '#ffe6a3', tag: 'RADIANCE' },
-  ashbreaker: { glyph: 'crown', accent: '#ffcf7a', tag: 'BOSS' },
-  oathsurge: { glyph: 'oath', accent: '#ffb84d', tag: 'OATH' },
+const BOON_ID_DEFAULTS: Readonly<Record<string, { glyph: BoonGlyphKind; accent: string; tag: string; stats: readonly string[] }>> = {
+  pyreHaste: { glyph: 'flame', accent: '#ff8a3a', tag: 'HASTE', stats: ['+18% Haste', '+6% DMG'] },
+  aegisWard: { glyph: 'shield', accent: '#7fd8ff', tag: 'WARD', stats: ['+450 HP', '+220 Barrier'] },
+  sunderStrike: { glyph: 'anvil', accent: '#ffd36e', tag: 'STAGGER', stats: ['+12% DMG', '+25% Stagger'] },
+  cinderEcho: { glyph: 'echo', accent: '#ff9d42', tag: 'COMBO', stats: ['+20% CD Refund', '+8% DMG'] },
+  ironStep: { glyph: 'boot', accent: '#c9d4e4', tag: 'OATHSTEP', stats: ['+350 Barrier', '+8% Speed'] },
+  executionersVow: { glyph: 'blade', accent: '#ff6e54', tag: 'EXECUTE', stats: ['+20% DMG', '+10% Stagger'] },
+  stormConduit: { glyph: 'storm', accent: '#78b8ff', tag: 'STORM', stats: ['+14% Haste', '+15% Refund', '+5% Speed'] },
+  vowLeech: { glyph: 'fang', accent: '#7ce892', tag: 'LEECH', stats: ['+12% Leech', '+250 HP'] },
+  galeStride: { glyph: 'wind', accent: '#9ae6d4', tag: 'SPEED', stats: ['+16% Speed', '+10% Haste'] },
+  radiantAegis: { glyph: 'sun', accent: '#ffe6a3', tag: 'RADIANCE', stats: ['+350 HP', '+260 Barrier', '+5% Leech'] },
+  ashbreaker: { glyph: 'crown', accent: '#ffcf7a', tag: 'BOSS', stats: ['+35% Stagger', '+12% Refund', '+5% DMG'] },
+  oathsurge: { glyph: 'oath', accent: '#ffb84d', tag: 'OATH', stats: ['+10% DMG', '+12% Stagger', '+12% Haste', '+6% Leech'] },
 };
 
 /** Crisp inline SVG glyphs for all 12 Oath Boons (zero external assets). */
@@ -122,6 +129,8 @@ export const normalizeDraftChoices = (choices: readonly BoonCard[]): NormalizedB
       glyph,
       accent: c.accent ?? preset?.accent ?? '#ffe6a3',
       tag: (c.tag ?? preset?.tag ?? 'BOON').toUpperCase(),
+      stats: c.stats ?? preset?.stats ?? [],
+      synergy: c.synergy,
     };
   });
 
@@ -133,6 +142,7 @@ export class BoonDraftView {
   readonly dialog: HTMLDialogElement;
   private readonly kickerEl: HTMLSpanElement;
   private readonly titleEl: HTMLHeadingElement;
+  private readonly subtitleEl: HTMLParagraphElement;
   private readonly timerWrap: HTMLDivElement;
   private readonly timerBar: HTMLElement;
   private readonly cardsEl: HTMLDivElement;
@@ -162,12 +172,15 @@ export class BoonDraftView {
     this.titleEl.id = 'boon-draft-title';
     this.titleEl.textContent = 'CHOOSE AN OATH BOON';
 
+    this.subtitleEl = document.createElement('p');
+    this.subtitleEl.className = 'boon-subtitle hidden';
+
     this.timerWrap = document.createElement('div');
     this.timerWrap.className = 'boon-timer hidden';
     this.timerBar = document.createElement('i');
     this.timerWrap.appendChild(this.timerBar);
 
-    head.append(this.kickerEl, this.titleEl, this.timerWrap);
+    head.append(this.kickerEl, this.titleEl, this.subtitleEl, this.timerWrap);
 
     this.cardsEl = document.createElement('div');
     this.cardsEl.className = 'boon-cards';
@@ -238,6 +251,13 @@ export class BoonDraftView {
 
     this.kickerEl.textContent = (options.kicker ?? 'OATH DAIS').toUpperCase();
     this.titleEl.textContent = (options.heading ?? 'CHOOSE AN OATH BOON').toUpperCase();
+    if (options.subtitle) {
+      this.subtitleEl.textContent = options.subtitle;
+      this.subtitleEl.classList.remove('hidden');
+    } else {
+      this.subtitleEl.textContent = '';
+      this.subtitleEl.classList.add('hidden');
+    }
 
     const timeout = options.timeoutSec ?? 0;
     this.timeoutTotal = timeout > 0 ? timeout : 0;
@@ -249,14 +269,25 @@ export class BoonDraftView {
     this.cardButtons = this.cards.map((card, i) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'boon-card';
+      btn.className = `boon-card${card.synergy ? ' has-synergy' : ''}`;
       btn.style.setProperty('--boon-accent', card.accent);
+      btn.style.setProperty('--bi', String(i));
+      if (card.synergy) btn.style.setProperty('--syn-accent', card.synergy.accent);
       btn.setAttribute('aria-label', `${card.title}: ${card.effect}. Press ${i + 1} to select.`);
+      const statsHtml =
+        card.stats.length > 0
+          ? `<span class="boon-stats">${card.stats.map((s) => `<i class="boon-stat-chip">${esc(s)}</i>`).join('')}</span>`
+          : '';
+      const synHtml = card.synergy
+        ? `<span class="boon-synergy">&#9733; ${esc(card.synergy.label)}</span>`
+        : '';
       btn.innerHTML =
         `<span class="boon-key" aria-hidden="true">${i + 1}</span>` +
         `<span class="boon-tag" aria-hidden="true">${esc(card.tag)}</span>` +
         `<span class="boon-glyph">${BOON_GLYPHS[card.glyph]}</span>` +
         `<span class="boon-title">${esc(card.title)}</span>` +
+        synHtml +
+        statsHtml +
         `<span class="boon-effect">${esc(card.effect)}</span>`;
       btn.addEventListener('mouseenter', () => this.highlight(i, false));
       btn.addEventListener('click', () => this.pick(i));

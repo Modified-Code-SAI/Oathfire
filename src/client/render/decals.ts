@@ -99,9 +99,9 @@ void main() {
     float edge = (1.0 - smoothstep(0.28, 0.94, ragged)) * feather;
     float radialStreak = 0.78 + 0.22 * sin(ang * 9.0 + n1 * 4.2);
     vec3 soot = vec3(0.035, 0.025, 0.02) * radialStreak;
-    float ridge = pow(1.0 - abs(n2 * 2.0 - 1.0), 4.5);
-    float cracks = ridge * smoothstep(0.76, 0.08, r) * heat;
-    float coreHot = smoothstep(0.46, 0.0, r) * (0.45 + 0.55 * n1) * heat;
+    float ridge = pow(max(0.0, 1.0 - abs(n2 * 2.0 - 1.0)), 4.5);
+    float cracks = ridge * (1.0 - smoothstep(0.08, 0.76, r)) * heat;
+    float coreHot = (1.0 - smoothstep(0.0, 0.46, r)) * (0.45 + 0.55 * n1) * heat;
     vec3 emberCol = mix(vec3(1.25, 0.24, 0.02), vec3(2.15, 0.96, 0.22), clamp(heat * 0.85 + coreHot, 0.0, 1.0));
     col = soot + emberCol * (cracks * 1.65 + coreHot * 0.78);
     baseAlpha = clamp(edge * 0.74 + cracks * 0.52, 0.0, 0.92);
@@ -109,8 +109,8 @@ void main() {
     // 1: Frost rime & delicate crystalline star web.
     float star = cos(ang * 6.0 + seed * 6.2832) * 0.14;
     float edge = (1.0 - smoothstep(0.30, 0.94, r + star + (n1 - 0.5) * 0.26)) * feather;
-    float cracks = pow(1.0 - abs(sin(ang * 6.0 + n1 * 2.4)), 12.0) * smoothstep(0.92, 0.12, r);
-    float fineWeb = pow(1.0 - abs(n2 * 2.0 - 1.0), 5.0) * smoothstep(0.88, 0.15, r);
+    float cracks = pow(max(0.0, 1.0 - abs(sin(ang * 6.0 + n1 * 2.4))), 12.0) * (1.0 - smoothstep(0.12, 0.92, r));
+    float fineWeb = pow(max(0.0, 1.0 - abs(n2 * 2.0 - 1.0)), 5.0) * (1.0 - smoothstep(0.15, 0.88, r));
     vec3 ice = mix(vec3(0.50, 0.82, 1.0), vec3(0.78, 0.94, 1.0), n2);
     vec3 glint = vec3(1.35, 1.65, 1.95) * (0.45 + 0.65 * heat);
     col = mix(ice, glint, clamp(cracks * 0.9 + fineWeb * 0.65, 0.0, 1.0));
@@ -118,8 +118,8 @@ void main() {
   } else if (k < 2.5) {
     // 2: Lightning char with sharp branching HDR Lichtenberg arcs.
     float charCore = (1.0 - smoothstep(0.14, 0.74, r + (n1 - 0.5) * 0.30)) * feather;
-    float branch = pow(1.0 - abs(sin(ang * 7.0 + n2 * 5.5 + r * 4.5)), 13.0) * smoothstep(0.94, 0.06, r);
-    float fineBranch = pow(1.0 - abs(sin(ang * 13.0 - n1 * 4.2 + r * 6.5)), 14.0) * smoothstep(0.82, 0.18, r);
+    float branch = pow(max(0.0, 1.0 - abs(sin(ang * 7.0 + n2 * 5.5 + r * 4.5))), 13.0) * (1.0 - smoothstep(0.06, 0.94, r));
+    float fineBranch = pow(max(0.0, 1.0 - abs(sin(ang * 13.0 - n1 * 4.2 + r * 6.5))), 14.0) * (1.0 - smoothstep(0.18, 0.82, r));
     float arcs = clamp(branch + fineBranch * 0.7, 0.0, 1.0);
     vec3 soot = vec3(0.04, 0.05, 0.08);
     vec3 staticGlow = vec3(1.05, 1.55, 2.20) * (0.22 + 1.05 * heat);
@@ -129,7 +129,7 @@ void main() {
     // 3: Necrotic blight mark with feathered dark earth and glowing grave-green veins.
     float edge = (1.0 - smoothstep(0.32, 0.94, r + (n1 - 0.5) * 0.28)) * feather;
     float outerRing = smoothstep(0.54, 0.68, r) * (1.0 - smoothstep(0.70, 0.88, r)) * feather;
-    float veins = pow(1.0 - abs(n2 * 2.0 - 1.0), 4.8) * smoothstep(0.90, 0.10, r);
+    float veins = pow(max(0.0, 1.0 - abs(n2 * 2.0 - 1.0)), 4.8) * (1.0 - smoothstep(0.10, 0.90, r));
     vec3 earth = vec3(0.045, 0.075, 0.045);
     vec3 venom = vec3(0.48, 1.45, 0.45) * (0.28 + 0.85 * heat);
     col = earth + venom * (outerRing * 0.7 + veins * 1.35);

@@ -24,6 +24,16 @@
   overflow: visible; opacity: 0; will-change: transform, opacity;
 }
 
+.impact .critmark {
+  position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px;
+  overflow: visible; opacity: 0; will-change: transform, opacity;
+}
+.impact .crit-ink { fill: none; stroke-width: 5.4; stroke-linecap: round; }
+.impact .crit-blades { fill: none; stroke: #ffd866; stroke-width: 2.6; stroke-linecap: round; filter: drop-shadow(0 0 5px rgba(255, 194, 62, 0.85)); }
+.impact .crit-exec-ring { fill: #ffe6a3; stroke: #140e0a; stroke-width: 1.4; opacity: 0; }
+.impact .critmark.exec .crit-blades { stroke: #ff5834; filter: drop-shadow(0 0 8px rgba(255, 92, 46, 0.95)); }
+.impact .critmark.exec .crit-exec-ring { opacity: 1; }
+
 .impact .elim-ticker {
   position: absolute; left: 50%; top: calc(50% + 106px); width: 0; height: 0;
 }

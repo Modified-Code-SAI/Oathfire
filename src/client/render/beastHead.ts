@@ -97,7 +97,7 @@ export class BeastHead {
         fur.color.setScalar(form === 'cat' ? 1.25 : 1.1);
         fur.onBeforeCompile = (shader) => {
           shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
-  totalEmissiveRadiance += diffuseColor.rgb * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5) * ${(seat.rim * 0.45).toFixed(2)};`);
+  totalEmissiveRadiance += diffuseColor.rgb * pow(max(0.0, 1.0 - saturate(dot(normal, normalize(vViewPosition)))), 2.5) * ${(seat.rim * 0.45).toFixed(2)};`);
         };
         fur.customProgramCacheKey = () => `beast-pbr-${form}`;
       } else {
@@ -113,7 +113,7 @@ export class BeastHead {
 #ifdef USE_EMISSIVEMAP
   totalEmissiveRadiance *= smoothstep(0.04, 0.22, emissiveColor.g - max(emissiveColor.r, emissiveColor.b));
 #endif
-  totalEmissiveRadiance += diffuseColor.rgb * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.5) * ${seat.rim.toFixed(2)};`);
+  totalEmissiveRadiance += diffuseColor.rgb * pow(max(0.0, 1.0 - saturate(dot(normal, normalize(vViewPosition)))), 2.5) * ${seat.rim.toFixed(2)};`);
         };
         fur.customProgramCacheKey = () => `beast-veins-${form}`;
       }

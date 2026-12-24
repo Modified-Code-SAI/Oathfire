@@ -171,7 +171,7 @@ export const lightColumn = (): { mesh: THREE.Mesh; material: THREE.MeshBasicMate
 		* ( 0.75 + 0.25 * sin( vColumnUp * 2.3 - columnTime * 2.9 + vColumnAround * 3.0 ) );
 	// From far off it is only a few dots wide: kept nearly solid there, so that it can still be found.
 	float columnFar = smoothstep( 18.0, 60.0, length( vColumnView ) );
-	diffuseColor.rgb *= mix( 2.3, 1.4, columnFar ) * pow( columnFacing, mix( 1.6, 0.4, columnFar ) ) * columnDrift;`,
+	diffuseColor.rgb *= mix( 2.3, 1.4, columnFar ) * pow( max( 0.0, columnFacing ), mix( 1.6, 0.4, columnFar ) ) * columnDrift;`,
       );
   };
   material.customProgramCacheKey = () => 'light-column';

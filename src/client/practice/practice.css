@@ -56,3 +56,58 @@
 .yard-tag i { font-style: normal; color: var(--parchment-dim); }
 .yard-tag em { margin-left: 0.6em; font: 600 11px var(--body); font-style: normal; letter-spacing: 0.04em; text-transform: none; color: var(--parchment-dim); }
 .yard-tag kbd { padding: 0 5px; border-radius: 2px; font: 700 10px var(--body); color: var(--ink); background: var(--parchment); }
+
+/* Practice Yard unified Tactical DPS / HPS Meter (top-right Practice slot, replacing the legacy .practice box). */
+#ui:has(.yard-dps:not(.hidden)) .hud .practice { display: none; }
+.yard-dps {
+  position: absolute; top: 18px; right: 18px; width: 254px; z-index: 6;
+  display: grid; gap: 7px; padding: 10px 12px 9px; border-radius: 4px;
+  background: linear-gradient(180deg, rgba(24, 18, 15, 0.88), rgba(13, 10, 9, 0.92));
+  border: 1px solid rgba(196, 154, 72, 0.44);
+  border-right: 3px solid rgba(255, 166, 62, 0.72);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 232, 174, 0.16);
+  color: var(--parchment); font-family: var(--body); font-variant-numeric: tabular-nums;
+  pointer-events: auto; transition: opacity 0.22s, border-color 0.22s;
+}
+.yard-dps.hidden { opacity: 0; pointer-events: none; visibility: hidden; }
+.yard-dps.active { border-right-color: #ff9c38; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.56), 0 0 18px rgba(255, 138, 42, 0.16), inset 0 1px 0 rgba(255, 232, 174, 0.22); }
+.yard-dps .yd-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.yard-dps .yd-title { font: 700 10px var(--display); letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+.yard-dps .yd-hero { font: 700 10px var(--body); letter-spacing: 0.08em; text-transform: uppercase; color: rgba(242, 229, 204, 0.72); }
+.yard-dps .yd-main { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.yard-dps .yd-dps-block { display: flex; align-items: baseline; gap: 5px; }
+.yard-dps .yd-dps { font: 800 28px/1 var(--display); color: #fff4d2; text-shadow: 0 2px 10px rgba(255, 140, 42, 0.35); }
+.yard-dps .yd-unit { font: 700 11px var(--display); letter-spacing: 0.12em; color: var(--gold); }
+.yard-dps .yd-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; line-height: 1.15; }
+.yard-dps .yd-peak, .yard-dps .yd-ko { font: 600 10.5px var(--body); color: var(--parchment-dim); }
+.yard-dps .yd-peak b { color: #ffcf6e; font-weight: 800; }
+.yard-dps .yd-ko b { color: #f6ebd4; font-weight: 800; }
+.yard-dps .yd-spark {
+  display: grid; grid-template-columns: repeat(12, 1fr); align-items: end; gap: 3px; height: 22px;
+  padding: 2px 4px; border-radius: 3px; background: rgba(6, 5, 5, 0.56); border: 1px solid rgba(196, 154, 72, 0.16);
+}
+.yard-dps .yd-spark i {
+  display: block; height: 4%; border-radius: 1.5px 1.5px 0 0;
+  background: rgba(196, 154, 72, 0.24); transition: height 0.14s ease-out, background-color 0.14s;
+}
+.yard-dps .yd-spark i.lit { background: linear-gradient(180deg, #ffbe58, #d96b27); }
+.yard-dps .yd-spark i.hot { background: linear-gradient(180deg, #fff1b8, #ff8f2e); box-shadow: 0 0 6px rgba(255, 154, 48, 0.65); }
+.yard-dps .yd-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.yard-dps .yd-stat {
+  display: grid; justify-items: center; gap: 1px; padding: 4px 2px; border-radius: 3px;
+  background: rgba(255, 240, 210, 0.04); border: 1px solid rgba(196, 154, 72, 0.14);
+}
+.yard-dps .yd-stat span { font: 700 9px var(--body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--parchment-dim); }
+.yard-dps .yd-stat b { font: 800 12px var(--body); color: #f6ebd4; }
+.yard-dps .yd-stat b.crit { color: #ffd46a; }
+.yard-dps .yd-stat b.heal { color: #6be6a8; }
+.yard-dps .yd-stat b.flash { color: #fff7d4; text-shadow: 0 0 10px rgba(255, 198, 72, 0.9); }
+.yard-dps .yd-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 2px; border-top: 1px solid rgba(196, 154, 72, 0.16); }
+.yard-dps .yd-hint { font: 500 10.5px var(--body); color: var(--parchment-dim); }
+.yard-dps .yd-hint kbd { padding: 0 4px; border-radius: 2px; font: 700 9.5px var(--body); color: var(--ink); background: var(--parchment); }
+.yard-dps .yd-reset {
+  padding: 2px 7px; border-radius: 2px; cursor: pointer; font: 700 10px var(--display); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--gold-bright); background: rgba(54, 41, 31, 0.8); border: 1px solid rgba(196, 154, 72, 0.45);
+}
+.yard-dps .yd-reset:hover { filter: brightness(1.22); }
+@media (max-width: 960px) { .yard-dps { width: 222px; top: 12px; right: 12px; padding: 8px 10px; } }

@@ -26,15 +26,17 @@ export const menuMarkup = (): string => `
       <img class="m-backdrop" alt="" draggable="false">
       <div class="m-veil"></div>
       <section class="m-title">
+        <div class="t-embers" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="t-mark">
           <h1>Oathfire</h1>
-          <p>Eight heroes &middot; 5v5 arenas &middot; Ashen Crown raids</p>
+          <p>6-Act&nbsp;Story&nbsp;Campaign &middot; Eight&nbsp;Heroes<br>Hearth&nbsp;Forge &middot; 5v5&nbsp;&amp;&nbsp;Raids</p>
         </div>
         <div class="t-foot">
           <div class="t-actions">
             <button type="button" class="t-start" disabled>Loading</button>
             <button type="button" class="t-quick hidden" disabled>Quick Match</button>
           </div>
+          <p class="t-journey hidden" aria-live="polite"></p>
           <div class="t-load"><i></i></div>
           <p class="t-step"></p>
           <p class="t-tip"></p>
@@ -44,6 +46,8 @@ export const menuMarkup = (): string => `
         <button type="button" class="m-back"${hintAttrs('Back to the match (Esc)', false)}>&lsaquo; Back</button>
         <div class="m-brand">Oathfire</div>
         <nav class="m-tabs">
+          <button type="button" class="m-codex-btn" data-page="campaign">Campaign<em class="m-codex-badge m-cmp-badge" aria-hidden="true"></em></button>
+          <button type="button" class="m-codex-btn" data-page="forge">Forge<em class="m-codex-badge m-forge-badge" aria-hidden="true"></em></button>
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="trials">Trials</button>
@@ -57,18 +61,22 @@ export const menuMarkup = (): string => `
           <p class="a-line"></p>
         </div>
       </header>
+      <section class="m-page" data-page="campaign"></section>
+      <section class="m-page" data-page="forge"></section>
       <section class="m-page" data-page="play">
         <div class="m-guide hidden">
           <p><b>New to Oathfire?</b> Play a guided first match: Ember Run on Vowbridge against easy bots, with a list of things to try, from your first steps to your ultimate.</p>
           <div><button type="button" class="mg-go">Play the guided match</button><button type="button" class="mg-no">No thanks</button></div>
         </div>
         <div class="m-blade" role="navigation" aria-label="Quick launch">
+          <button type="button" class="blade-btn blade-raid" data-blade="campaign"><b>Chronicles Campaign</b><span>6 Acts &middot; 12 Chapters &middot; 6 Bosses &middot; Relics &amp; Oath Talents</span><em class="blade-pill">STORY</em></button>
           <button type="button" class="blade-btn" data-blade="pvp5v5"><b>Play 5v5</b><span>Ember Run &middot; Stronghold &middot; Signal Fires &middot; Skirmish</span></button>
           <button type="button" class="blade-btn blade-raid" data-blade="raid"><b>Siege of the Ashen Crown</b><span>1&ndash;5P Co-op Raid &amp; 3v3vBoss Crownfall &middot; Ashen Crucible</span><em class="blade-pill">RAID</em></button>
           <button type="button" class="blade-btn" data-blade="gauntlet"><b>Gauntlet</b><span>Endless 1v1 bouts with mid-run Oath Boon drafts</span><em class="blade-pill boon">BOONS</em></button>
           <button type="button" class="blade-btn" data-blade="private"><b>Private Room / Code</b><span>Host friends or join by 5-character room code</span></button>
           <div class="blade-row">
-            <button type="button" class="blade-mini" data-blade="heroes"><b>Heroes &amp; Loadout</b></button>
+            <button type="button" class="blade-mini" data-blade="forge"><b>Hearth Forge</b></button>
+            <button type="button" class="blade-mini" data-blade="heroes"><b>Heroes</b></button>
             <button type="button" class="blade-mini" data-blade="codex"><b>Codex</b><em class="blade-codex-dot"></em></button>
             <button type="button" class="blade-mini" data-blade="settings"><b>Settings</b></button>
           </div>
@@ -131,6 +139,7 @@ export const menuMarkup = (): string => `
           <div><p class="h-role"></p><h2 class="h-name"></h2><p class="h-title"></p></div>
           <div class="bodies"><button type="button" data-body="female"></button><button type="button" data-body="male"></button></div>
         </div>
+        <div class="h-cmp-strip hidden" aria-label="Campaign Hero Mastery"></div>
         <p class="h-line"></p>
         <div class="controls"></div>
         <p class="moves"></p>
@@ -170,8 +179,11 @@ export const menuMarkup = (): string => `
         <div class="l-text">
           <p class="l-kind"></p>
           <h2 class="l-name"></h2>
+          <p class="l-boss hidden"></p>
+          <p class="l-quote hidden"></p>
           <div class="l-bar"><i></i></div>
           <p class="l-step"></p>
           <p class="l-tip"></p>
         </div>
+        <aside class="l-card hidden" aria-label="Encounter Briefing"></aside>
       </section>`;

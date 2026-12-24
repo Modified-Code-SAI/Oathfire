@@ -12,7 +12,7 @@ import type { LadderChange } from '../ladder/ladder';
 import type { MatchedChange } from '../match/matched';
 import type { Game, Settings } from '../settings';
 
-export type MenuPage = 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
+export type MenuPage = 'campaign' | 'forge' | 'play' | 'heroes' | 'trials' | 'challenges' | 'career' | 'settings';
 export type MenuView = 'title' | 'pages' | 'pause' | 'summary' | 'loading' | 'closed';
 
 /** Tactile UI & HUD foley cue kinds (wired to `audio.uiSound` in Wave 2 / M4). */
@@ -64,6 +64,10 @@ export interface MenuCallbacks {
   onTrial?(what: 'start' | 'again' | 'stay' | 'list', hero: HeroId): void;
   /** The menu-only Codex drawer opened or closed. */
   onCodex?(open: boolean): void;
+  /** Called whenever a dynamic Campaign or Hearth Forge menu page is shown so it can render live state. */
+  onRenderPage?(page: MenuPage, container: HTMLElement): void;
+  /** Opens the Hearth Forge page directly on a specific sub-tab (e.g. 'forge' or 'chronicle'). */
+  onOpenForge?(subTab?: 'forge' | 'talents' | 'chronicle'): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */
@@ -117,6 +121,25 @@ export interface PauseInfo {
   cost?: string;
 }
 
+/** Optional right-anchored Chronicles Campaign Boss Briefing Dossier rendered on Chapter loading screens. */
+export interface LoadingBriefing {
+  archetype: string;
+  archetypeLabel: string;
+  accentHex: string;
+  playerPower: number;
+  recommendedPower: number;
+  readinessLabel: string;
+  readinessCls: 'dominant' | 'ready' | 'challenging' | 'perilous';
+  orderLabel?: string;
+  orderAccent?: string;
+  trophyName?: string;
+  trophyRarityLabel?: string;
+  trophyColor?: string;
+  trophyOwned?: boolean;
+  parText: string;
+  bestText: string;
+}
+
 /** What a loading screen shows while a map is raised or a server answers. */
 export interface LoadingInfo {
   /** The map's id, for its picture, or '' for none. */
@@ -127,4 +150,12 @@ export interface LoadingInfo {
   kind: string;
   /** What is happening: "Raising the map", "Finding your room". */
   step: string;
+  /** Optional Campaign Boss subtitle line shown beneath the Chapter title. */
+  boss?: string;
+  /** Optional Campaign Boss vow / lore quote shown on the Chapter loading screen. */
+  quote?: string;
+  /** Optional Chapter-specific tactical boss tip overriding the random general tip. */
+  tip?: string;
+  /** Optional right-anchored Boss Briefing & Power Readiness dossier card for Chronicles chapters. */
+  briefing?: LoadingBriefing;
 }

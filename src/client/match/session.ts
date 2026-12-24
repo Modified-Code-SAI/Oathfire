@@ -6,6 +6,14 @@
 // input a keyboard and mouse would, so nothing here is special to them.
 
 import { type BoonId, isBoonId } from '../../sim/boons';
+import {
+  CAMPAIGN_DIFFICULTIES,
+  type CampaignDifficulty,
+  type CampaignPowerProfile,
+  campaignLayoutFor,
+  chapterById,
+  mythicEscalationFor,
+} from '../../sim/campaign';
 import { type Bot as BotBrain, Bot, type BotWorld } from '../../sim/bots/brain';
 import { type BotLevel, BOT_SKILLS, duelFoeAt } from '../../sim/bots/levels';
 import { navFor } from '../../sim/bots/nav';
@@ -103,6 +111,14 @@ export interface SessionConfig {
   gauntlet?: { bout: number; foe: HeroId; body: Body };
   /** Active Roguelite Gauntlet Oath Boons applied to the player's hero at match start. */
   gauntletBoons?: BoonId[];
+  /** Story Campaign Chapter launch spec: spans all 6 realms with bespoke waves, boss scaling, and RPG power. */
+  campaign?: {
+    chapterId: string;
+    difficulty: CampaignDifficulty;
+    power: CampaignPowerProfile;
+    mythicKey?: number;
+    bossRush?: boolean;
+  };
   /**
    * Against bots: bots that match the player (matched.ts). Where on the line from Super easy (0) to Extreme (5) the
    * bots start, to be eased or sharpened as the match goes. Left out, they play `difficulty` all match.
@@ -173,8 +189,13 @@ export interface Sitting {
  * The map a sitting of `config` is played on here in the browser: the practice yard's own, The Ashen Crucible
  * for Raid/Crownfall, an objective mode's map, or the Proving Yard for a skirmish or a duel.
  */
-export const placeOf = (config: Pick<SessionConfig, 'mode' | 'game' | 'map'>): MapDef => {
+export const placeOf = (config: Pick<SessionConfig, 'mode' | 'game' | 'map' | 'campaign'>): MapDef => {
   if (config.mode === 'practice') return PRACTICE_YARD;
+  if (config.campaign) {
+    const ch = chapterById(config.campaign.chapterId);
+    if (ch.realmId === 'crucible') return CRUCIBLE;
+    return MATCH_MAPS[ch.realmId] ?? CRUCIBLE;
+  }
   if (config.game && isRaidGame(config.game)) return CRUCIBLE;
   return config.game && isObjective(config.game) ? (MATCH_MAPS[config.map ?? FIRST_MAP] ?? MATCH_MAPS[FIRST_MAP]!) : MATCH_YARD;
 };
@@ -271,9 +292,37 @@ export class Session extends MatchCore<Seat> implements Sitting {
     if (matched !== null) this.matcher = new Matcher(matched);
     const levels: { friends: BotLevel; foes: BotLevel } = matched !== null ? levelsAt(matched) : SKIRMISH.levels[config.difficulty ?? 'normal'];
     const raidGame = this.game !== null && isRaidGame(this.game);
-    const coopRaid = this.game === 'raid';
+    const coopRaid = this.game === 'raid' || Boolean(config.campaign);
+    const isCampaign = Boolean(config.campaign);
 
-    if (this.game !== null && isObjective(this.game)) {
+    if (isCampaign && config.campaign) {
+      const ch = chapterById(config.campaign.chapterId);
+      const diff = CAMPAIGN_DIFFICULTIES[config.campaign.difficulty];
+      const mythicEsc =
+        config.campaign.difficulty === 'mythic'
+          ? mythicEscalationFor(config.campaign.mythicKey ?? 0, ch.index)
+          : mythicEscalationFor(0, ch.index);
+      this.openRaid('coop', 1, {
+        seatCount: SEATS_PER_TEAM,
+        seed: seed || 1,
+        layout: campaignLayoutFor(this.map),
+        clockTicks: ch.clockSeconds * TICK_RATE,
+        respawnEmbers: ch.respawnEmbers,
+        sealNames: [`${ch.realmName} South Seal`, `${ch.realmName} North Seal`],
+        bossScale: {
+          hpMult: ch.boss.hpMult * diff.enemyHpMult * mythicEsc.hpMult,
+          damageMult: ch.boss.damageMult * diff.enemyDmgMult * mythicEsc.dmgMult,
+          staggerMult: ch.boss.staggerMult,
+        },
+        mobScale: {
+          hpMult: diff.enemyHpMult * mythicEsc.hpMult,
+          damageMult: diff.enemyDmgMult * mythicEsc.dmgMult,
+        },
+        customSealWaves: ch.sealWaves.map((w) => w.mobs),
+        customBossWaves: ch.bossWaves.map((w) => w.mobs),
+        bossRush: config.campaign.bossRush,
+      });
+    } else if (this.game !== null && isObjective(this.game)) {
       this.openRules(this.game, seed & 1);
     } else if (raidGame) {
       this.openRaid(coopRaid ? 'coop' : 'pvpve', coopRaid ? 1 : 6, {
@@ -282,17 +331,17 @@ export class Session extends MatchCore<Seat> implements Sitting {
       });
     }
 
-    const objective = raidGame ? this.raidBotObjective() : this.botGoal();
+    const objective = raidGame || isCampaign ? this.raidBotObjective() : this.botGoal();
     const worlds: BotWorld[] = [levels.friends, levels.foes].map(({ skill, ease }) => ({
       sim: this.sim, nav, rng, skill, ...(ease ? { ease } : {}), ...(objective ? { objective } : {}),
     }));
     this.worlds = worlds;
     // A duel is one against one, or two against two, to its own count and on its own clock.
     // A bout of the Gauntlet is one against one, against the hero it names, to its own count and on its own clock.
-    // Co-op Raid seats 5 heroes on team 0; Crownfall seats 3 heroes per team.
+    // Co-op Raid & Campaign seat 5 heroes on team 0; Crownfall seats 3 heroes per team.
     const bout = duel ? (config.gauntlet ?? null) : null;
     const teamCount = coopRaid ? 1 : TEAM_COUNT;
-    const size = raidGame ? (coopRaid ? SEATS_PER_TEAM : 3) : bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
+    const size = raidGame || isCampaign ? (coopRaid ? SEATS_PER_TEAM : 3) : bout ? 1 : duel ? duelSize(config.duelSize) : SEATS_PER_TEAM;
     if (duel) this.target = bout ? GAUNTLET.target : DUEL.target[size as DuelSize];
     this.ticksLeft = this.raid
       ? this.raid.getView().clockTicks
@@ -327,8 +376,14 @@ export class Session extends MatchCore<Seat> implements Sitting {
       }
     }
     this.me = me!;
+    if (config.campaign) {
+      this.sim.setCampaignPower(this.me.unit.id, config.campaign.power);
+    }
     if (config.gauntletBoons?.length) {
       for (const boon of config.gauntletBoons) this.sim.applyBoon(this.me.unit.id, boon);
+    }
+    if (this.raid) {
+      this.sim.syncRaidProxies(this.raid.getView());
     }
     // Everyone runs out of their gate at the start, as they will each time they come back.
     if (this.rules) startHomeRun(this.sim);

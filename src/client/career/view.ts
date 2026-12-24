@@ -62,7 +62,10 @@ export const careerPage = (builds: Builds, body: Body, where: (game: string, map
     return c && c.matches > 0 ? [[hero, c] as const] : [];
   });
   if (!careers.length) {
-    return `<h2 class="m-h">Career</h2>${top}<div class="cr-empty"><b>Your career starts with your first match.</b><span>Play a match to the end, against bots or online, and what you do in it is kept here: every match added up, your best ever, and how each hero has gone.</span></div>`;
+    if (top) {
+      return `<h2 class="m-h">Career</h2>${top}<div class="cr-empty"><b>Arena &amp; Skirmish Record</b><span>Play a PvP or bot skirmish match to track arena totals, hero win rates, and single-match records alongside your Chronicles Campaign.</span></div>`;
+    }
+    return `<h2 class="m-h">Career</h2><div class="cr-empty"><b>Your career starts with your first match.</b><span>Play a match to the end, against bots or online, and what you do in it is kept here: every match added up, your best ever, and how each hero has gone.</span></div>`;
   }
   const all = overall(careers);
   const mended = all.totals.healing + all.totals.shielded;

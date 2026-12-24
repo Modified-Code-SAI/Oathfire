@@ -175,6 +175,8 @@ export interface BossBarMetrics {
   staggerPct: number;
   phase: 1 | 2 | 3;
   isStaggered: boolean;
+  isExecuteZone: boolean;
+  isStaggerHot: boolean;
 }
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
@@ -194,6 +196,8 @@ export const computeBossBarMetrics = (boss: RaidBossHudState): BossBarMetrics =>
     staggerPct: Math.round(staggerRatio * 100),
     phase: boss.phase,
     isStaggered: boss.staggered,
+    isExecuteZone: hpRatio > 0 && hpRatio <= 0.35,
+    isStaggerHot: !boss.staggered && staggerRatio >= 0.78,
   };
 };
 
@@ -291,8 +295,10 @@ export class RaidHud {
 
   private readonly bossWrap: HTMLDivElement;
   private readonly bossNameEl: HTMLSpanElement;
+  private readonly bossHpPctEl: HTMLSpanElement;
   private readonly bossPhaseEl: HTMLSpanElement;
   private readonly bossCastEl: HTMLSpanElement;
+  private readonly bossAegisEl: HTMLSpanElement;
   private readonly bossGhostEl: HTMLDivElement;
   private readonly bossFillEl: HTMLDivElement;
   private readonly bossShieldEl: HTMLDivElement;
@@ -363,13 +369,14 @@ export class RaidHud {
     this.bossWrap.innerHTML =
       '<div class="raid-boss-head">' +
       `<span class="raid-boss-id">${renderMarkerSvg('boss', { className: 'raid-boss-marker' })}<span class="raid-boss-name">ASHEN SOVEREIGN</span></span>` +
-      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-phase">I</span></span>' +
+      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-aegis"></span><span class="raid-boss-pct">100%</span><span class="raid-boss-phase">I</span></span>' +
       '</div>' +
       '<div class="raid-boss-frame"><div class="raid-boss-bar">' +
       '<div class="raid-boss-ghost"></div>' +
       '<div class="raid-boss-fill"></div>' +
       '<div class="raid-boss-shield"></div>' +
       '<span class="raid-notch raid-notch-65" aria-hidden="true"></span>' +
+      '<span class="raid-notch raid-notch-exec" aria-hidden="true"></span>' +
       '<span class="raid-notch raid-notch-30" aria-hidden="true"></span>' +
       '</div></div>' +
       '<div class="raid-stagger-row">' +
@@ -378,8 +385,10 @@ export class RaidHud {
       '</div>';
 
     this.bossNameEl = this.bossWrap.querySelector('.raid-boss-name') as HTMLSpanElement;
+    this.bossHpPctEl = this.bossWrap.querySelector('.raid-boss-pct') as HTMLSpanElement;
     this.bossPhaseEl = this.bossWrap.querySelector('.raid-boss-phase') as HTMLSpanElement;
     this.bossCastEl = this.bossWrap.querySelector('.raid-boss-cast') as HTMLSpanElement;
+    this.bossAegisEl = this.bossWrap.querySelector('.raid-boss-aegis') as HTMLSpanElement;
     this.bossGhostEl = this.bossWrap.querySelector('.raid-boss-ghost') as HTMLDivElement;
     this.bossFillEl = this.bossWrap.querySelector('.raid-boss-fill') as HTMLDivElement;
     this.bossShieldEl = this.bossWrap.querySelector('.raid-boss-shield') as HTMLDivElement;
@@ -462,10 +471,17 @@ export class RaidHud {
     if (showBoss && boss) {
       const m = computeBossBarMetrics(boss);
       this.bossNameEl.textContent = (boss.name ?? 'ASHEN SOVEREIGN').toUpperCase();
+      this.bossHpPctEl.textContent = m.isExecuteZone ? `EXECUTE ${m.hpPct}%` : `${m.hpPct}%`;
+      this.bossHpPctEl.classList.toggle('execute', m.isExecuteZone);
       this.bossPhaseEl.textContent = m.phase === 1 ? 'PHASE I' : m.phase === 2 ? 'PHASE II' : 'PHASE III';
       this.bossCastEl.textContent = boss.castingLabel ? boss.castingLabel.toUpperCase() : '';
+      const hasShield = boss.shield > 0;
+      this.bossAegisEl.textContent = hasShield ? `AEGIS ${Math.round(boss.shield).toLocaleString()}` : '';
+      this.bossWrap.classList.toggle('aegis', hasShield);
       this.bossWrap.classList.toggle('invuln', Boolean(boss.invuln));
       this.bossWrap.classList.toggle('staggered', m.isStaggered);
+      this.bossWrap.classList.toggle('execute', m.isExecuteZone);
+      this.bossWrap.classList.toggle('stagger-hot', m.isStaggerHot);
 
       if (m.hpRatio > this.ghostHp) this.ghostHp = m.hpRatio;
       this.bossFillEl.style.transform = `scaleX(${m.hpRatio.toFixed(4)})`;

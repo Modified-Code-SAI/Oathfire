@@ -231,6 +231,8 @@ export interface BossControllerOptions {
   thronePos?: V3;
   throneRadius?: number;
   sanctumPillars?: readonly CruciblePillarCover[];
+  /** Optional Campaign chapter & difficulty multipliers layered over base boss scaling. */
+  bossScale?: { hpMult?: number; damageMult?: number; staggerMult?: number };
 }
 
 const turnToward = (current: number, target: number, maxStep: number): number => {
@@ -277,7 +279,17 @@ export class BossController {
   private phase2Ticks = 0;
 
   constructor(options: BossControllerOptions) {
-    this.scaling = bossScalingFor(options.variant, options.humanCount);
+    const base = bossScalingFor(options.variant, options.humanCount);
+    const hpS = options.bossScale?.hpMult ?? 1;
+    const dmgS = options.bossScale?.damageMult ?? 1;
+    const stagS = options.bossScale?.staggerMult ?? 1;
+    this.scaling = {
+      hpMult: base.hpMult * hpS,
+      damageMult: base.damageMult * dmgS,
+      staggerMult: base.staggerMult * stagS,
+      maxHp: Math.max(1500, Math.round(base.maxHp * hpS)),
+      staggerMax: Math.max(400, Math.round(base.staggerMax * stagS)),
+    };
     this.thronePos = clone(options.thronePos ?? CRUCIBLE_LAYOUT.bossThrone);
     this.throneRadius = options.throneRadius ?? CRUCIBLE_LAYOUT.throneRadius;
     this.pillars = options.sanctumPillars ?? CRUCIBLE_LAYOUT.sanctumPillars;

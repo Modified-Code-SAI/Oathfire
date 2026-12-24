@@ -63,6 +63,17 @@ const LEAVE_WAIT = 4000;
 /** The action each of a hero's five buttons is pressed with (keys.ts). */
 const SLOT_ACTION: Record<AbilitySlot, Action> = { primary: 'fire', alt: 'alt', q: 'q', f: 'f', ult: 'ult' };
 
+const BOSS_CREST_SVG: Readonly<Record<string, string>> = {
+  warlord: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 4L29 9V18C29 24.8 24.2 30.2 18 32.5C11.8 30.2 7 24.8 7 18V9L18 4Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M18 9V27M11 16H25" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="18" cy="16" r="2.6" fill="#fff6df"/></svg>`,
+  kilnHerald: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 4L23 13L33 11L26 20L30 30L18 25L6 30L10 20L3 11L13 13L18 4Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="4.2" fill="currentColor"/><circle cx="18" cy="18" r="2" fill="#fff6df"/></svg>`,
+  inquisitor: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 5C12.5 5 9 10 9 16L7 26H29L27 16C27 10 23.5 5 18 5Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M14 29H22M18 10V22M14 15H22" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`,
+  forgemaster: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 13H29L26 20H10L7 13ZM12 20H24L27 29H9L12 20Z" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M18 6V13M13 8L18 13L23 8" stroke="#fff6df" stroke-width="2" stroke-linecap="round"/></svg>`,
+  blightstalker: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M6 12L13 7L18 13L23 7L30 12L26 27L18 32L10 27L6 12Z" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M13 18L16 20L13 21M23 18L20 20L23 21" stroke="#fff6df" stroke-width="2" stroke-linecap="round"/></svg>`,
+  revenant: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 31V11M18 16L10 8M18 16L26 8M18 22L8 16M18 22L28 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="18" cy="10" r="3.4" fill="#fff6df" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  sentinel: `<svg viewBox="0 0 36 36" aria-hidden="true"><polygon points="18,4 30,18 18,32 6,18" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="2.2" fill="#fff6df"/></svg>`,
+  sovereign: `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 26L8 11L14 17L18 6L22 17L28 11L31 26H5ZM7 29H29V32H7V29Z" fill="currentColor"/><circle cx="18" cy="18" r="2.8" fill="#fff6df"/></svg>`,
+};
+
 /** How to move, jump, see the scores and open the menu, with the keys as the player has them, or the controller's buttons. */
 const movesHtml = (keys: Keys): string => {
   const pad = shownPad();
@@ -71,8 +82,22 @@ const movesHtml = (keys: Keys): string => {
   return `${steps} move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd>Esc</kbd> menu`;
 };
 
+export interface HeroCampaignSummary {
+  rank: number;
+  title: string;
+  clears: number;
+  fraction: number;
+  bonusLabel: string | null;
+  orderLabel: string | null;
+  orderAccent: string | null;
+  recommendedOrderName: string;
+  recommendedOrderAccent: string;
+  recommendedMatched: boolean;
+  claimableRank: number | null;
+}
+
 /** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
-const PAGES: readonly MenuPage[] = ['play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
+const PAGES: readonly MenuPage[] = ['campaign', 'forge', 'play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
 
 export class Menu {
   readonly el: HTMLDivElement;
@@ -94,6 +119,7 @@ export class Menu {
   private readonly soundState: HTMLElement;
   private readonly startButton: HTMLButtonElement;
   private readonly quickButton: HTMLButtonElement;
+  private readonly titleJourney: HTMLElement;
   private readonly loadBar: HTMLElement;
   private readonly loadStepEl: HTMLElement;
   private readonly titleTip: HTMLElement;
@@ -121,7 +147,9 @@ export class Menu {
   readonly codex: CodexView;
   private readonly codexBadgeEl: HTMLElement;
   private readonly codexDotEl: HTMLElement;
-  private codexRaidStats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'> = {};
+  private readonly cmpBadgeEl: HTMLElement;
+  private readonly forgeBadgeEl: HTMLElement;
+  private codexRaidStats: CodexProgress = {};
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
   /** The duel's size, one against one or two against two, under the ways to play. */
@@ -177,6 +205,9 @@ export class Menu {
   /** The clip of the ability looked at on the Heroes page. */
   private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
+  private readonly heroCmpStrip: HTMLElement;
+  private heroCampaignProvider: ((heroId: HeroId) => HeroCampaignSummary) | null = null;
+  private careerCampaignProvider: (() => string) | null = null;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
 
@@ -199,6 +230,8 @@ export class Menu {
   private action = 'Play';
   /** True while the hero behind the menu is being dragged round. */
   private dragging_ = false;
+  /** True once the player has Chronicles Campaign progress, stepping rookie guide banners down to links. */
+  private campaignVeteran = false;
   /** The hero whose trial is under way, or whose result is shown, for the pause and the result's buttons. */
   private trialHero: HeroId | null = null;
 
@@ -238,6 +271,7 @@ export class Menu {
     this.soundState = q('.sound-state');
     this.startButton = q('.t-start');
     this.quickButton = q('.t-quick');
+    this.titleJourney = q('.t-journey');
     this.loadBar = q('.t-load i');
     this.loadStepEl = q('.t-step');
     this.titleTip = q('.t-tip');
@@ -246,6 +280,7 @@ export class Menu {
     this.heroTitle = q('.h-title');
     this.heroRole = q('.h-role');
     this.heroLine = q('.h-line');
+    this.heroCmpStrip = q('.h-cmp-strip');
     this.controls = q('.controls');
     this.dockFace = q('.m-who img');
     this.dockName = q('.m-who b');
@@ -260,8 +295,10 @@ export class Menu {
     this.mapsRow = q('.maps-block');
     this.raidRow = q('.raid-block');
     this.levelsRow = q('.levels-block');
-    this.codexBadgeEl = q('.m-codex-badge');
+    this.codexBadgeEl = q('.m-codex-badge:not(.m-cmp-badge):not(.m-forge-badge)');
     this.codexDotEl = q('.blade-codex-dot');
+    this.cmpBadgeEl = q('.m-cmp-badge');
+    this.forgeBadgeEl = q('.m-forge-badge');
     this.codex = new CodexView(this.el, {
       progress: this.buildCodexProgress(),
       onBadgeChange: (count) => this.showCodexBadge(count),
@@ -427,11 +464,18 @@ export class Menu {
     };
     this.quickButton.addEventListener('click', () => {
       if (!this.ready_) return;
-      if (this.guide === 'banner') playGuided();
+      if (this.showGuideBanner()) playGuided();
       else this.callbacks.onPlay();
     });
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
     q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
+    this.heroCmpStrip.addEventListener('click', (event) => {
+      const btn = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-hcmp-go]');
+      if (!btn) return;
+      const sub = btn.dataset.hcmpGo === 'chronicle' ? 'chronicle' : 'forge';
+      if (this.callbacks.onOpenForge) this.callbacks.onOpenForge(sub);
+      else this.go('forge');
+    });
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
@@ -519,6 +563,14 @@ export class Menu {
       button.addEventListener('click', () => {
         const s = this.settings;
         const target = button.dataset.blade;
+        if (target === 'campaign') {
+          this.go('campaign');
+          return;
+        }
+        if (target === 'forge') {
+          this.go('forge');
+          return;
+        }
         if (target === 'heroes') {
           this.go('heroes');
           return;
@@ -659,19 +711,29 @@ export class Menu {
       // world, not the menu, and the stage fits it into the room between here and the right edge (stage.ts update).
       if (this.summaryEnds > 0) return Math.min(0.78, Math.max(0.5, (this.summaryEnds + 1) / 2));
     }
-    // Between the end of the panel on the left and the start of the dock at the bottom right. The menu is laid
-    // out by the window's size, so it is measured again only when that changes.
-    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}`;
+    // Between the end of the active panel on the left and the start of the dock at the bottom right. Measured
+    // per active page and viewport size so wider pages (Career, Heroes) never overlap the staged 3D hero.
+    const size = `${window.innerWidth}x${window.innerHeight}:${this.inset}:${this.page}`;
     if (size !== this.edgesFor) {
       this.edgesFor = size;
-      const page = this.el.querySelector<HTMLElement>('.m-page')!;
+      const page = this.el.querySelector<HTMLElement>('.m-page.on') ?? this.el.querySelector<HTMLElement>('.m-page')!;
       const dock = this.el.querySelector<HTMLElement>('.m-dock')!;
-      this.edges.panel = page.offsetLeft + page.offsetWidth;
-      this.edges.dock = dock.offsetLeft;
+      const panelEnd = page.offsetWidth > 0 ? page.offsetLeft + page.offsetWidth : 0;
+      // Settings spans 3 wide columns (~73% width): stand the hero in the open right clearing above the dock.
+      if (this.page === 'settings' && panelEnd > this.el.clientWidth * 0.55 && panelEnd < this.el.clientWidth * 0.84) {
+        this.edges.panel = panelEnd;
+        this.edges.dock = this.el.clientWidth - this.inset;
+      } else {
+        // Full-width pages (Campaign War Table / Hearth Forge) hide the dock and cover the stage; keep hero centered-right.
+        const dockLeft = dock.offsetWidth > 0 ? dock.offsetLeft : this.el.clientWidth * 0.82;
+        this.edges.panel = panelEnd < this.el.clientWidth * 0.72 ? panelEnd : this.el.clientWidth * 0.44;
+        this.edges.dock = Math.max(this.edges.panel + 80, dockLeft);
+      }
     }
     const scale = width / Math.max(1, this.el.clientWidth);
     const middle = ((this.edges.panel + this.edges.dock) / 2) * scale;
-    return Math.min(0.75, Math.max(0.5, middle / width));
+    const cap = this.page === 'settings' ? 0.88 : 0.76;
+    return Math.min(cap, Math.max(0.5, middle / width));
   }
 
   /** How far in from each side of the screen the menu keeps, in pixels, and the screen and setting that was worked out for. */
@@ -711,12 +773,20 @@ export class Menu {
     this.preview.setActive(view === 'pages' && this.page === 'heroes');
   }
 
-  /** The title gives way to the Play page. */
+  /** The title gives way to the Campaign War Table (or Play page). */
   private begin(): void {
     if (this.view !== 'title' || !this.ready_) return;
     this.callbacks.onUi?.('press');
     this.callbacks.onUiSound?.('click');
-    this.go('play');
+    this.go('campaign');
+  }
+
+  /** Re-renders the active dynamic page (Campaign War Table or Hearth Forge) in place. */
+  refreshPage(): void {
+    if (this.page === 'campaign' || this.page === 'forge') {
+      const el = this.q<HTMLElement>(`.m-page[data-page="${this.page}"]`);
+      if (el) this.callbacks.onRenderPage?.(this.page, el);
+    }
   }
 
   /** Opens a page under the tabs. */
@@ -724,8 +794,21 @@ export class Menu {
     if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
-    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)));
+    if (page === 'career') {
+      const cmpHtml = this.careerCampaignProvider?.() ?? '';
+      this.q('.m-page[data-page="career"]').innerHTML = careerPage(
+        this.builds,
+        this.settings.body,
+        (game, map) => whereText(game as Game, map),
+        Date.now(),
+        cardSection({ settings: this.settings, builds: this.builds }) + cmpHtml + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)),
+      );
+    }
     if (page === 'trials') this.showTrials();
+    if (page === 'campaign' || page === 'forge') {
+      const pageEl = this.q<HTMLElement>(`.m-page[data-page="${page}"]`);
+      if (pageEl) this.callbacks.onRenderPage?.(page, pageEl);
+    }
     this.el.dataset.page = page;
     for (const tab of this.el.querySelectorAll<HTMLElement>('.m-tabs [data-page]')) tab.classList.toggle('on', tab.dataset.page === page);
     for (const el of this.el.querySelectorAll<HTMLElement>('.m-page')) el.classList.toggle('on', el.dataset.page === page);
@@ -794,18 +877,24 @@ export class Menu {
     this.showGuide();
   }
 
+  private showGuideBanner(): boolean {
+    return this.guide === 'banner' && !this.campaignVeteran;
+  }
+
   /**
    * The banner offers a match against bots, so it stands at the top while that is chosen. Once someone new turns to
-   * Online or the Practice yard it steps down to the small link, and the boxes for what they chose fit on the page.
+   * Online or the Practice yard (or already has Chronicles Campaign progress) it steps down to the small link, and
+   * the boxes for what they chose fit on the page.
    */
   private showGuide(): void {
-    const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
+    const effectiveBanner = this.showGuideBanner();
+    const banner = effectiveBanner && this.settings.mode === 'skirmish';
     this.q('.m-guide').classList.toggle('hidden', !banner);
     // Inside an online room it would only take the room's place on the page.
     const inRoom = this.settings.mode === 'online' && this.inRoom !== '';
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner || inRoom);
-    this.quickButton.textContent = this.guide === 'banner' ? 'Play Guided Match' : 'Quick Match';
-    this.quickButton.classList.toggle('guided', this.guide === 'banner');
+    this.quickButton.textContent = effectiveBanner ? 'Play Guided Match' : 'Quick Match';
+    this.quickButton.classList.toggle('guided', effectiveBanner);
   }
 
   /**
@@ -861,21 +950,89 @@ export class Menu {
     this.codex.close();
   }
 
-  /** Feeds Raid clear & highest Boss phase progress into the Codex Chronicle Seal badges. */
-  setCodexProgress(stats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'>): void {
-    this.codexRaidStats = { ...this.codexRaidStats, ...stats };
+  /** Feeds Campaign/Raid clear, Mastery & highest Boss phase progress into the Codex Chronicle Seal badges. */
+  setCodexProgress(stats: CodexProgress): void {
+    this.codexRaidStats = {
+      ...this.codexRaidStats,
+      ...stats,
+      heroMasteryPoints: stats.heroMasteryPoints
+        ? { ...this.codexRaidStats.heroMasteryPoints, ...stats.heroMasteryPoints }
+        : this.codexRaidStats.heroMasteryPoints,
+    };
     this.codex.setProgress(this.buildCodexProgress());
   }
 
   private buildCodexProgress(): CodexProgress {
     const heroMasteryPoints: Partial<Record<HeroId, number>> = {};
-    for (const id of HERO_IDS) heroMasteryPoints[id] = this.builds.mastery(id);
-    return { heroMasteryPoints, ...this.codexRaidStats };
+    for (const id of HERO_IDS) {
+      heroMasteryPoints[id] = Math.max(this.builds.mastery(id), this.codexRaidStats.heroMasteryPoints?.[id] ?? 0);
+    }
+    return { ...this.codexRaidStats, heroMasteryPoints };
   }
 
   private showCodexBadge(count: number): void {
     this.codexBadgeEl.textContent = count > 0 ? String(count) : '';
     this.codexDotEl.classList.toggle('hidden', count <= 0);
+  }
+
+  /** Updates the golden action badges on the Campaign and Forge nav tabs. */
+  setCampaignBadges(campaignCount: number, forgeCount: number): void {
+    this.cmpBadgeEl.textContent = campaignCount > 0 ? String(campaignCount) : '';
+    this.forgeBadgeEl.textContent = forgeCount > 0 ? String(forgeCount) : '';
+  }
+
+  /** Updates the Title Screen's dynamic Campaign CTA label and live journey progress ribbon. */
+  setTitleCampaign(startLabel: string, journeyParts: readonly string[] | null): void {
+    const isVeteran = journeyParts !== null && journeyParts.length > 0;
+    if (this.campaignVeteran !== isVeteran) {
+      this.campaignVeteran = isVeteran;
+      this.showGuide();
+    }
+    if (this.ready_) this.startButton.textContent = startLabel;
+    if (!isVeteran) {
+      this.titleJourney.innerHTML = '';
+      this.titleJourney.classList.add('hidden');
+      return;
+    }
+    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    this.titleJourney.innerHTML = journeyParts.map((p) => `<span>${esc(p)}</span>`).join('<i>&middot;</i>');
+    this.titleJourney.classList.remove('hidden');
+  }
+
+  /** Connects Campaign Hero Mastery & Active Sacred Relic Order readout to the Heroes showcase page. */
+  setHeroCampaignProvider(fn: (heroId: HeroId) => HeroCampaignSummary): void {
+    this.heroCampaignProvider = fn;
+    this.refreshHeroCampaign();
+  }
+
+  /** Connects a rendered Chronicles Campaign Saga Summary section to the Career page. */
+  setCareerCampaignProvider(fn: () => string): void {
+    this.careerCampaignProvider = fn;
+  }
+
+  /** Re-renders the selected Hero's live Campaign Mastery & Sacred Order banner on the Heroes page. */
+  refreshHeroCampaign(): void {
+    const fn = this.heroCampaignProvider;
+    if (!fn) {
+      this.heroCmpStrip.classList.add('hidden');
+      return;
+    }
+    const info = fn(this.settings.hero);
+    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const pct = Math.round(Math.max(0, Math.min(1, info.fraction)) * 100);
+    const orderHtml = info.orderLabel
+      ? `<span class="h-cmp-order" style="--hc-c:${esc(info.orderAccent ?? '#f2b632')}">&#9733; ${esc(info.orderLabel)}</span>`
+      : '';
+    const bonusHtml = info.bonusLabel ? `<em class="h-cmp-bonus">${esc(info.bonusLabel)}</em>` : '';
+    const matchHtml = info.recommendedMatched
+      ? `<span class="h-cmp-match">&#10003; Active</span>`
+      : `<span class="h-cmp-hint">Best Synergy</span>`;
+    const claimHtml =
+      info.claimableRank !== null
+        ? `<button type="button" class="h-cmp-claim" data-hcmp-go="chronicle">&#9733; Claim Rk ${info.claimableRank} Trophy</button>`
+        : '';
+    this.heroCmpStrip.innerHTML = `<div class="h-cmp-row"><span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span>${bonusHtml}<em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}</div><div class="h-cmp-foot"><span class="h-cmp-rec">Signature Order: <i class="h-cmp-dot" style="background:${esc(info.recommendedOrderAccent)}"></i><b>${esc(info.recommendedOrderName)}</b> ${matchHtml}</span><span class="h-cmp-actions">${claimHtml}<button type="button" class="h-cmp-cta" data-hcmp-go="forge">Hearth Forge &#8250;</button></span></div>`;
+    this.heroCmpStrip.classList.remove('hidden');
   }
 
   /** Takes the menu away: play goes on. */
@@ -1012,8 +1169,45 @@ export class Menu {
     picture.classList.toggle('hero', !info.map);
     this.q('.l-kind').textContent = info.kind;
     this.q('.l-name').textContent = info.name;
+    const bossEl = this.q<HTMLElement>('.l-boss');
+    const quoteEl = this.q<HTMLElement>('.l-quote');
+    bossEl.textContent = info.boss ?? '';
+    bossEl.classList.toggle('hidden', !info.boss);
+    quoteEl.textContent = info.quote ? `“${info.quote}”` : '';
+    quoteEl.classList.toggle('hidden', !info.quote);
     this.q('.l-step').textContent = info.step;
-    this.q('.l-tip').textContent = sayKeys(this.tips.next(), this.settings.keys);
+    this.q('.l-tip').textContent = info.tip ? info.tip : sayKeys(this.tips.next(), this.settings.keys);
+    const cardEl = this.q<HTMLElement>('.l-card');
+    const b = info.briefing;
+    if (b) {
+      const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const crest = BOSS_CREST_SVG[b.archetype] ?? BOSS_CREST_SVG.sovereign!;
+      const orderHtml = b.orderLabel
+        ? `<div class="lc-row"><span>Active Order</span><strong class="lc-order" style="--lc-o:${esc(b.orderAccent ?? '#f2b632')}">&#9733; ${esc(b.orderLabel)}</strong></div>`
+        : '';
+      const trophyHtml = b.trophyName
+        ? `<div class="lc-row"><span>Boss Trophy</span><strong style="color:${esc(b.trophyColor ?? '#ffb844')}">${esc(b.trophyName)} <em class="lc-tag${b.trophyOwned ? ' owned' : ''}">${b.trophyOwned ? '&#10003; Owned' : esc(b.trophyRarityLabel ?? 'Drop')}</em></strong></div>`
+        : '';
+      cardEl.style.setProperty('--lc-accent', b.accentHex);
+      cardEl.innerHTML = `
+        <div class="lc-head">
+          <div class="lc-crest">${crest}</div>
+          <div>
+            <p class="lc-eyebrow">Encounter Briefing</p>
+            <h3 class="lc-arch">${esc(b.archetypeLabel)}</h3>
+          </div>
+        </div>
+        <div class="lc-rows">
+          <div class="lc-row"><span>Combat Power</span><strong>${b.playerPower.toLocaleString()} <i class="lc-dim">/ Rec ${b.recommendedPower.toLocaleString()}</i> <em class="lc-ready ${esc(b.readinessCls)}">${esc(b.readinessLabel)}</em></strong></div>
+          ${orderHtml}
+          ${trophyHtml}
+          <div class="lc-row"><span>3&#9733; Par &amp; Best</span><strong>${esc(b.parText)} <i class="lc-dim">&middot;</i> ${esc(b.bestText)}</strong></div>
+        </div>`;
+      cardEl.classList.remove('hidden');
+    } else {
+      cardEl.innerHTML = '';
+      cardEl.classList.add('hidden');
+    }
     this.loadingEl.classList.add('on');
     this.setView('loading');
   }
@@ -1341,6 +1535,7 @@ export class Menu {
     // In free play online, as in the practice yard, any form can be carried, earned or not.
     this.buildScreen.show(hero, shortName(name), this.triesAnything ? 'practice' : mode);
     this.masteryCard.show(hero, shortName(name));
+    this.refreshHeroCampaign();
     this.fitPlay(true);
   }
 
@@ -1680,10 +1875,10 @@ export class Menu {
   // ------------------------------------------------------------- the button
 
   /** The game has loaded: the title can be clicked through, and the big button pressed. */
-  setReady(): void {
+  setReady(startLabel?: string): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = 'Click or press any key';
+    this.startButton.textContent = startLabel || 'Click or press any key';
     this.quickButton.disabled = false;
     this.quickButton.classList.remove('hidden');
     this.el.classList.add('ready');

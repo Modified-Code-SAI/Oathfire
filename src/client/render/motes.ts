@@ -56,7 +56,7 @@ void main() {
 	// Lit as fine dust: far more toward the sun than away from it (1 for light thrown evenly every way).
 	float c = dot( normalize( at - cameraPosition ), moteSun );
 	const float G = ${FORWARD.toFixed(2)};
-	float forward = ( 1.0 - G * G ) / pow( 1.0 + G * G - 2.0 * G * c, 1.5 );
+	float forward = ( 1.0 - G * G ) / pow( max( 0.0001, 1.0 + G * G - 2.0 * G * c ), 1.5 );
 	vMoteLight = edge * small * small * forward;
 	#include <shadowmap_vertex>
 }

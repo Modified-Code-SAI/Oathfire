@@ -53,11 +53,14 @@ describe('Oathfire Codex lore coverage', () => {
       'The Ashen Crucible',
     ]);
 
-    // The Ashen Crown: Sovereign 3 phases, 4 mobs, Oath Detonation & Oathstep tactics.
+    // The Ashen Crown: Sovereign 3 phases, 4 mobs, Oath Detonation tactics, Hearth Forge & Mythic+ Vault guides.
     const crown = entriesForTab('ashenCrown');
-    expect(crown).toHaveLength(3);
+    expect(crown).toHaveLength(5);
     const crownText = crown.map((e) => `${e.title} ${e.body.join(' ')}`).join(' ');
     expect(crownText).toContain('Malrik, The Ashen Sovereign');
+    expect(crownText).toContain('Hearth Forge');
+    expect(crownText).toContain('Mythic+ Keystones');
+    expect(crownText).toContain('Sovereign Weekly Vault');
     expect(crownText).toContain('Phase I');
     expect(crownText).toContain('Phase II');
     expect(crownText).toContain('Phase III');
@@ -119,6 +122,9 @@ describe('Oathfire Codex lore coverage', () => {
       chronicleUnlocked: true,
       hasBadge: false,
     });
+    const crucibleHtml = renderCodexArticleHtml(entryById('realm-crucible')!, true);
+    expect(crucibleHtml).toContain('codex-realm-banner');
+    expect(crucibleHtml).toContain('assets/maps/crucible.webp');
     expect(reloaded.statusOf('realm-crucible', progress).chronicleUnlocked).toBe(true);
 
     const entry = entryById('crown-sovereign')!;

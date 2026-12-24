@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "2.0",
+  "projectName": "Oathfire: Chronicles of the Ashen Crown",
+  "executionMode": "full-studio-build",
+  "licenseTrack": "commercial_public",
+  "allowedLicenses": ["MIT", "Apache-2.0", "BSD-3-Clause", "Zlib", "CC0-1.0", "OFL-1.1"],
+  "dimension": "3d_realtime",
+  "genre": "fantasy_action_rpg_hero_shooter",
+  "hudProfile": "action_rpg_shooter",
+  "engine": {
+    "renderer": "three@0.187.0-webgl2",
+    "physics": "@dimforge/rapier3d-compat",
+    "build": "vite@8.4.1",
+    "tests": "vitest@5.1.2"
+  },
+  "platforms": ["web_desktop", "steam_deck_browser", "touch_tablet_fallback"],
+  "textureCompressionProfile": "profile_a_webp_procedural_pbr",
+  "antimeshyPolicy": "DISABLED_BY_USER_DIRECTIVE",
+  "skillDir": "C:/Users/austi/.agents/skills/design-game",
+  "invariants": {
+    "pvpParityPreserved": true,
+    "simZeroDomDeterministic60Hz": true,
+    "simMaxLocPerNewModule": 350,
+    "lineEndings": "LF",
+    "lowTierMoodSurvival": true,
+    "xagContrastMin": 4.5,
+    "pveRpgProgressionIsolatedFromPvp": true
+  }
+}

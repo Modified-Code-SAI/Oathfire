@@ -53,6 +53,8 @@ export const STAGES: Readonly<Record<string, StageSpot>> = {
   fanewood: { at: [2.5, 2.6, 5.5], from: -0.35 },
   // On the shrine's court, with the ridge, the pits and the far gate behind.
   hewnhollow: { at: [-3, 0, 6.5], from: -0.35 },
+  // On the elevated East Gallery overlooking the volcanic lava moat, Sanctum Throne, and cathedral pillars.
+  crucible: { at: [19.2, 4.2, 22.2], from: 0.34, line: { at: [0, 0.8, 5.5], from: -0.15 } },
 };
 
 /** How the camera frames the hero: how far away it stands, how high its eye is over the hero's feet, and its upright field of view. */
@@ -126,6 +128,25 @@ const makeGlowTexture = (): THREE.Texture | null => {
   g.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+};
+
+/** Soft radial bokeh ember spark sprite so Stage THREE.Points particles never render as hard squares. */
+const makeEmberSpriteTexture = (): THREE.Texture | null => {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255, 252, 236, 1)');
+  g.addColorStop(0.35, 'rgba(255, 224, 150, 0.85)');
+  g.addColorStop(0.75, 'rgba(255, 168, 70, 0.25)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
   const tex = new THREE.CanvasTexture(canvas);
   tex.needsUpdate = true;
   return tex;
@@ -256,6 +277,24 @@ export class Stage {
   /** Unlit emissive radial floor glow under the victory V-lineup (zero dynamic lights!). */
   private readonly victoryGlow: THREE.Mesh;
   private readonly victoryGlowMat: THREE.MeshBasicMaterial;
+  /** Feathered GLSL Sacred Relic Order pedestal halo beneath the staged hero (zero dynamic lights). */
+  private readonly orderHalo: THREE.Mesh;
+  private readonly orderHaloUniforms: {
+    uTime: { value: number };
+    uColor: { value: THREE.Color };
+    uStrength: { value: number };
+  };
+  private relicOrderHex: number | null = null;
+  private relicOrderAwakened = false;
+  /** Delicate vertical GLSL Celestial Crown Halo behind Sovereign Victor / Ascended heroes on the live menu stage. */
+  private readonly sovereignHalo: THREE.Mesh;
+  private readonly sovereignHaloUniforms: {
+    uTime: { value: number };
+    uStrength: { value: number };
+    uAscended: { value: number };
+  };
+  private sovereignVictor = false;
+  private ascensionTier = 0;
   private time = 0;
   /** How far over the screen the hero is drawn, gliding to where the menu wants them. */
   private across = 0.6;
@@ -294,9 +333,11 @@ export class Stage {
     for (let i = 0; i < EMBER_COUNT; i++) this.emberPhase[i] = (i / EMBER_COUNT) * Math.PI * 2;
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(this.emberPos, 3));
+    const emberTex = makeEmberSpriteTexture();
     this.emberMat = new THREE.PointsMaterial({
       color: 0xffd27a,
-      size: 0.085,
+      ...(emberTex ? { map: emberTex } : {}),
+      size: 0.145,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -326,7 +367,130 @@ export class Stage {
     this.victoryGlow.renderOrder = 1;
     this.group.add(this.victoryGlow);
 
+    // Feathered GLSL Sacred Relic Order pedestal halo beneath the solo staged hero (2pc / 4pc aura sets).
+    this.orderHaloUniforms = {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0xf2b632) },
+      uStrength: { value: 0 },
+    };
+    const haloMat = new THREE.ShaderMaterial({
+      uniforms: this.orderHaloUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float ang = atan(p.y, p.x);
+          // Feathered outer sacred ring + soft inner aura disc + 12 rotating runic cadence notches
+          float outer = exp(-pow((r - 0.78) * 10.5, 2.0));
+          float inner = exp(-pow((r - 0.52) * 14.0, 2.0)) * 0.55;
+          float coreFill = smoothstep(0.86, 0.05, r) * 0.22;
+          float runes = 0.72 + 0.28 * sin(ang * 12.0 - uTime * 1.4);
+          float pulse = 0.88 + 0.12 * sin(uTime * 2.2 + r * 4.0);
+          float edgeFade = smoothstep(1.0, 0.88, r);
+          float alpha = (outer * runes + inner + coreFill) * pulse * edgeFade * uStrength;
+          vec3 col = mix(uColor, vec3(1.0, 0.96, 0.86), outer * 0.42);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const haloGeo = new THREE.CircleGeometry(1.48, 48);
+    haloGeo.rotateX(-Math.PI / 2);
+    this.orderHalo = new THREE.Mesh(haloGeo, haloMat);
+    this.orderHalo.name = 'stage_order_halo_glsl';
+    this.orderHalo.visible = false;
+    this.orderHalo.renderOrder = 1;
+    this.group.add(this.orderHalo);
+
+    // Subtle vertical GLSL Celestial Crown Halo hovering behind Sovereign Victor / Ascended heroes on Title & Menus
+    this.sovereignHaloUniforms = {
+      uTime: { value: 0 },
+      uStrength: { value: 0 },
+      uAscended: { value: 0 },
+    };
+    const sovMat = new THREE.ShaderMaterial({
+      uniforms: this.sovereignHaloUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uStrength;
+        uniform float uAscended;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float ang = atan(p.y, p.x);
+          // Gothic astrolabe rings with engraved filigree cadence
+          float outerBevel = exp(-pow((r - 0.74) / 0.026, 2.0));
+          float outerTrack = exp(-pow((r - 0.67) / 0.016, 2.0)) * (0.45 + 0.55 * smoothstep(-0.2, 0.6, sin(ang * 24.0 + uTime * 0.35)));
+          float innerRing = exp(-pow((r - 0.52) / 0.018, 2.0)) * (0.62 + 0.38 * cos(ang * 16.0 - uTime * 0.45));
+          // 8 primary pointed gothic sun-spears + 8 secondary alternating spires
+          float spears = pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 - uTime * 0.24)), 8.0) * smoothstep(0.48, 0.72, r) * smoothstep(0.98, 0.74, r);
+          float spires = pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 + 3.14159265 - uTime * 0.24)), 14.0) * smoothstep(0.54, 0.74, r) * smoothstep(0.90, 0.74, r) * 0.68;
+          float softHalo = exp(-pow((r - 0.64) / 0.18, 2.0)) * 0.16;
+          float edgeFade = smoothstep(1.0, 0.92, r);
+          float alpha = (outerBevel + outerTrack * 0.72 + innerRing * 0.68 + spears * 0.92 + spires + softHalo) * edgeFade * uStrength;
+          vec3 gold = vec3(1.0, 0.79, 0.35);
+          vec3 coreWhite = vec3(1.0, 0.95, 0.80);
+          vec3 asc = vec3(1.0, 0.38, 0.58);
+          vec3 baseCol = mix(gold, mix(gold, asc, smoothstep(0.56, 0.88, r)), uAscended * 0.76);
+          vec3 col = mix(baseCol, coreWhite, clamp(outerBevel * 0.45 + spears * 0.35, 0.0, 0.6));
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+    });
+    this.sovereignHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 1.56), sovMat);
+    this.sovereignHalo.name = 'stage_sovereign_crown_halo';
+    this.sovereignHalo.visible = false;
+    this.sovereignHalo.renderOrder = 2;
+    this.group.add(this.sovereignHalo);
+
     scene.add(this.group);
+  }
+
+  /** Lights the staged hero's pedestal halo, armor rim & ambient embers with their active Sacred Relic Order (2pc/4pc). */
+  setRelicOrder(accentHex: number | null, awakened4pc = false): void {
+    this.relicOrderHex = accentHex;
+    this.relicOrderAwakened = accentHex !== null && awakened4pc;
+    if (accentHex !== null) {
+      this.orderHaloUniforms.uColor.value.setHex(accentHex);
+      this.emberMat.color.setHex(accentHex);
+    } else if (this.standing) {
+      this.emberMat.color.set(HERO_COLORS[this.standing.hero][1]);
+    }
+  }
+
+  /** Illuminates a celestial vertical Crown Halo behind Sovereign Victor / Ascended heroes on the live menu stage. */
+  setSovereignPrestige(sovereignVictor: boolean, ascensionRank = 0): void {
+    this.sovereignVictor = sovereignVictor || ascensionRank > 0;
+    this.ascensionTier = Math.max(0, Math.floor(ascensionRank));
   }
 
   /** Stands this hero on the stage. A hero changed to strikes a pose as they arrive; the first one just stands. */
@@ -343,7 +507,11 @@ export class Stage {
       const before = this.standing;
       this.standing = built;
       this.group.add(built.holder);
-      this.emberMat.color.set(HERO_COLORS[hero][1]);
+      if (this.relicOrderHex !== null) {
+        this.emberMat.color.setHex(this.relicOrderHex);
+      } else {
+        this.emberMat.color.set(HERO_COLORS[hero][1]);
+      }
       if (before) {
         this.group.remove(before.holder);
         before.biped.dispose();
@@ -513,7 +681,9 @@ export class Stage {
       holder.visible = !lined;
       holder.position.copy(this.feet);
       holder.rotation.y = spot.from + TURN + this.spin;
-      biped.skin.setRim(HERO_COLORS[hero][1], BASE_RIM + this.rimFlare * this.rimFlare * 0.85);
+      const rimCol = this.relicOrderHex !== null ? this.relicOrderHex : HERO_COLORS[hero][1];
+      const orderBoost = this.relicOrderHex !== null ? (this.relicOrderAwakened ? 0.34 : 0.16) : 0;
+      biped.skin.setRim(rimCol, BASE_RIM + orderBoost + this.rimFlare * this.rimFlare * 0.85);
       // On show: the hero looks about now and then, and at times at whoever is looking at them.
       biped.onShow(true, camera.position);
       // Feet on level ground where the hero stands, so the weight can go from one leg to the other.
@@ -521,19 +691,41 @@ export class Stage {
       if (!lined) biped.update(dt);
     }
 
-    // Update pooled ember swirl around the featured hero (hidden during V-lineup).
-    const showEmbers = !lined && this.standing !== null && this.swirlEnergy > 0.01;
+    // Feathered Sacred Relic Order pedestal halo beneath solo staged hero
+    const showOrderHalo = !lined && this.standing !== null && this.relicOrderHex !== null;
+    this.orderHalo.visible = showOrderHalo;
+    if (showOrderHalo) {
+      this.orderHalo.position.set(this.feet.x, this.feet.y + 0.032, this.feet.z);
+      this.orderHaloUniforms.uTime.value = this.time;
+      this.orderHaloUniforms.uStrength.value = this.relicOrderAwakened ? 0.82 : 0.48;
+      const haloScale = this.relicOrderAwakened ? 1.06 + Math.sin(this.time * 2.0) * 0.03 : 0.92;
+      this.orderHalo.scale.set(haloScale, 1, haloScale);
+    }
+
+    // Subtle Celestial Crown Halo visibility (positioned along live camera-to-hero ray after frameHero below)
+    const showSovHalo = !lined && this.standing !== null && this.sovereignVictor;
+    this.sovereignHalo.visible = showSovHalo;
+    if (showSovHalo) {
+      this.sovereignHaloUniforms.uTime.value = this.time;
+      this.sovereignHaloUniforms.uStrength.value = this.ascensionTier > 0 ? 0.42 : 0.28;
+      this.sovereignHaloUniforms.uAscended.value = this.ascensionTier > 0 ? 1 : 0;
+    }
+
+    // Update pooled ember swirl around the featured hero (hidden during V-lineup; subtle steady shimmer when Relic Order active).
+    const ambientOrderSwirl = this.relicOrderHex !== null ? (this.relicOrderAwakened ? 0.46 : 0.24) : 0;
+    const effectiveSwirl = Math.max(this.swirlEnergy, ambientOrderSwirl);
+    const showEmbers = !lined && this.standing !== null && effectiveSwirl > 0.01;
     this.embers.visible = showEmbers;
     if (showEmbers) {
       const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const e = this.swirlEnergy;
+      const e = effectiveSwirl;
       for (let i = 0; i < EMBER_COUNT; i++) {
         const p = this.emberPhase[i]!;
-        const rise = ((1 - e) * 1.35 + (i / EMBER_COUNT)) % 1;
-        const angle = p + this.time * (2.6 + (i % 4) * 0.35) + rise * 2.4;
-        const radius = 0.55 + Math.sin(rise * Math.PI) * 0.45 + (i % 3) * 0.12;
+        const rise = ((this.time * 0.26) + (1 - e) * 0.65 + (i / EMBER_COUNT)) % 1;
+        const angle = p + this.time * (1.5 + (i % 4) * 0.28) + rise * 2.0;
+        const radius = 0.58 + Math.sin(rise * Math.PI) * 0.46 + (i % 3) * 0.12;
         this.emberPos[i * 3] = this.feet.x + Math.cos(angle) * radius;
-        this.emberPos[i * 3 + 1] = this.feet.y + 0.15 + rise * 2.1;
+        this.emberPos[i * 3 + 1] = this.feet.y + 0.12 + rise * 2.15;
         this.emberPos[i * 3 + 2] = this.feet.z + Math.sin(angle) * radius;
       }
       posAttr.needsUpdate = true;
@@ -595,6 +787,17 @@ export class Stage {
     if (w > 0) target = this.lerped.lerpVectors(this.feet, this.middle, w);
     const from = spot.from + (this.lineFrom - spot.from) * w;
     frameHero(target, from + sway, aspect, this.across + (this.lineAcross - this.across) * w, this.shot, framing);
+    if (showSovHalo) {
+      const hdx = this.feet.x - this.shot.eye.x;
+      const hdz = this.feet.z - this.shot.eye.z;
+      const hLen = Math.max(0.01, Math.hypot(hdx, hdz));
+      this.sovereignHalo.position.set(
+        this.feet.x + (hdx / hLen) * 0.38,
+        this.feet.y + 1.38 + Math.sin(this.time * 1.1) * 0.025,
+        this.feet.z + (hdz / hLen) * 0.38,
+      );
+      this.sovereignHalo.rotation.set(0, Math.atan2(-hdx, -hdz), 0);
+    }
     camera.position.copy(this.shot.eye);
     camera.position.y += Math.sin(this.time * 0.29 + 1.3) * 0.025;
     this.euler.set(this.shot.pitch, this.shot.yaw, 0);

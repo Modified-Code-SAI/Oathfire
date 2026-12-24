@@ -16,6 +16,7 @@ import { type WeatherUniforms, weatherFragment, weatherPars } from './weather';
 
 const loader = new THREE.ImageLoader();
 const textures = new Map<string, THREE.Texture>();
+const pendingPictures = new Set<Promise<void>>();
 
 /**
  * Whether pictures can be unpacked away from the page's own thread. A picture loaded the usual way is unpacked
@@ -37,17 +38,30 @@ const bitmaps = (color: boolean): THREE.ImageBitmapLoader =>
 const unpackers = unpackAside ? { color: bitmaps(true), data: bitmaps(false) } : null;
 
 /**
- * A picture, unpacked aside where the browser can. The texture is given at once and filled when the picture comes.
- * One that fails to come is asked for again (see again.ts): left at one try, a surface stayed bare until the
- * page was reloaded.
+ * A picture, unpacked aside where the browser can. The texture is left unset until the decoded image arrives
+ * so WebGL2 allocates immutable `texStorage2D` once at full native resolution with mipmaps/alpha intact; callers
+ * await `whenWorldTexturesReady()` behind the loading curtain so no realm reveals pitch-black stone on first visit.
  */
 const loadPicture = (url: string, color: boolean): THREE.Texture => {
   const texture = new THREE.Texture();
+  let settle!: () => void;
+  const inflight = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  pendingPictures.add(inflight);
+  const done = (): void => {
+    pendingPictures.delete(inflight);
+    settle();
+  };
   const fill = (image: ImageBitmap | HTMLImageElement): void => {
     texture.image = image;
     texture.needsUpdate = true;
+    done();
   };
-  const lost = (): void => console.warn(`Oathfire could not load the picture ${url}.`);
+  const lost = (): void => {
+    console.warn(`Oathfire could not load the picture ${url}.`);
+    done();
+  };
   if (!unpackers) {
     againByCallback((failed) => loader.load(url, fill, undefined, failed), lost);
     return texture;
@@ -56,6 +70,30 @@ const loadPicture = (url: string, color: boolean): THREE.Texture => {
   const unpacker = color ? unpackers.color : unpackers.data;
   againByCallback((failed) => unpacker.load(url, fill, undefined, failed), lost);
   return texture;
+};
+
+/** Number of world textures currently downloading or decoding off-thread. */
+export const pendingWorldTextureCount = (): number => pendingPictures.size;
+
+/**
+ * Resolves once all queued `worldTexture()` fetches have decoded and uploaded (or after `timeoutMs` so a
+ * slow/offline connection can never hang a loading screen). Eliminates first-visit black texture pop-in.
+ */
+export const whenWorldTexturesReady = async (timeoutMs = 2400): Promise<void> => {
+  if (pendingPictures.size === 0) return;
+  const deadline = Date.now() + Math.max(50, timeoutMs);
+  while (pendingPictures.size > 0) {
+    const left = deadline - Date.now();
+    if (left <= 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.all([...pendingPictures]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, left);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+  }
 };
 
 /** A picture from assets/world, loaded once. Colour pictures are sRGB; the rest are plain numbers. */
@@ -377,7 +415,10 @@ const FRAG_COLOR = /* glsl */ `
     #endif
     vec3 c = realSide(realColor, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + cY * gRealWeights.y + realSide(realColor, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
     gRealArm = realSide(realArm, uvX, gRealStepX, gRealWeights.x).rgb * gRealWeights.x + armY * gRealWeights.y + realSide(realArm, uvZ, gRealStepZ, gRealWeights.z).rgb * gRealWeights.z;
-    diffuseColor.rgb *= c * (1.0 + realDrift(vRealPos) * realBlotch);
+    float drift = realDrift(vRealPos);
+    // Subtle warm/cool artisanal stonework chroma drift breaks large-wall & cobblestone repetition.
+    vec3 stoneTint = vec3(1.0 + drift * 0.045, 1.0 + drift * 0.01, 1.0 - drift * 0.05);
+    diffuseColor.rgb *= c * (1.0 + drift * realBlotch) * stoneTint;
   }
 #endif
 #ifdef REAL_WEATHER

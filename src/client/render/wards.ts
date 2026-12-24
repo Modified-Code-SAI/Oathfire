@@ -19,11 +19,14 @@ const SILL = 1.35;
 const VERTEX = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vWorld;
+  varying float vViewDist;
   void main() {
     vUv = uv;
     vec4 world = modelMatrix * vec4(position, 1.0);
     vWorld = world.xyz;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    vec4 mv = viewMatrix * world;
+    vViewDist = -mv.z;
+    gl_Position = projectionMatrix * mv;
   }
 `;
 
@@ -34,15 +37,17 @@ const VEIL = /* glsl */ `
   uniform float time;
   varying vec2 vUv;
   varying vec3 vWorld;
+  varying float vViewDist;
   void main() {
     float side = 1.0 - abs(vUv.x * 2.0 - 1.0);
     float edge = smoothstep(0.0, 0.06, side);
     float frame = 1.0 - smoothstep(0.0, 0.05, side);
-    float up = pow(1.0 - vUv.y, 1.4);
+    float up = pow(max(0.0, 1.0 - vUv.y), 1.4);
     float lintel = smoothstep(0.93, 1.0, vUv.y);
     float drift = sin(vWorld.x * 5.1 + sin(vWorld.x * 1.7) * 2.2) * sin(vWorld.y * 2.6 - time * 1.9 + vWorld.x * 2.3);
     float shimmer = 0.75 + 0.25 * sin(time * 1.3 + vWorld.x * 0.9 + vWorld.z * 0.4);
-    float a = strength * edge * ((0.18 + 0.82 * up) * (0.62 + 0.38 * drift) * shimmer + 0.9 * frame + 0.6 * lintel);
+    float distFade = 1.0 - smoothstep(52.0, 96.0, vViewDist);
+    float a = strength * distFade * edge * ((0.18 + 0.82 * up) * (0.62 + 0.38 * drift) * shimmer + 0.9 * frame + 0.6 * lintel);
     gl_FragColor = vec4(color, clamp(a, 0.0, 1.0));
   }
 `;
@@ -54,11 +59,13 @@ const SILL_GLOW = /* glsl */ `
   uniform float time;
   varying vec2 vUv;
   varying vec3 vWorld;
+  varying float vViewDist;
   void main() {
     float across = 1.0 - abs(vUv.x * 2.0 - 1.0);
     float through = 1.0 - abs(vUv.y * 2.0 - 1.0);
     float pulse = 0.8 + 0.2 * sin(time * 2.1 + vWorld.x * 0.7);
-    float a = strength * 0.55 * smoothstep(0.0, 0.15, across) * pow(through, 1.6) * pulse;
+    float distFade = 1.0 - smoothstep(38.0, 72.0, vViewDist);
+    float a = strength * distFade * 0.55 * smoothstep(0.0, 0.15, across) * pow(max(0.0, through), 1.6) * pulse;
     gl_FragColor = vec4(color, clamp(a, 0.0, 1.0));
   }
 `;

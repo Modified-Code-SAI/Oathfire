@@ -12,8 +12,10 @@
 // or `warm()` is explicitly called on Raid mode entry — never at title boot.
 
 import * as THREE from 'three';
+import type { BossVisualArchetype } from '../../sim/campaign';
 import { turnGap } from '../num';
 import { TEAM_COLORS } from '../teamColors';
+import { createCampaignBossRig } from './bossArchetypes';
 import {
   type LoadedRaidAsset,
   RAID_ASSET_KINDS,
@@ -110,8 +112,16 @@ export interface RaidSealRenderState {
   readonly ownerTeam?: number | null;
 }
 
+export interface BossVisualStyle {
+  readonly archetype?: BossVisualArchetype;
+  readonly accentHex: number;
+  readonly armorHex?: number;
+  readonly scale: number;
+}
+
 export interface RaidSceneState {
   readonly boss?: RaidBossRenderState | null;
+  readonly bossStyle?: BossVisualStyle | null;
   readonly mobs?: readonly RaidMobRenderState[];
   readonly shrines?: readonly RaidShrineRenderState[];
   readonly seals?: readonly RaidSealRenderState[];
@@ -141,32 +151,32 @@ const BOSS_PHASE_STYLE: Readonly<
   1: {
     coreHex: 0xff7b1c,
     runeHex: 0xffa63d,
-    coreIntensity: 2.2,
-    runeIntensity: 1.4,
-    rimStrength: 1.12,
+    coreIntensity: 1.65,
+    runeIntensity: 1.05,
+    rimStrength: 1.05,
     crownSpeed: 0.35,
     crownScale: 1.0,
     auraOpacity: 0.0,
   },
   2: {
-    coreHex: 0xff4612,
-    runeHex: 0xff7320,
-    coreIntensity: 3.1,
-    runeIntensity: 2.35,
-    rimStrength: 1.38,
-    crownSpeed: 1.15,
-    crownScale: 1.12,
-    auraOpacity: 0.58,
+    coreHex: 0xff4c16,
+    runeHex: 0xff8028,
+    coreIntensity: 2.15,
+    runeIntensity: 1.45,
+    rimStrength: 1.22,
+    crownSpeed: 1.05,
+    crownScale: 1.06,
+    auraOpacity: 0.56,
   },
   3: {
-    coreHex: 0xff2612,
-    runeHex: 0xffcf5c,
-    coreIntensity: 4.1,
-    runeIntensity: 3.2,
-    rimStrength: 1.65,
-    crownSpeed: 2.45,
-    crownScale: 1.32,
-    auraOpacity: 0.9,
+    coreHex: 0xff3018,
+    runeHex: 0xffb848,
+    coreIntensity: 2.6,
+    runeIntensity: 1.8,
+    rimStrength: 1.35,
+    crownSpeed: 2.0,
+    crownScale: 1.12,
+    auraOpacity: 0.86,
   },
 };
 
@@ -204,11 +214,14 @@ class BossActor {
 
   // Auxiliary Boss VFX meshes owned by BossActor
   private readonly magmaRing: THREE.Mesh;
-  private readonly magmaRingMat: THREE.MeshBasicMaterial;
+  private readonly magmaRingMat: THREE.ShaderMaterial;
   private readonly eclipseCrownFlames: THREE.Group;
-  private readonly eclipseFlameMat: THREE.MeshBasicMaterial;
+  private readonly eclipseFlameMat: THREE.ShaderMaterial;
   private readonly solarBeamMesh: THREE.Mesh;
-  private readonly solarBeamMat: THREE.MeshBasicMaterial;
+  private readonly solarBeamCore: THREE.Mesh;
+  private readonly solarOriginOrb: THREE.Mesh;
+  private readonly solarBeamMat: THREE.ShaderMaterial;
+  private readonly solarOriginMat: THREE.MeshBasicMaterial;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -222,7 +235,10 @@ class BossActor {
   private baseBodyY = 1.85;
   private lastX = 0;
   private lastZ = 0;
+  private groundY = 0;
   private initializedPos = false;
+  private activeArchetype: BossVisualArchetype = 'sovereign';
+  private activeArmorHex: number | undefined;
 
   constructor(private readonly onAssetReady: (kind: RaidAssetKind, cb: (asset: LoadedRaidAsset) => void) => void) {
     this.group.name = 'raid_boss_actor';
@@ -231,17 +247,66 @@ class BossActor {
     this.baseBodyY = this.rig.parts.bodyPivot.position.y;
     this.group.add(this.rig.root);
 
-    // Phase 2/3 cracked magma ground aura ring
-    const ringGeo = new THREE.RingGeometry(1.45, 2.35, 32);
+    // Phase 2/3 & Stagger Break artisanal GLSL radial runic energy aura (soft feathered edges, zero hard polygons)
+    const ringGeo = new THREE.PlaneGeometry(5.8, 5.8);
     ringGeo.rotateX(-Math.PI / 2);
     this.ownedGeometries.push(ringGeo);
-    this.magmaRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff4a12,
+    this.magmaRingMat = new THREE.ShaderMaterial({
+      name: 'boss_magma_aura_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color(0xff4a12) },
+        uStagger: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        uniform float uStagger;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.28 || uOpacity < 0.005) discard;
+          float ang = atan(p.y, p.x);
+
+          // Soft feathered outer & inner runic energy rings
+          float outerBand = exp(-pow((r - 0.78) / 0.13, 2.0));
+          float innerBand = exp(-pow((r - 0.56) / 0.055, 2.0)) * 0.72;
+          float crispEdge = exp(-pow((r - 0.86) / 0.024, 2.0)) * 0.85;
+
+          // 12 rotating runic spokes + organic flowing molten energy wave
+          float spokes = pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 + uTime * (1.4 + uStagger * 2.8))), 3.0);
+          float swirl = 0.65 + 0.35 * sin(ang * 5.0 - uTime * 2.6 + r * 9.0);
+          float crackle = 0.8 + 0.2 * sin(ang * 24.0 + uTime * 9.0) * uStagger;
+
+          // Outer edge fade strictly to 0 before plane boundary
+          float edgeMask = (1.0 - smoothstep(0.84, 1.0, r)) * smoothstep(0.3, 0.48, r);
+          float energy = (outerBand * (0.55 + 0.65 * spokes) * swirl + innerBand + crispEdge * crackle) * edgeMask;
+
+          vec3 hotCore = mix(vec3(1.0, 0.86, 0.48), vec3(1.0, 0.98, 0.82), uStagger);
+          vec3 col = mix(uColor, hotCore, clamp(crispEdge * 0.7 + innerBand * 0.5 + uStagger * 0.35, 0.0, 1.0));
+          float alpha = clamp(energy * uOpacity, 0.0, 0.92);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.magmaRingMat);
     this.magmaRing = new THREE.Mesh(ringGeo, this.magmaRingMat);
@@ -249,50 +314,153 @@ class BossActor {
     this.magmaRing.position.y = 0.06;
     this.group.add(this.magmaRing);
 
-    // Phase 3 Eclipse Crown flame shards orbiting above the sovereign's crown
+    // Phase 3 Eclipse Crown flickering volumetric GLSL flame shards orbiting above the sovereign's crown
     this.eclipseCrownFlames = new THREE.Group();
     this.eclipseCrownFlames.name = 'boss_eclipse_crown_flames';
     this.eclipseCrownFlames.position.set(0, 4.15, 0);
     this.eclipseCrownFlames.visible = false;
-    this.eclipseFlameMat = new THREE.MeshBasicMaterial({
-      color: 0xff5a18,
+    this.eclipseFlameMat = new THREE.ShaderMaterial({
+      name: 'boss_eclipse_flame_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color(0xff4a14) },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          // Gentle flame-tongue sway near tip
+          float tip = smoothstep(0.15, 1.0, uv.y);
+          p.x += sin(uTime * 11.0 + position.y * 7.0) * 0.055 * tip;
+          p.z += cos(uTime * 9.5 + position.y * 6.0) * 0.055 * tip;
+          vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          if (uOpacity < 0.005) discard;
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float h = vUv.y;
+          float flicker = 0.72 + 0.28 * sin(h * 16.0 - uTime * 18.0 + sin(vUv.x * 12.56) * 2.0);
+          float baseFade = smoothstep(0.0, 0.16, h);
+          float tipFade = 1.0 - smoothstep(0.55, 1.0, h);
+          float edgeFade = pow(clamp(ndv, 0.0, 1.0), 0.7);
+          vec3 whiteHot = vec3(1.0, 0.96, 0.74);
+          vec3 emberTip = vec3(0.75, 0.14, 0.08);
+          vec3 col = mix(whiteHot, uColor, smoothstep(0.12, 0.62, h));
+          col = mix(col, emberTip, smoothstep(0.62, 0.98, h));
+          float alpha = clamp(baseFade * tipFade * edgeFade * flicker * uOpacity, 0.0, 0.95);
+          if (alpha < 0.005) discard;
+          gl_FragColor = vec4(col * (1.2 + (1.0 - h) * 0.6) * alpha, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.eclipseFlameMat);
-    const shardGeo = new THREE.ConeGeometry(0.14, 0.72, 4);
+    const shardGeo = new THREE.ConeGeometry(0.18, 0.88, 10, 5, true);
     this.ownedGeometries.push(shardGeo);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const shard = new THREE.Mesh(shardGeo, this.eclipseFlameMat);
-      shard.position.set(Math.cos(a) * 0.92, 0.15, Math.sin(a) * 0.92);
-      shard.rotation.z = -Math.cos(a) * 0.25;
-      shard.rotation.x = Math.sin(a) * 0.25;
+      shard.position.set(Math.cos(a) * 0.96, 0.18, Math.sin(a) * 0.96);
+      shard.rotation.z = -Math.cos(a) * 0.24;
+      shard.rotation.x = Math.sin(a) * 0.24;
       this.eclipseCrownFlames.add(shard);
     }
     this.group.add(this.eclipseCrownFlames);
 
-    // Sweeping 360-degree Solar Beam lance anchored at the chest furnace
-    const beamGeo = new THREE.CylinderGeometry(0.24, 0.52, 26, 12, 1, true);
+    // Sweeping 360-degree dual-core volumetric Solar Beam lance erupting seamlessly from the chest furnace
+    const beamGeo = new THREE.CylinderGeometry(0.24, 0.68, 25, 16, 1, true);
     beamGeo.rotateX(Math.PI / 2);
-    beamGeo.translate(0, 0, 13.5);
+    beamGeo.translate(0, 0, 12.5);
     this.ownedGeometries.push(beamGeo);
-    this.solarBeamMat = new THREE.MeshBasicMaterial({
-      color: 0xffd268,
+    const coreGeo = new THREE.CylinderGeometry(0.11, 0.24, 25, 12, 1, true);
+    coreGeo.rotateX(Math.PI / 2);
+    coreGeo.translate(0, 0, 12.5);
+    this.ownedGeometries.push(coreGeo);
+    const orbGeo = new THREE.SphereGeometry(0.44, 14, 12);
+    this.ownedGeometries.push(orbGeo);
+    this.solarBeamMat = new THREE.ShaderMaterial({
+      name: 'boss_solar_beam_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.9 },
+        uColor: { value: new THREE.Color(0xff6114) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float core = pow(max(0.0, ndv), 1.15);
+          float helix = 0.72 + 0.28 * sin(vUv.y * 34.0 - uTime * 26.0 + vUv.x * 18.85);
+          float endFade = smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
+          vec3 col = mix(uColor, vec3(1.0, 0.97, 0.86), pow(max(0.0, ndv), 1.85));
+          float alpha = clamp(core * helix * endFade * uOpacity, 0.0, 0.96);
+          if (alpha < 0.005) discard;
+          gl_FragColor = vec4(col * (1.35 + core * 0.75) * alpha, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.85,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.solarBeamMat);
+    this.solarOriginMat = new THREE.MeshBasicMaterial({
+      color: 0xfff5d6,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    this.ownedMaterials.push(this.solarOriginMat);
     this.solarBeamMesh = new THREE.Mesh(beamGeo, this.solarBeamMat);
     this.solarBeamMesh.name = 'boss_solar_beam';
-    this.solarBeamMesh.position.set(0, 2.75, 0.55);
+    this.solarBeamMesh.position.set(0, 2.72, 0.52);
     this.solarBeamMesh.visible = false;
+    this.solarBeamCore = new THREE.Mesh(coreGeo, this.solarOriginMat);
+    this.solarBeamCore.name = 'boss_solar_beam_core';
+    this.solarBeamMesh.add(this.solarBeamCore);
+    this.solarOriginOrb = new THREE.Mesh(orbGeo, this.solarOriginMat);
+    this.solarOriginOrb.name = 'boss_solar_origin_orb';
+    this.solarBeamMesh.add(this.solarOriginOrb);
     this.group.add(this.solarBeamMesh);
 
     if (!cached) {
@@ -304,8 +472,30 @@ class BossActor {
   }
 
   private swapRig(asset: LoadedRaidAsset): void {
+    // Preserve sculpted Campaign Boss archetypes (Warlord, Kiln Herald, Inquisitor, Forgemaster, Blightstalker)
+    // instead of overwriting them with Malrik's Sovereign GLB.
+    if (this.activeArchetype !== 'sovereign') return;
     const prev = this.rig;
     this.rig = asset.createInstance({ rimColor: TEAM_COLORS.foe, rimStrength: 1.15 });
+    this.baseBodyY = this.rig.parts.bodyPivot.position.y;
+    this.activeAction = null;
+    this.group.add(this.rig.root);
+    prev.dispose();
+  }
+
+  private ensureArchetype(style?: BossVisualStyle | null): void {
+    const wantArchetype: BossVisualArchetype = style?.archetype ?? 'sovereign';
+    const wantArmor = style?.armorHex;
+    if (wantArchetype === this.activeArchetype && wantArmor === this.activeArmorHex) return;
+    this.activeArchetype = wantArchetype;
+    this.activeArmorHex = wantArmor;
+    const prev = this.rig;
+    this.rig = createCampaignBossRig(wantArchetype, {
+      rimColor: TEAM_COLORS.foe,
+      rimStrength: 1.15,
+      armorHex: wantArmor,
+      accentHex: style?.accentHex,
+    });
     this.baseBodyY = this.rig.parts.bodyPivot.position.y;
     this.activeAction = null;
     this.group.add(this.rig.root);
@@ -328,13 +518,28 @@ class BossActor {
     return this.rig;
   }
 
-  update(state: RaidBossRenderState, alpha: number, dt: number): void {
+  update(state: RaidBossRenderState, alpha: number, dt: number, bossStyle?: BossVisualStyle | null): void {
+    this.ensureArchetype(bossStyle);
+    // Stay cleanly hidden while dormant before Stage 'boss' summons the Boss (prevents pre-spawn collapse).
+    const dormant = !state.alive && state.hp >= state.maxHp;
+    this.group.visible = !dormant;
+    if (dormant) return;
     this.clock += dt;
     const prev = state.prevPos ?? state.pos;
     const x = lerp(prev.x, state.pos.x, alpha);
     const y = lerp(prev.y, state.pos.y, alpha);
     const z = lerp(prev.z, state.pos.z, alpha);
     this.group.position.set(x, y, z);
+    if (!this.initializedPos || state.attack !== 'craterSlam') {
+      this.groundY = y;
+    }
+    const airborne = Math.max(0, y - this.groundY);
+    this.magmaRing.position.y = 0.06 - airborne;
+    if (this.rig.parts.contactShadow) {
+      this.rig.parts.contactShadow.position.y = 0.03 - airborne;
+      const shScale = 1 / (1 + airborne * 0.22);
+      this.rig.parts.contactShadow.scale.set(shScale, 1, shScale);
+    }
 
     const horizSpeed = this.initializedPos && dt > 1e-4 ? Math.hypot(x - this.lastX, z - this.lastZ) / dt : 0;
     this.lastX = x;
@@ -350,71 +555,109 @@ class BossActor {
     this.phaseBlend += (targetPhase - this.phaseBlend) * Math.min(1, dt * 3.5);
     const phaseStyle = BOSS_PHASE_STYLE[state.phase];
 
-    // Stagger state blend (kneel + rapid golden weakpoint pulse)
+    // Stagger state blend (kneel + rapid golden weakpoint pulse) & Execute-Range (< 35% HP) heartbeat overdrive
     const isStaggered = state.alive && state.staggeredTicks > 0;
+    const isExecute = state.alive && !isStaggered && state.maxHp > 0 && state.hp / state.maxHp <= 0.35;
+    const execBeat = isExecute ? Math.pow(0.5 + 0.5 * Math.sin(this.clock * 11.8), 2) : 0;
     this.staggerBlend += ((isStaggered ? 1 : 0) - this.staggerBlend) * Math.min(1, dt * 8);
 
-    // Hit flash & Aegis shield shimmer
+    // Hit flash & Aegis shield shimmer (keep Stagger outline sculptural so dark obsidian armor stays crisp under bloom)
     this.flash = Math.max(0, this.flash - dt * 3.8);
-    const staggerFlash = this.staggerBlend > 0.05 ? this.staggerBlend * (0.28 + 0.25 * Math.sin(this.clock * 14)) : 0;
-    this.rig.skin.setFlash(Math.max(this.flash, staggerFlash), staggerFlash > this.flash ? 0xffd66b : this.flashColor);
-    const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.92 : 0;
+    this.rig.skin.setFlash(this.flash, this.flashColor);
+    const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.46 : 0;
     this.rig.skin.setShield(shieldLevel);
-    this.rig.skin.setRim(TEAM_COLORS.foe, phaseStyle.rimStrength, 0.38);
+    // Warm burnished-gold rim highlight while staggered; molten crimson-ember pulse in < 35% Execute Range
+    const rimHex = this.staggerBlend > 0.25 ? 0xe09624 : isExecute ? 0xff3d26 : TEAM_COLORS.foe;
+    const targetRim =
+      this.staggerBlend > 0.25
+        ? 1.18 + 0.14 * Math.sin(this.clock * 10)
+        : isExecute
+          ? phaseStyle.rimStrength + 0.28 * execBeat
+          : phaseStyle.rimStrength;
+    this.rig.skin.setRim(rimHex, targetRim, 0.38);
 
-    // Phase-reactive emissive color & intensity on furnace core + armor runes
+    // Phase-reactive emissive color & intensity on furnace core + armor runes (tinted to Campaign Boss identity when active)
     const pulse = 0.85 + 0.15 * Math.sin(this.clock * (3.2 + state.phase * 1.4));
-    const staggerPulse = 1 + this.staggerBlend * (0.95 + 0.55 * Math.sin(this.clock * 16));
-    tmpColorA.setHex(phaseStyle.coreHex);
-    tmpColorB.setHex(phaseStyle.runeHex);
+    tmpColorA.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.coreHex);
+    tmpColorB.setHex(bossStyle ? bossStyle.accentHex : phaseStyle.runeHex);
+    if (bossStyle) {
+      const targetScale = Math.max(0.75, Math.min(1.4, bossStyle.scale));
+      this.group.scale.setScalar(targetScale);
+    } else {
+      this.group.scale.setScalar(1);
+    }
     for (let i = 0; i < this.rig.parts.emissiveMaterials.length; i++) {
       const mat = this.rig.parts.emissiveMaterials[i]!;
       const isCore = i === 0;
       mat.emissive.copy(isCore ? tmpColorA : tmpColorB);
-      if (this.staggerBlend > 0.25 && isCore) {
-        mat.emissive.lerp(tmpColorB.setHex(0xffe07d), this.staggerBlend * 0.65);
+      if (this.staggerBlend > 0.25) {
+        mat.emissive.lerp(tmpColorB.setHex(isCore ? 0xffb832 : 0xd98620), this.staggerBlend * 0.55);
       }
-      mat.emissiveIntensity = (isCore ? phaseStyle.coreIntensity : phaseStyle.runeIntensity) * pulse * staggerPulse;
+      const baseIntensity = isCore ? phaseStyle.coreIntensity : phaseStyle.runeIntensity;
+      const staggeredIntensity = this.staggerBlend > 0.25 ? Math.min(baseIntensity, isCore ? 2.55 : 1.75) : baseIntensity;
+      mat.emissiveIntensity = staggeredIntensity * pulse;
     }
 
-    // Weakpoint core & halo pulse scale
+    // Flowing Sovereign War-Cape wind sway (capped strictly below shoulder-inversion angle per v02-04)
+    if (this.rig.parts.tailPivot) {
+      const sway = 0.08 + 0.08 * Math.sin(this.clock * 2.7) + Math.min(0.28, horizSpeed * 0.05);
+      this.rig.parts.tailPivot.rotation.x = Math.min(0.42, sway);
+      this.rig.parts.tailPivot.rotation.z = Math.sin(this.clock * 1.9) * 0.06;
+    }
+
+    // Weakpoint core & halo pulse scale (with Execute-Range < 35% HP heartbeat overdrive)
     if (this.rig.parts.weakpointCore) {
-      const wpScale = 1 + this.staggerBlend * (0.24 + 0.14 * Math.sin(this.clock * 16));
+      const wpScale = 1 + this.staggerBlend * (0.24 + 0.14 * Math.sin(this.clock * 16)) + execBeat * 0.16;
       this.rig.parts.weakpointCore.scale.set(0.95 * wpScale, 1.25 * wpScale, 0.55 * wpScale);
     }
     if (this.rig.parts.weakpointHalo) {
-      const haloScale = 1 + (state.phase - 1) * 0.12 + this.staggerBlend * 0.35;
+      const haloScale = 1 + (state.phase - 1) * 0.06 + this.staggerBlend * 0.18 + execBeat * 0.07;
       this.rig.parts.weakpointHalo.scale.setScalar(haloScale);
-      this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0);
+      this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0 + (isExecute ? 2.2 : 0));
     }
 
-    // Phase 2/3 ground magma aura ring
-    const targetAura = state.alive ? phaseStyle.auraOpacity : 0;
-    this.magmaRingMat.opacity += (targetAura - this.magmaRingMat.opacity) * Math.min(1, dt * 4);
-    this.magmaRingMat.color.setHex(state.phase === 3 ? 0xff2e14 : 0xff5a18);
-    this.magmaRing.visible = this.magmaRingMat.opacity > 0.01;
-    this.magmaRing.rotation.z -= dt * (0.6 + state.phase * 0.45);
-    const auraScale = 1 + 0.08 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0);
+    // Phase 2/3 & Stagger Break artisanal GLSL ground runic energy aura
+    const targetAura = state.alive ? Math.max(phaseStyle.auraOpacity, this.staggerBlend * 0.86) : 0;
+    const uOp = this.magmaRingMat.uniforms.uOpacity!;
+    uOp.value = (uOp.value as number) + (targetAura - (uOp.value as number)) * Math.min(1, dt * 4.5);
+    this.magmaRingMat.uniforms.uTime!.value = this.clock;
+    this.magmaRingMat.uniforms.uStagger!.value = this.staggerBlend;
+    const auraCol = this.magmaRingMat.uniforms.uColor!.value as THREE.Color;
+    const bossAccent = bossStyle?.accentHex ?? (state.phase === 3 ? 0xff2e14 : 0xff5a18);
+    auraCol.setHex(this.staggerBlend > 0.25 ? 0xffcb45 : bossAccent);
+    this.magmaRing.visible = (uOp.value as number) > 0.01;
+    this.magmaRing.rotation.y -= dt * (0.45 + state.phase * 0.35 + this.staggerBlend * 1.2);
+    const auraScale =
+      1 + 0.06 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.18;
     this.magmaRing.scale.setScalar(auraScale);
 
-    // Phase 3 Eclipse crown flames
+    // Phase 3 Eclipse crown volumetric GLSL flames (anchored to each Boss Archetype's exact height!)
     const showEclipse = state.alive && (state.phase === 3 || state.attack === 'cataclysmNova');
     this.eclipseCrownFlames.visible = showEclipse;
     if (showEclipse) {
-      this.eclipseFlameMat.opacity = 0.65 + 0.25 * Math.sin(this.clock * 9);
+      this.eclipseFlameMat.uniforms.uTime!.value = this.clock;
+      this.eclipseFlameMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 8);
+      (this.eclipseFlameMat.uniforms.uColor!.value as THREE.Color).setHex(bossStyle ? bossStyle.accentHex : 0xff4612);
       this.eclipseCrownFlames.rotation.y += dt * phaseStyle.crownSpeed;
-      this.eclipseCrownFlames.position.y = 4.15 - this.staggerBlend * 0.88 + 0.08 * Math.sin(this.clock * 3);
-      const s = phaseStyle.crownScale + (state.attack === 'cataclysmNova' ? 0.28 : 0);
+      const crownBaseY = Math.max(3.55, this.rig.height - 0.14);
+      this.eclipseCrownFlames.position.y = crownBaseY - this.staggerBlend * 0.88 + 0.08 * Math.sin(this.clock * 3);
+      const s = phaseStyle.crownScale + (state.attack === 'cataclysmNova' ? 0.3 : 0);
       this.eclipseCrownFlames.scale.setScalar(s);
     }
 
-    // Solar Beam volumetric lance active during Phase 2 sweeping beam
+    // Solar Beam volumetric lance active during Phase 2/3 sweeping beam
     const beamActive = state.alive && !isStaggered && state.attack === 'solarBeam';
     this.solarBeamMesh.visible = beamActive;
     if (beamActive) {
-      const widthPulse = 0.88 + 0.22 * Math.sin(this.clock * 28);
+      const widthPulse = 0.92 + 0.2 * Math.sin(this.clock * 28);
       this.solarBeamMesh.scale.set(widthPulse, widthPulse, 1);
-      this.solarBeamMat.opacity = 0.72 + 0.2 * Math.sin(this.clock * 20);
+      const orbPulse = 0.95 + 0.22 * Math.sin(this.clock * 22);
+      this.solarOriginOrb.scale.setScalar(orbPulse);
+      this.solarBeamMat.uniforms.uTime!.value = this.clock;
+      this.solarBeamMat.uniforms.uOpacity!.value = 0.82 + 0.16 * Math.sin(this.clock * 20);
+      const accentHex = bossStyle?.accentHex ?? 0xff6114;
+      (this.solarBeamMat.uniforms.uColor!.value as THREE.Color).setHex(accentHex);
+      this.solarOriginMat.color.setHex(accentHex).lerp(tmpColorB.setHex(0xffffff), 0.72);
     }
 
     // Death collapse & fade
@@ -663,7 +906,7 @@ class MobActor {
 
     this.flash = Math.max(0, this.flash - dt * 4.5);
     this.rig.skin.setFlash(this.flash, this.flashColor);
-    this.rig.skin.setShield(state.shield > 0 ? 0.85 : 0);
+    this.rig.skin.setShield(state.shield > 0 ? 0.3 : 0);
     this.rig.skin.setRim(TEAM_COLORS.foe, 1.08, 0.36);
 
     if (!state.alive) {
@@ -752,7 +995,7 @@ class MobActor {
         if (armRight) armRight.rotation.x = attacking ? -1.35 + Math.sin(this.clock * 8) * 0.18 : -0.28;
         if (armLeft) armLeft.rotation.x = attacking ? -1.15 : -0.15 + stride * 0.35;
         for (const mat of this.rig.parts.emissiveMaterials) {
-          mat.emissiveIntensity = attacking ? 3.2 + 0.8 * Math.sin(this.clock * 16) : 1.85;
+          mat.emissiveIntensity = attacking ? 2.0 + 0.45 * Math.sin(this.clock * 16) : 1.28;
         }
       }
     }
@@ -766,13 +1009,13 @@ class MobActor {
   }
 }
 
-/** Live 3D controller for an Ember Surge Shrine. */
+/** Live 3D controller for an Ember Surge Shrine with artisanal GLSL radial capture halo. */
 class ShrineActor {
   readonly group = new THREE.Group();
   private rig: RaidRigInstance;
   private readonly captureRing: THREE.Mesh;
-  private readonly captureRingMat: THREE.MeshBasicMaterial;
-  private readonly ringGeo: THREE.RingGeometry;
+  private readonly captureRingMat: THREE.ShaderMaterial;
+  private readonly ringGeo: THREE.PlaneGeometry;
   private clock = 0;
   private disposed = false;
 
@@ -787,15 +1030,55 @@ class ShrineActor {
       : createProceduralRaidRig('emberShrine', { rimColor: 0xffb347, rimStrength: 0.72 });
     this.group.add(this.rig.root);
 
-    this.ringGeo = new THREE.RingGeometry(2.85, 3.15, 40);
+    this.ringGeo = new THREE.PlaneGeometry(6.6, 6.6);
     this.ringGeo.rotateX(-Math.PI / 2);
-    this.captureRingMat = new THREE.MeshBasicMaterial({
-      color: 0xffa63d,
+    this.captureRingMat = new THREE.ShaderMaterial({
+      name: 'shrine_ring_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uOpacity: { value: 0.55 },
+        uColor: { value: new THREE.Color(0xffa63d) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uProgress;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.25) discard;
+          float ang = atan(p.x, -p.y);
+          float normAng = fract(ang / 6.2831853 + 1.0);
+          float rim = exp(-pow((r - 0.88) / 0.042, 2.0));
+          float glow = exp(-pow((r - 0.88) / 0.11, 2.0)) * 0.4;
+          float runes = 0.72 + 0.28 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 + uTime * 1.1)), 3.0);
+          float arc = exp(-pow((r - 0.81) / 0.048, 2.0)) * step(normAng, max(uProgress, 0.0001));
+          float edge = (1.0 - smoothstep(0.92, 1.0, r)) * smoothstep(0.25, 0.42, r);
+          float k = (rim * runes + glow + arc * 1.1) * edge;
+          vec3 col = mix(uColor, vec3(1.0, 0.94, 0.74), clamp(arc * 0.65 + rim * 0.3, 0.0, 1.0));
+          float alpha = clamp(k * uOpacity, 0.0, 0.9);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.15, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.5,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.captureRing = new THREE.Mesh(this.ringGeo, this.captureRingMat);
     this.captureRing.name = 'shrine_capture_ring';
@@ -837,15 +1120,19 @@ class ShrineActor {
     }
 
     tmpColorA.setHex(colorHex);
-    for (const mat of this.rig.parts.emissiveMaterials) {
+    for (let i = 0; i < this.rig.parts.emissiveMaterials.length; i++) {
+      const mat = this.rig.parts.emissiveMaterials[i]!;
       mat.emissive.copy(tmpColorA);
-      mat.emissiveIntensity = active ? 1.6 + progress * 2.0 + 0.3 * Math.sin(this.clock * 5) : 0.35;
+      const scale = i === 0 ? 1.0 : 0.72;
+      mat.emissiveIntensity = active ? (1.1 + progress * 0.9 + 0.16 * Math.sin(this.clock * 5)) * scale : 0.32;
     }
 
     const ringRadius = state.radius ?? 3.0;
     this.captureRing.scale.setScalar(ringRadius / 3.0);
-    this.captureRingMat.color.setHex(colorHex);
-    this.captureRingMat.opacity = active ? 0.35 + progress * 0.45 + 0.12 * Math.sin(this.clock * 4) : 0.12;
+    this.captureRingMat.uniforms.uTime!.value = this.clock;
+    this.captureRingMat.uniforms.uProgress!.value = progress;
+    (this.captureRingMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
+    this.captureRingMat.uniforms.uOpacity!.value = active ? 0.45 + progress * 0.45 + 0.1 * Math.sin(this.clock * 4) : 0.14;
     this.captureRing.visible = active || progress > 0;
   }
 
@@ -859,109 +1146,203 @@ class ShrineActor {
   }
 }
 
-/** Sculpted 3D Oath Seal monument with ground progress ring and vertical capture beacon. */
+/** Sculpted 3D Oath Seal monument with artisanal GLSL radial capture ring & volumetric rune beacon. */
 class SealActor {
   readonly group = new THREE.Group();
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly coreCrystal: THREE.Mesh;
+  private readonly orbitRingA: THREE.Mesh;
+  private readonly orbitRingB: THREE.Mesh;
   private readonly outerRing: THREE.Mesh;
-  private readonly progressRing: THREE.Mesh;
   private readonly beaconMesh: THREE.Mesh;
   private readonly runeMat: THREE.MeshStandardMaterial;
-  private readonly ringMat: THREE.MeshBasicMaterial;
-  private readonly beaconMat: THREE.MeshBasicMaterial;
+  private readonly ringMat: THREE.ShaderMaterial;
+  private readonly beaconMat: THREE.ShaderMaterial;
   private clock = 0;
 
   constructor(readonly id: string) {
     this.group.name = `raid_seal_${id}`;
 
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x20232c, metalness: 0.48, roughness: 0.55, flatShading: true });
-    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xb98d48, metalness: 0.85, roughness: 0.3, flatShading: true });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x262936, metalness: 0.56, roughness: 0.38, flatShading: false });
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xd0a04e, metalness: 0.88, roughness: 0.24, flatShading: false });
     this.runeMat = new THREE.MeshStandardMaterial({
       color: 0xffa83e,
       emissive: 0xff6e18,
-      emissiveIntensity: 1.9,
+      emissiveIntensity: 2.0,
       metalness: 0.15,
-      roughness: 0.25,
+      roughness: 0.22,
     });
     this.ownedMaterials.push(stoneMat, bronzeMat, this.runeMat);
 
-    // Grounded octagonal seal altar plinth + 4 flanking obsidian monolith prongs
-    const plinthGeo = new THREE.CylinderGeometry(1.1, 1.35, 0.36, 8);
-    this.ownedGeometries.push(plinthGeo);
+    // Tiered octagonal sacred basalt altar plinth + burnished-gold collar + 4 monolith prongs
+    const plinthGeo = new THREE.CylinderGeometry(1.12, 1.38, 0.28, 8);
+    const upperPlinthGeo = new THREE.CylinderGeometry(0.84, 1.04, 0.24, 8);
+    const collarGeo = new THREE.TorusGeometry(0.96, 0.055, 8, 24).rotateX(Math.PI / 2);
+    this.ownedGeometries.push(plinthGeo, upperPlinthGeo, collarGeo);
     const plinth = new THREE.Mesh(plinthGeo, stoneMat);
-    plinth.position.y = 0.18;
+    plinth.position.y = 0.14;
     plinth.castShadow = true;
     plinth.receiveShadow = true;
-    this.group.add(plinth);
+    const upperPlinth = new THREE.Mesh(upperPlinthGeo, stoneMat);
+    upperPlinth.position.y = 0.38;
+    upperPlinth.castShadow = true;
+    upperPlinth.receiveShadow = true;
+    const collar = new THREE.Mesh(collarGeo, bronzeMat);
+    collar.position.y = 0.29;
+    this.group.add(plinth, upperPlinth, collar);
 
-    const prongGeo = new THREE.ConeGeometry(0.18, 1.85, 4);
+    const prongGeo = new THREE.ConeGeometry(0.18, 1.85, 6);
     this.ownedGeometries.push(prongGeo);
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
       const prong = new THREE.Mesh(prongGeo, i % 2 === 0 ? stoneMat : bronzeMat);
-      prong.position.set(Math.cos(a) * 0.92, 0.95, Math.sin(a) * 0.92);
+      prong.position.set(Math.cos(a) * 0.92, 0.98, Math.sin(a) * 0.92);
       prong.rotation.z = -Math.cos(a) * 0.18;
       prong.rotation.x = Math.sin(a) * 0.18;
       prong.castShadow = true;
       this.group.add(prong);
     }
 
-    // Floating Seal sigil core
-    const coreGeo = new THREE.OctahedronGeometry(0.42, 0);
-    this.ownedGeometries.push(coreGeo);
+    // Floating Seal sigil core + obsidian equatorial cage band + twin counter-rotating gilded astrolabe rings
+    const coreGeo = new THREE.OctahedronGeometry(0.36, 0);
+    const cageGeo = new THREE.TorusGeometry(0.42, 0.032, 8, 22);
+    const orbitGeoA = new THREE.TorusGeometry(0.68, 0.034, 8, 28);
+    const orbitGeoB = new THREE.TorusGeometry(0.86, 0.02, 8, 28);
+    this.ownedGeometries.push(coreGeo, cageGeo, orbitGeoA, orbitGeoB);
     this.coreCrystal = new THREE.Mesh(coreGeo, this.runeMat);
-    this.coreCrystal.position.y = 1.65;
-    this.group.add(this.coreCrystal);
+    this.coreCrystal.position.y = 1.72;
+    const coreCageA = new THREE.Mesh(cageGeo, stoneMat);
+    const coreCageB = new THREE.Mesh(cageGeo, bronzeMat);
+    coreCageB.rotation.y = Math.PI / 2;
+    this.coreCrystal.add(coreCageA, coreCageB);
+    this.orbitRingA = new THREE.Mesh(orbitGeoA, bronzeMat);
+    this.orbitRingA.position.y = 1.72;
+    this.orbitRingB = new THREE.Mesh(orbitGeoB, this.runeMat);
+    this.orbitRingB.position.y = 1.72;
+    this.group.add(this.coreCrystal, this.orbitRingA, this.orbitRingB);
 
-    // Outer static capture boundary ring + inner scaling progress ring
-    const outerGeo = new THREE.RingGeometry(0.95, 1.0, 48);
-    outerGeo.rotateX(-Math.PI / 2);
-    this.ownedGeometries.push(outerGeo);
-    this.ringMat = new THREE.MeshBasicMaterial({
-      color: 0xffa63d,
+    // Artisanal GLSL Oath Seal Ground Capture Ring (feathered runic perimeter + live clockwise progress arc!)
+    const ringGeo = new THREE.PlaneGeometry(2.14, 2.14);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ownedGeometries.push(ringGeo);
+    this.ringMat = new THREE.ShaderMaterial({
+      name: 'seal_ring_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uProgress: { value: 0 },
+        uBroken: { value: 0 },
+        uOpacity: { value: 0.72 },
+        uColor: { value: new THREE.Color(0xff9429) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uProgress;
+        uniform float uBroken;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0 || r < 0.18) discard;
+          // Clockwise normalized angle [0..1] starting at +Z
+          float ang = atan(p.x, -p.y);
+          float normAng = fract(ang / 6.2831853 + 1.0);
+
+          // Soft feathered outer boundary band + 16 carved runic ticks
+          float rim = exp(-pow((r - 0.89) / 0.036, 2.0));
+          float halo = exp(-pow((r - 0.89) / 0.095, 2.0)) * 0.42;
+          float ticks = 0.72 + 0.28 * pow(max(0.0, 0.5 + 0.5 * cos(ang * 16.0 - uTime * 0.65)), 4.0);
+
+          // Live clockwise progress sweep arc + blazing leading head
+          float arcMask = step(normAng, max(uProgress, 0.0001)) * (1.0 - uBroken);
+          float arcBand = exp(-pow((r - 0.82) / 0.048, 2.0)) * arcMask;
+          float innerFill = (1.0 - smoothstep(0.35, 0.86, r)) * 0.22 * uProgress * (1.0 - uBroken);
+          float headDist = abs(normAng - uProgress);
+          headDist = min(headDist, 1.0 - headDist);
+          float leadSpark = exp(-pow(headDist / 0.025, 2.0)) * exp(-pow((r - 0.84) / 0.07, 2.0)) * step(0.01, uProgress) * (1.0 - uBroken);
+
+          float edgeFade = (1.0 - smoothstep(0.93, 1.0, r)) * smoothstep(0.18, 0.32, r);
+          float pulse = 0.9 + 0.1 * sin(uTime * 3.4);
+          float strength = ((rim * ticks + halo) * pulse + arcBand * 1.15 + innerFill + leadSpark * 1.5) * edgeFade;
+
+          vec3 hot = mix(uColor, vec3(1.0, 0.94, 0.72), clamp(arcBand * 0.6 + leadSpark * 0.95 + rim * 0.25, 0.0, 1.0));
+          float alpha = clamp(strength * uOpacity, 0.0, 0.9);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(hot * alpha * 1.12, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.65,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.ringMat);
-    this.outerRing = new THREE.Mesh(outerGeo, this.ringMat);
+    this.outerRing = new THREE.Mesh(ringGeo, this.ringMat);
     this.outerRing.position.y = 0.06;
     this.group.add(this.outerRing);
 
-    const innerGeo = new THREE.RingGeometry(0.22, 0.96, 48);
-    innerGeo.rotateX(-Math.PI / 2);
-    this.ownedGeometries.push(innerGeo);
-    const innerMat = new THREE.MeshBasicMaterial({
-      color: 0xffc65c,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-    });
-    this.ownedMaterials.push(innerMat);
-    this.progressRing = new THREE.Mesh(innerGeo, innerMat);
-    this.progressRing.position.y = 0.05;
-    this.group.add(this.progressRing);
-
-    // Translucent vertical light column marking the Seal across the Crucible
-    const beaconGeo = new THREE.CylinderGeometry(0.18, 0.48, 12, 12, 1, true);
+    // Volumetric feathered vertical light column marking the Seal across the arena
+    const beaconGeo = new THREE.CylinderGeometry(0.22, 0.56, 13.5, 16, 1, true);
     this.ownedGeometries.push(beaconGeo);
-    this.beaconMat = new THREE.MeshBasicMaterial({
-      color: 0xff9a2e,
+    this.beaconMat = new THREE.ShaderMaterial({
+      name: 'seal_beacon_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.28 },
+        uColor: { value: new THREE.Color(0xff9a2e) },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float limb = pow(max(0.0, ndv), 1.55);
+          float vFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
+          float wisps = 0.68 + 0.32 * sin(vUv.y * 16.0 - uTime * 3.8 + sin(vUv.x * 18.84) * 1.4);
+          vec3 col = mix(uColor, vec3(1.0, 0.92, 0.68), limb * 0.45);
+          float alpha = clamp(limb * vFade * wisps * uOpacity, 0.0, 0.78);
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(col * alpha * 1.1, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0.24,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.beaconMat);
     this.beaconMesh = new THREE.Mesh(beaconGeo, this.beaconMat);
-    this.beaconMesh.position.y = 6.2;
+    this.beaconMesh.position.y = 6.9;
     this.group.add(this.beaconMesh);
   }
 
@@ -984,25 +1365,35 @@ class SealActor {
         : 0xff9429;
 
     this.coreCrystal.visible = !broken;
-    this.coreCrystal.position.y = 1.65 + Math.sin(this.clock * 2.8) * 0.14;
+    this.orbitRingA.visible = !broken;
+    this.orbitRingB.visible = !broken;
+    const hoverY = 1.72 + Math.sin(this.clock * 2.8) * 0.14;
+    this.coreCrystal.position.y = hoverY;
     this.coreCrystal.rotation.y += dt * (1.2 + progress * 3.0);
     this.coreCrystal.scale.setScalar(1 + progress * 0.35);
+    this.orbitRingA.position.y = hoverY;
+    this.orbitRingA.rotation.x = this.clock * (0.9 + progress * 2.0);
+    this.orbitRingA.rotation.y = this.clock * 1.1;
+    this.orbitRingB.position.y = hoverY;
+    this.orbitRingB.rotation.x = -this.clock * 0.7;
+    this.orbitRingB.rotation.z = this.clock * (1.3 + progress * 2.4);
 
     this.runeMat.emissive.setHex(colorHex);
-    this.runeMat.emissiveIntensity = broken ? 0.4 : 1.7 + progress * 2.2 + (state.contested ? 0.9 * Math.sin(this.clock * 14) : 0);
+    this.runeMat.emissiveIntensity = broken ? 0.35 : 1.15 + progress * 0.92 + (state.contested ? 0.38 * Math.sin(this.clock * 14) : 0);
 
     this.outerRing.scale.setScalar(radius);
-    this.ringMat.color.setHex(colorHex);
-    this.ringMat.opacity = broken ? 0.22 : 0.55 + 0.18 * Math.sin(this.clock * (state.contested ? 12 : 3.5));
-
-    const fillScale = Math.max(0.05, radius * progress);
-    this.progressRing.visible = !broken && progress > 0.01;
-    this.progressRing.scale.setScalar(fillScale);
-    (this.progressRing.material as THREE.MeshBasicMaterial).color.setHex(colorHex);
+    this.ringMat.uniforms.uTime!.value = this.clock;
+    this.ringMat.uniforms.uProgress!.value = progress;
+    this.ringMat.uniforms.uBroken!.value = broken ? 1 : 0;
+    this.ringMat.uniforms.uOpacity!.value = broken
+      ? 0.36
+      : 0.72 + 0.16 * Math.sin(this.clock * (state.contested ? 12 : 3.5));
+    (this.ringMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
 
     this.beaconMesh.visible = !broken;
-    this.beaconMat.color.setHex(colorHex);
-    this.beaconMat.opacity = 0.14 + progress * 0.26;
+    this.beaconMat.uniforms.uTime!.value = this.clock;
+    this.beaconMat.uniforms.uOpacity!.value = 0.24 + progress * 0.36;
+    (this.beaconMat.uniforms.uColor!.value as THREE.Color).setHex(colorHex);
   }
 
   dispose(): void {
@@ -1075,7 +1466,7 @@ export class RaidActors {
         this.bossId = state.boss.id;
         this.root.add(this.boss.group);
       }
-      this.boss.update(state.boss, alpha, dt);
+      this.boss.update(state.boss, alpha, dt, state.bossStyle);
     } else if (this.boss) {
       this.boss.dispose();
       this.boss = null;

@@ -386,6 +386,31 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
       // Advancing world.update(time) advances the lava surface shader clock cleanly
       world.update(3.5);
       expect(world.lavaMaterial!.uniforms.uTime!.value).toBe(3.5);
+
+      // World texture readiness barrier never hangs even in headless Node environments
+      const { whenWorldTexturesReady } = await import('./real');
+      await whenWorldTexturesReady(80);
+
+      // Architectural piers must NOT emit triangular river cutwaters poking into Crucible's open lava moat or flumes
+      let moatIntrusions = 0;
+      let flumeIntrusions = 0;
+      world.group.traverse((obj) => {
+        if (!('isMesh' in obj) || !(obj as THREE.Mesh).isMesh || !obj.name.startsWith('batch:')) return;
+        const pos = (obj as THREE.Mesh).geometry?.getAttribute('position');
+        if (!pos) return;
+        for (let i = 0; i < pos.count; i++) {
+          const x = Math.abs(pos.getX(i));
+          const y = pos.getY(i);
+          const z = Math.abs(pos.getZ(i));
+          if (y > -2.5 && y < 0.2) {
+            if (x > 5.0 && x < 14.5 && z > 15.5 && z < 22.5) moatIntrusions++;
+            if (x > 11.5 && x < 18.0 && z > 36.5 && z < 45.5) flumeIntrusions++;
+          }
+        }
+      });
+      expect(moatIntrusions).toBe(0);
+      expect(flumeIntrusions).toBe(0);
+
       world.disposeRaidVisuals();
     } finally {
       if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
@@ -459,6 +484,35 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
     expect(overlay.counts.updrafts).toBe(0);
     expect(overlay.counts.detonations).toBe(0);
 
+    // Clearing between matches/retries on cached worlds frees active actors while keeping overlay reusable!
+    overlay.clear();
+    expect(overlay.counts.boss).toBe(0);
+    overlay.sync({
+      raid: {
+        boss: {
+          id: 9001,
+          pos: { x: 0, y: 8, z: -6 },
+          yaw: 0,
+          hp: 5000,
+          maxHp: 5000,
+          shield: 0,
+          stagger: 0,
+          staggerMax: 100,
+          staggeredTicks: 0,
+          phase: 1,
+          attack: 'idle',
+          attackTick: 0,
+          attackDuration: 0,
+          alive: true,
+        },
+        mobs: [],
+        seals: [],
+        shrines: [],
+      },
+      dt: 0.05,
+    });
+    expect(overlay.counts.boss).toBe(1);
+
     overlay.dispose();
     expect(overlay.counts.boss).toBe(0);
   });
@@ -507,6 +561,55 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
       if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
       else (globalThis as Record<string, unknown>).document = prevDoc;
     }
+  });
+
+  it('enforces GLSL ES 3.00 AS-26 ascending smoothstep(lo, hi, x) safety across all render shaders', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const renderDir = path.resolve(process.cwd(), 'src/client/render');
+    const offenders: string[] = [];
+    const scanDir = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) scanDir(full);
+        else if ((entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) || entry.name.endsWith('.glsl')) {
+          const lines = fs.readFileSync(full, 'utf8').split('\n');
+          lines.forEach((line, idx) => {
+            for (const m of line.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)) {
+              if (parseFloat(m[1]!) >= parseFloat(m[2]!)) {
+                offenders.push(`${entry.name}:${idx + 1} ${m[0]}`);
+              }
+            }
+          });
+        }
+      }
+    };
+    scanDir(renderDir);
+    expect(offenders).toEqual([]);
+  });
+
+  it('enforces GLSL ES 3.00 AS-26 non-negative pow(max(0.0, ...)) safety on custom fractional pow calls', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const watched = [
+      'actors.ts', 'beastHead.ts', 'billow.ts', 'bossArchetypes.ts', 'contactShade.ts',
+      'decals.ts', 'flame.ts', 'hazardShaders.ts', 'lightShapes.ts', 'lootDrops.ts',
+      'motes.ts', 'raidActors.ts', 'raidAssets.ts', 'realWorld.ts', 'rings.ts',
+      'smoke.ts', 'vfxShaders.ts', 'wards.ts',
+    ];
+    const offenders: string[] = [];
+    for (const file of watched) {
+      const lines = fs.readFileSync(path.resolve(process.cwd(), 'src/client/render', file), 'utf8').split('\n');
+      lines.forEach((line, idx) => {
+        if (!/\bpow\s*\(/.test(line) || /Math\.pow/.test(line)) return;
+        // Skip integer squares `exp(-pow(..., 2.0))` and already-guarded `pow(max/clamp/abs/saturate(...))`
+        if (/exp\s*\(\s*-\s*pow\s*\(/.test(line)) return;
+        if (/pow\s*\(\s*(max|clamp|abs|saturate)\s*\(/.test(line)) return;
+        if (/\bpow\s*\(\s*(crack|fine|y|vBandAt\.x)\s*,/.test(line)) return;
+        offenders.push(`${file}:${idx + 1} ${line.trim()}`);
+      });
+    }
+    expect(offenders).toEqual([]);
   });
 });
 

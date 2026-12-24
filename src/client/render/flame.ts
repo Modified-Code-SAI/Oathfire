@@ -173,7 +173,7 @@ void main() {
 		gl_FragColor = vec4( colour, 1.0 );
 		#include <fog_fragment>
 		// Lying under the flame, the bed is drawn whole toward its middle: it is coals, not light.
-		cover = smoothstep( 1.0, 0.8, r ) * flameBed;
+		cover = ( 1.0 - smoothstep( 0.8, 1.0, r ) ) * flameBed;
 		gl_FragColor = vec4( gl_FragColor.rgb * cover, cover );
 		return;
 	}
@@ -186,9 +186,9 @@ void main() {
 	// Both kept at or above nothing: outside the flame c falls far below it, and at the very top of the card the
 	// fade does too, and the two multiplied would light a thin bar of fire across the top of every card.
 	float c = max( 0.0, 1.0 - 16.0 * pow( max( 0.0, length( q * vec2( 1.55 + q.y * 1.6, 0.75 ) ) - n * max( 0.0, q.y + 0.25 ) ), 1.2 ) );
-	float up = ( q.y + 0.25 ) * 0.5;
-	float heat = clamp( n * c * ( 1.5 - pow( 1.25 * up, 4.0 ) ), 0.0, 1.0 );
-	float body = min( c * max( 0.0, 1.0 - pow( up * 1.45, 3.0 ) ), 1.0 ) * smoothstep( -0.08, 0.04, vUv.y ) * vNear * flameStrength;
+	float up = max( 0.0, ( q.y + 0.25 ) * 0.5 );
+	float heat = clamp( n * c * ( 1.5 - pow( max( 0.0, 1.25 * up ), 4.0 ) ), 0.0, 1.0 );
+	float body = min( c * max( 0.0, 1.0 - pow( max( 0.0, up * 1.45 ), 3.0 ) ), 1.0 ) * smoothstep( -0.08, 0.04, vUv.y ) * vNear * flameStrength;
 	if ( body < 0.004 ) discard;
 	gl_FragColor = vec4( flameGlow( heat ), 1.0 );
 	#include <fog_fragment>

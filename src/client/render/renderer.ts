@@ -284,6 +284,9 @@ export const FinalShader = {
       col *= 1.0 - vignette * smoothstep(0.16, 0.62, edge);
       // A screen-edge tint for a hit taken or a teleport.
       col = mix(col, flashColor, flash * smoothstep(0.05, 0.55, edge));
+      // Subtle tri-channel dither (+/-0.5 LSB) eliminates 8-bit sky, dusk, and volcanic fog banding.
+      float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      col += dither / 255.0;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,
