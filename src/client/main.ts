@@ -492,6 +492,15 @@ const start = async (): Promise<void> => {
             const lv = campaignStore.level();
             const saga = campaignStore.saga();
             const mr = campaignStore.mythicRating();
+            const ownedTpls = new Set(s.inventory.map((it) => it.templateId));
+            const trophiesOwned = CAMPAIGN_CHAPTERS.filter((ch) => ownedTpls.has(ch.boss.trophyRelicTemplateId)).length;
+            const heroRanks = HERO_IDS.map((hid) => {
+              const hm = campaignStore.heroMastery(hid);
+              return { heroId: hid, rank: hm.rank, clears: hm.clears, title: hm.title };
+            });
+            const actStars = [1, 2, 3, 4, 5, 6].map((act) =>
+              CAMPAIGN_CHAPTERS.filter((c) => c.act === act).reduce((acc, c) => acc + (s.chapters[c.id]?.bestStars ?? 0), 0),
+            );
             campaignHud.showSagaFinale(
               {
                 level: lv.level,
@@ -501,6 +510,9 @@ const start = async (): Promise<void> => {
                 bossesSlain: s.bossesSlain,
                 mythicRating: mr.rating,
                 mythicTitle: mr.title,
+                trophiesOwned,
+                heroRanks,
+                actStars,
               },
               () => {},
             );

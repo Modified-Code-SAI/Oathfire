@@ -7,6 +7,7 @@
 
 import './campaign.css';
 import {
+  CAMPAIGN_CHAPTERS,
   type ChapterClearOutcome,
   type ComboRank,
   type ComboSnapshot,
@@ -17,11 +18,29 @@ import {
   evaluateParMedal,
   nextChapterAfter,
 } from '../../sim/campaign';
-import { HERO_DEFAULT_BODY } from '../../sim/data';
+import { HERO_DEFAULT_BODY, HERO_IDS, type HeroId, heroName } from '../../sim/data';
 import { facePicture } from '../hud/icons';
 import { esc } from '../text';
 
 const BOSS_SIGIL_SVG = `<svg viewBox="0 0 36 36" aria-hidden="true"><path d="M5 26L8 12L14 18L18 7L22 18L28 12L31 26H5ZM7 29H29V32H7V29Z" fill="currentColor"/><circle cx="18" cy="18" r="2.6" fill="#fff6df"/></svg>`;
+
+const celebrationSparksHtml = (color: string, count = 22): string => {
+  if (
+    typeof document === 'undefined' ||
+    document.documentElement.dataset.reducedMotion === 'on' ||
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  ) {
+    return '';
+  }
+  return `<span class="forge-spark-layer victory-sparks" aria-hidden="true">${Array.from({ length: count }, (_, i) => {
+    const ang = ((i + ((i % 3) - 1) * 0.14) / count) * Math.PI * 2;
+    const dist = 130 + (i % 5) * 42;
+    const dx = (Math.cos(ang) * dist).toFixed(1);
+    const dy = (Math.sin(ang) * dist * 0.68 - 28).toFixed(1);
+    const sz = (3.6 + (i % 3) * 1.5).toFixed(1);
+    return `<i class="forge-spark" style="--sx:${dx}px;--sy:${dy}px;--sc:${color};--sd:${(i % 5) * 32}ms;width:${sz}px;height:${sz}px"></i>`;
+  }).join('')}</span>`;
+};
 
 const RADIO_MIN_GAP_SEC = 2.0;
 const RADIO_SHOW_SEC = 5.4;
@@ -648,6 +667,7 @@ export class CampaignHudOverlay {
 
     this.victoryEl.innerHTML = `
       <div class="cmp-victory-card${isFinale ? ' finale' : ''}">
+        ${isFinale || outcome.stars >= 3 ? celebrationSparksHtml(isFinale ? '#ffd466' : '#ffae44', isFinale ? 26 : 18) : ''}
         ${finaleCrestHtml}
         <p class="war-act">${isFinale ? `CHRONICLES CONCLUDED &middot; SOVEREIGN VICTOR &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''}` : `${esc(ch.actTitle)} &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''} VICTORY`}</p>
         <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
@@ -762,33 +782,81 @@ export class CampaignHudOverlay {
       bossesSlain: number;
       mythicRating: number;
       mythicTitle: string;
+      trophiesOwned?: number;
+      heroRanks?: ReadonlyArray<{ heroId: HeroId; rank: number; clears: number; title: string }>;
+      actStars?: readonly number[];
     },
     onClose: () => void,
   ): void {
     const ch12 = chapterById('ch12_ashen_sovereign');
+    const rankMap = new Map((summary.heroRanks ?? []).map((r) => [r.heroId, r]));
+    let mvpId: HeroId | null = null;
+    let mvpScore = 0;
+    for (const r of summary.heroRanks ?? []) {
+      const sc = r.rank * 100 + r.clears;
+      if (sc > mvpScore) {
+        mvpScore = sc;
+        mvpId = r.heroId;
+      }
+    }
+    const keepersHtml = `<div class="finale-keepers" aria-label="The Eight Keepers Roll of Honor">
+      ${HERO_IDS.map((hid) => {
+        const info = rankMap.get(hid);
+        const isMvp = mvpId === hid && (info?.clears ?? 0) > 0;
+        const body = HERO_DEFAULT_BODY[hid];
+        return `<div class="fk-card${isMvp ? ' mvp' : ''}${(info?.clears ?? 0) > 0 ? ' active' : ''}" title="${esc(heroName(hid, body))}${info ? ` · Rk ${info.rank} ${info.title} (${info.clears} clears)` : ''}">
+          ${isMvp ? '<span class="fk-crown">&#9733; MVP</span>' : ''}
+          <img src="${facePicture(hid, body)}" alt="${esc(heroName(hid, body))}" draggable="false">
+          <span>Rk ${info?.rank ?? 1}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+    const realmNames = ['Vowbridge', 'Bellgarth', 'Harrowmill', 'Fanewood', 'Hewnhollow', 'Ashen Crucible'] as const;
+    const romans = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+    const realmsHtml = `<div class="finale-realms" aria-label="Six Realms Conquered">
+      ${realmNames
+        .map((rName, idx) => {
+          const st = summary.actStars?.[idx] ?? 6;
+          return `<span class="fr-medal${st >= 6 ? ' full' : ''}"><b>Act ${romans[idx]}</b><i>${esc(rName)}</i><em>${st}/6&#9733;</em></span>`;
+        })
+        .join('')}
+    </div>`;
+
     this.victoryEl.innerHTML = `
-      <div class="cmp-victory-card finale">
+      <div class="cmp-victory-card finale finale-hall">
+        ${celebrationSparksHtml('#ffd466', 26)}
         <div class="v-finale-crest" aria-hidden="true"><svg viewBox="0 0 64 42"><path d="M6 34L12 10L24 22L32 4L40 22L52 10L58 34H6ZM10 37H54V41H10V37Z" fill="url(#fcGold2)"/><defs><linearGradient id="fcGold2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff8dc"/><stop offset="55%" stop-color="#f5c04e"/><stop offset="100%" stop-color="#b85d1a"/></linearGradient></defs></svg></div>
         <p class="war-act">CHRONICLES OF THE ASHEN CROWN &middot; GRAND FINALE</p>
         <h2 class="war-ch-title" style="margin:0;font-size:1.95em">SOVEREIGN VICTOR</h2>
-        <p class="war-line" style="max-width:40em;font-style:italic;color:#efe3c8">“${esc(ch12.epilogue)}”</p>
-        <p class="war-line" style="max-width:40em;color:#cbbda8">From Vowbridge’s lantern-lit spans through Bellgarth’s golden nave, Harrowmill’s harvest ridges, Fanewood’s ancient boughs, and Hewnhollow’s iron chasms to the volcanic heart of The Ashen Crucible — the Eight Keepers kept their vow.</p>
+        <p class="war-line" style="max-width:44em;font-style:italic;color:#efe3c8">“${esc(ch12.epilogue)}”</p>
+        ${keepersHtml}
+        ${realmsHtml}
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill power">${summary.ascensionRank > 0 ? `Lv ${summary.level} · Asc ★${summary.ascensionRank}` : `Campaign Lv ${summary.level}`}</span>
           <span class="cmp-pill">Saga <b>${summary.sagaPercent}%</b></span>
           <span class="cmp-pill">Stars <b>${summary.stars}/36 ★</b></span>
           <span class="cmp-pill">Bosses Slain <b>${summary.bossesSlain}</b></span>
+          ${summary.trophiesOwned !== undefined ? `<span class="cmp-pill">Trophies <b>${summary.trophiesOwned}/${CAMPAIGN_CHAPTERS.length}</b></span>` : ''}
           ${summary.mythicRating > 0 ? `<span class="cmp-pill mythic-pill">${esc(summary.mythicTitle)} <b>${summary.mythicRating.toLocaleString()}</b></span>` : ''}
         </div>
         <div class="v-endgame-banner"><b>&#9733; The Hearth Burns On</b><span>Thank you for conquering Oathfire: Chronicles of the Ashen Crown. Return to the War Table to chase Mythic +20 across all 12 Bosses, Masterwork +10 Relics, and Sovereign Ascension!</span></div>
         <div class="cmp-victory-actions">
-          <button type="button" class="war-launch" style="width:auto;padding:0.52em 2em" data-finale-close="true">Return to Chronicle</button>
+          <button type="button" class="war-launch" style="width:auto;padding:0.52em 2em" data-finale-close="true">Return to Chronicle <kbd class="v-kbd">Esc</kbd></button>
         </div>
       </div>`;
+    this.unbindVictoryKeys();
     this.victoryEl.classList.remove('hidden');
-    this.victoryEl.querySelector<HTMLButtonElement>('[data-finale-close]')?.addEventListener('click', () => {
+    const closeBtn = this.victoryEl.querySelector<HTMLButtonElement>('[data-finale-close]');
+    const doClose = (): void => {
       this.hideVictory();
       onClose();
+    };
+    closeBtn?.addEventListener('click', doClose);
+    this.bindVictoryKeys((e) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        doClose();
+      }
     });
   }
 

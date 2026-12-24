@@ -2299,6 +2299,7 @@
 }
 
 .cmp-victory-card {
+  position: relative;
   width: min(50em, 94vw);
   max-height: calc(100vh - 1.5em);
   overflow-y: auto;
@@ -2311,6 +2312,90 @@
   justify-items: center;
   gap: 0.55em;
   text-align: center;
+}
+.cmp-victory-card.finale-hall {
+  width: min(54em, 94vw);
+}
+.forge-spark-layer.victory-sparks {
+  top: 14%;
+}
+.finale-keepers {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0.45em;
+  width: 100%;
+  margin: 0.3em 0 0.1em;
+}
+.fk-card {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.22em;
+  padding: 0.36em 0.24em 0.32em;
+  border-radius: 5px;
+  background: rgba(16, 11, 20, 0.88);
+  border: 1px solid rgba(217, 180, 90, 0.26);
+  opacity: 0.78;
+}
+.fk-card.active {
+  opacity: 1;
+  border-color: rgba(217, 180, 90, 0.56);
+}
+.fk-card.mvp {
+  border-color: #ffe28a;
+  background: linear-gradient(180deg, rgba(84, 52, 22, 0.9), rgba(20, 13, 18, 0.95));
+  box-shadow: 0 0 18px rgba(255, 198, 72, 0.45);
+}
+.fk-crown {
+  position: absolute;
+  top: -0.76em;
+  padding: 0.14em 0.48em;
+  border-radius: 99px;
+  font: 800 0.6em/1 var(--display);
+  letter-spacing: 0.1em;
+  color: #ffeaa8;
+  background: linear-gradient(180deg, #642616, #2b0f0a);
+  border: 1px solid #ffe082;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.78), 0 0 10px rgba(255, 198, 72, 0.45);
+}
+.fk-card img {
+  width: 3.1em;
+  height: 3.1em;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 20%;
+  border: 1.5px solid rgba(255, 224, 150, 0.55);
+}
+.fk-card span {
+  font: 700 0.68em var(--body);
+  color: #f4e6c8;
+  font-variant-numeric: tabular-nums;
+}
+.finale-realms {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.36em;
+  width: 100%;
+}
+.fr-medal {
+  display: grid;
+  gap: 0.08em;
+  padding: 0.34em 0.36em;
+  border-radius: 4px;
+  background: rgba(14, 10, 18, 0.85);
+  border: 1px solid rgba(217, 180, 90, 0.24);
+  font: 600 0.68em var(--body);
+}
+.fr-medal.full {
+  border-color: rgba(255, 214, 102, 0.62);
+  background: linear-gradient(180deg, rgba(64, 42, 18, 0.66), rgba(14, 10, 18, 0.9));
+}
+.fr-medal b { color: #ffcf6e; font: 700 0.92em var(--display); letter-spacing: 0.08em; text-transform: uppercase; }
+.fr-medal i { font-style: normal; color: #ece0cb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-medal em { font-style: normal; color: #9bf2b2; font-weight: 800; }
+@media (max-width: 720px) {
+  .finale-keepers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .finale-realms { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .cmp-stars {
