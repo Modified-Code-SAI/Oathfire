@@ -181,4 +181,28 @@ export class DopamineAudio {
       this.tone(ctx, hz * 0.5, i * 0.055, 0.35, v * 0.32, 'triangle');
     });
   }
+
+  /** Triumphant D-major heroic victory fanfare on Campaign Chapter Clear! */
+  playVictoryFanfare(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.26;
+    // Warm sub foundation chord (D3 + A3)
+    this.tone(ctx, 146.83, 0, 1.65, v * 0.85, 'sine');
+    this.tone(ctx, 220.0, 0.04, 1.55, v * 0.52, 'triangle');
+    // Triumphant brass melody: D4 -> A4 -> B4 -> A4 -> D5 -> F#5
+    const seq: ReadonlyArray<[number, number, number]> = [
+      [293.66, 0.0, 0.28],
+      [440.0, 0.16, 0.28],
+      [493.88, 0.32, 0.24],
+      [440.0, 0.48, 0.28],
+      [587.33, 0.66, 0.95],
+      [739.99, 0.72, 0.9],
+    ];
+    for (const [hz, at, dur] of seq) {
+      this.tone(ctx, hz, at, dur, v * 0.65, 'triangle');
+      this.tone(ctx, hz * 2, at + 0.02, dur * 0.75, v * 0.22, 'sine');
+    }
+  }
 }

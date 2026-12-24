@@ -177,6 +177,22 @@ export const renderForgePage = (
           <span>Legendary Pity: <b>${save.pity.legendaryMisses}/${PITY_RULES.legendaryHardCap}</b></span>
           <span>Mythic Pity: <b>${save.pity.mythicMisses}/${PITY_RULES.mythicHardCap}</b></span>
         </div>
+
+        <h3 style="margin-top:0.45em">Sacred Relic Orders (2pc / 4pc Aura Sets)</h3>
+        <div class="set-codex">
+          ${(['sunsworn', 'cinderbound', 'nightfang', 'sovereign'] as const)
+            .map((setId) => {
+              const def = RELIC_SETS[setId];
+              const count = Object.values(equipped).filter((item) => item?.setId === setId).length;
+              const active = count >= 2;
+              return `<div class="set-card${active ? ' active' : ''}" style="--set-c:${def.accent}">
+                <div class="set-head"><b>${esc(def.name)}</b><span>${count}/4${count >= 4 ? ' AWAKENED' : active ? ' ACTIVE' : ''}</span></div>
+                <div class="set-line${count >= 2 ? ' on' : ''}"><em>2pc:</em> ${esc(def.twoPieceLabel)}</div>
+                <div class="set-line${count >= 4 ? ' on' : ''}"><em>4pc:</em> ${esc(def.fourPieceLabel)}</div>
+              </div>`;
+            })
+            .join('')}
+        </div>
       </div>
     </div>`.replace(
     '{CRAFT_BTNS}',

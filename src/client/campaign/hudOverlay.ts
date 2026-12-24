@@ -244,19 +244,35 @@ export class CampaignHudOverlay {
     }
   }
 
-  showVictory(outcome: ChapterClearOutcome, actions: CampaignVictoryActions): void {
+  showVictory(
+    outcome: ChapterClearOutcome,
+    actions: CampaignVictoryActions,
+    report?: { elapsedSec?: number; kills?: number; peakComboRank?: string; mythicKey?: number },
+  ): void {
     const ch = chapterById(outcome.chapterId);
     const nextCh = nextChapterAfter(ch.id);
     const stars = '★'.repeat(outcome.stars) + '☆'.repeat(3 - outcome.stars);
+    const mins = report?.elapsedSec !== undefined ? Math.floor(report.elapsedSec / 60) : null;
+    const secs = report?.elapsedSec !== undefined ? Math.floor(report.elapsedSec % 60) : null;
+    const timeTxt = mins !== null && secs !== null ? `${mins}:${secs < 10 ? '0' : ''}${secs}` : null;
 
     this.victoryEl.innerHTML = `
       <div class="cmp-victory-card">
-        <p class="war-act">${esc(ch.actTitle)} &middot; VICTORY</p>
+        <p class="war-act">${esc(ch.actTitle)} &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''} VICTORY</p>
         <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
         <div class="cmp-stars" aria-label="${outcome.stars} of 3 Stars">${stars}</div>
         <div class="war-rewards" style="justify-content:center">
           ${outcome.starReasons.map((r) => `<span class="cmp-pill"><b>✓</b> ${esc(r)}</span>`).join('')}
         </div>
+        ${
+          report
+            ? `<div class="war-rewards" style="justify-content:center">
+                ${timeTxt ? `<span class="cmp-pill">Clear Time <b>${timeTxt}</b></span>` : ''}
+                ${report.peakComboRank ? `<span class="cmp-pill">Peak Style <b>${esc(report.peakComboRank)}</b></span>` : ''}
+                ${report.kills !== undefined ? `<span class="cmp-pill">Vanguard Slain <b>${report.kills}</b></span>` : ''}
+              </div>`
+            : ''
+        }
         <p class="war-line" style="max-width:36em;font-style:italic;color:#dfd4c2">“${esc(ch.epilogue)}”</p>
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill power">XP <b>+${outcome.xpAward.xpAdded}</b>${outcome.xpAward.levelsGained > 0 ? ` (LV ${outcome.xpAward.newLevel}!)` : ''}</span>

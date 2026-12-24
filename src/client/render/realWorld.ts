@@ -696,6 +696,7 @@ void main() {
 `;
 
 const EMBER_FRAG = /* glsl */ `
+uniform vec3 emberTint;
 varying float vEmberGlow;
 varying float vEmberHue;
 void main() {
@@ -703,7 +704,7 @@ void main() {
   float r = dot(q, q);
   if (r > 1.0 || vEmberGlow < 0.004) discard;
   float soft = exp(-4.8 * r) - 0.01;
-  vec3 col = mix(vec3(1.35, 0.42, 0.08), vec3(1.85, 1.05, 0.32), vEmberHue);
+  vec3 col = mix(vec3(1.35, 0.42, 0.08), vec3(1.85, 1.05, 0.32), vEmberHue) * emberTint;
   gl_FragColor = vec4(col * vEmberGlow * soft, 1.0);
 }
 `;
@@ -718,6 +719,7 @@ const emberMoteMaterial = (): THREE.ShaderMaterial => {
         emberTime: realGlobals.time,
         emberPixels: { value: 800 },
         emberStrength: { value: 1 },
+        emberTint: { value: new THREE.Vector3(1, 1, 1) },
       },
       transparent: true,
       depthWrite: false,
@@ -729,8 +731,13 @@ const emberMoteMaterial = (): THREE.ShaderMaterial => {
   return sharedEmberMat;
 };
 
-/** Drifting glowing ember/ash motes that remain visible in cool shadows and twilight air (Hewnhollow, Bellgarth). */
-const makeEmberMotes = (strength: number, count = 720, seed = 41): { points: THREE.Points; thin(share: number): void } => {
+/** Drifting glowing ember/firefly motes visible across twilight, misty woods, and volcanic sanctums. */
+const makeEmberMotes = (
+  strength: number,
+  tint: readonly [number, number, number] = [1, 1, 1],
+  count = 720,
+  seed = 41,
+): { points: THREE.Points; thin(share: number): void } => {
   const rand = plainRng(seed);
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < seeds.length; i++) seeds[i] = rand();
@@ -750,6 +757,7 @@ const makeEmberMotes = (strength: number, count = 720, seed = 41): { points: THR
     const high = target ? target.height : size.y;
     mat.uniforms.emberPixels!.value = high / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2));
     mat.uniforms.emberStrength!.value = strength;
+    (mat.uniforms.emberTint!.value as THREE.Vector3).set(tint[0], tint[1], tint[2]);
   };
   return {
     points,
@@ -2498,8 +2506,8 @@ export const buildRealWorld = (
   // Dust and pollen in the air near the eye, glinting where the sun reaches it (see motes.ts).
   const motes = realm.motes ? makeMotes(sun, SUN_DIR, realm.motes) : null;
   if (motes) group.add(motes.points);
-  // Drifting warm ember/ash motes on high-altitude or twilight maps (Hewnhollow, Bellgarth).
-  const emberMotes = realm.emberMotes ? makeEmberMotes(realm.emberMotes) : null;
+  // Drifting realm-tinted ember/firefly/chaff motes across twilight, misty woods, quarry, and Crucible.
+  const emberMotes = realm.emberMotes ? makeEmberMotes(realm.emberMotes, realm.emberMoteTint ?? [1, 1, 1]) : null;
   if (emberMotes) group.add(emberMotes.points);
   // A wisp of smoke from every chimney, leaning on the breeze (see smoke.ts).
   if (realm.smoke && chimneys.length) group.add(makeSmoke(chimneys, sun, SUN_DIR, LAND_SKY, realm.smoke).mesh);

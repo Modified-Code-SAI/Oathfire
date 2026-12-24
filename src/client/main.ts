@@ -2011,6 +2011,18 @@ const start = async (): Promise<void> => {
       return { title: TRIALS[trial.hero].name, line, leave: 'Leave the yard' };
     }
     if (session.mode === 'practice') return { title: 'Paused', line: 'Practice yard', leave: 'Leave the yard' };
+    if (session.config.campaign) {
+      const ch = chapterById(session.config.campaign.chapterId);
+      const diffTxt =
+        session.config.campaign.difficulty === 'mythic' && (session.config.campaign.mythicKey ?? 0) > 0
+          ? `Mythic +${session.config.campaign.mythicKey}`
+          : session.config.campaign.difficulty.toUpperCase();
+      return {
+        title: ch.title,
+        line: `Chapter ${ch.index} · ${ch.actTitle} · ${diffTxt} · Boss: ${ch.boss.name}. The battle waits while this is open.`,
+        leave: 'Return to War Table',
+      };
+    }
     const team = session.me.team;
     const score = `${session.score[team]} to ${session.score[1 - team]}`;
     if (online?.freePlay) return { title: 'Menu', line: `${matchTitle()}, room ${online.room}. The room goes on while this is open.`, leave: 'Leave room' };
@@ -2537,18 +2549,28 @@ const start = async (): Promise<void> => {
         peakComboCount: snap.peakCount,
       });
       if (settled.xpAward.levelsGained > 0) {
+        dopamineAudio.playVictoryFanfare();
         dopamineAudio.playLevelUp();
       } else {
-        dopamineAudio.playChestOpen('rare');
+        dopamineAudio.playVictoryFanfare();
       }
-      campaignHud.showVictory(settled, {
-        onOpenChest: () => chestModal.show(),
-        onNextChapter: (nextId) => launchCampaignChapter(nextId, cmp.difficulty),
-        onWarTable: () => {
-          campaignHud.hideVictory();
-          menu.go('campaign');
+      campaignHud.showVictory(
+        settled,
+        {
+          onOpenChest: () => chestModal.show(),
+          onNextChapter: (nextId) => launchCampaignChapter(nextId, cmp.difficulty),
+          onWarTable: () => {
+            campaignHud.hideVictory();
+            menu.go('campaign');
+          },
         },
-      });
+        {
+          elapsedSec: Math.max(1, Math.round(matchPlayed)),
+          kills: campaignKills,
+          peakComboRank: combo.snapshot().peakRank,
+          mythicKey: cmp.mythicKey,
+        },
+      );
     }
     // Gauntlet Roguelite Boon Draft between won bouts.
     if (bout && outcome === 'won' && !bout.ended) {

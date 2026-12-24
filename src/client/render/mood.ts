@@ -40,6 +40,8 @@ export interface Realm {
    * atmospheres such as Hewnhollow and Bellgarth.
    */
   emberMotes?: number;
+  /** Optional linear RGB tint for drifting air motes (e.g. emerald fireflies in Fanewood, gold harvest sparks). */
+  emberMoteTint?: Rgb;
   /** Multiplier on hero silhouette rim lighting for dusk/dramatic lighting readability (defaults to 1). */
   rimBoost?: number;
   /**
@@ -249,6 +251,8 @@ export const MAP_MOODS: Readonly<Record<string, Mood>> = {
       skyTint: [1.02, 0.99, 0.94],
       skyBright: 1.12,
       windowGlow: 1.7,
+      emberMotes: 0.34,
+      emberMoteTint: [1.0, 0.88, 0.62],
       sunHaze: [0xffb46a, 0.92, 90],
       sunRays: [0.38, 0.9],
       motes: 0.65,
@@ -273,6 +277,8 @@ export const MAP_MOODS: Readonly<Record<string, Mood>> = {
       skyBright: 1.14,
       autumn: 0.64,
       windowGlow: 1.5,
+      emberMotes: 0.48,
+      emberMoteTint: [1.0, 0.86, 0.44],
       sunHaze: [0xffaa52, 1.0, 86],
       grassGlow: [1.55, 2.8],
       leafGlow: [1.55, 2.8],
@@ -302,6 +308,8 @@ export const MAP_MOODS: Readonly<Record<string, Mood>> = {
       skyBright: 1.08,
       autumn: 0.18,
       windowGlow: 1.15,
+      emberMotes: 0.72,
+      emberMoteTint: [0.44, 1.15, 0.64],
       sunHaze: [0xddebd8, 0.95, 72],
       grassGlow: [1.55, 2.7],
       shadeGrass: 1.18,
@@ -333,7 +341,8 @@ export const MAP_MOODS: Readonly<Record<string, Mood>> = {
       autumn: 0.5,
       windowGlow: 2.6,
       brazierBounce: 1.0,
-      emberMotes: 0.28,
+      emberMotes: 0.48,
+      emberMoteTint: [1.0, 0.74, 0.56],
       rimBoost: 1.18,
       sunHaze: [0xe88b5a, 0.92, 82],
       grassGlow: [1.1, 3.2],

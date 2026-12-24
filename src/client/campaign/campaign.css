@@ -769,6 +769,8 @@
   position: fixed;
   inset: 0;
   z-index: 60;
+  box-sizing: border-box;
+  overflow: hidden;
   display: grid;
   place-items: center;
   padding: 1.5em;
@@ -1357,11 +1359,62 @@
   }
 }
 
+/* Sacred Relic Orders Set Codex inside Hearth Forge */
+.set-codex {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45em;
+}
+.set-card {
+  padding: 0.5em 0.65em;
+  border-radius: 4px;
+  background: rgba(15, 11, 18, 0.86);
+  border: 1px solid color-mix(in srgb, var(--set-c, #d9b45a) 32%, transparent);
+  border-left: 2.5px solid var(--set-c, #d9b45a);
+  display: grid;
+  gap: 0.2em;
+}
+.set-card.active {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--set-c, #ff9c4a) 18%, #1a1218), rgba(14, 10, 18, 0.94));
+  border-color: var(--set-c, #ffcf6e);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--set-c, #ff9c4a) 26%, transparent);
+}
+.set-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.4em;
+  font: 700 0.78em var(--display);
+  color: var(--set-c, #ffe6a3);
+}
+.set-head span {
+  font: 800 0.85em var(--body);
+  color: var(--cmp-muted);
+  font-variant-numeric: tabular-nums;
+}
+.set-card.active .set-head span {
+  color: #fff6df;
+}
+.set-line {
+  font: 500 0.72em/1.25 var(--body);
+  color: rgba(194, 182, 164, 0.72);
+}
+.set-line.on {
+  color: #fff6df;
+  font-weight: 700;
+}
+.set-line em {
+  font-style: normal;
+  color: var(--set-c, #ffe6a3);
+}
+
 /* Chapter Victory Celebration Overlay */
 .cmp-victory {
   position: fixed;
   inset: 0;
   z-index: 55;
+  box-sizing: border-box;
+  overflow: hidden;
   display: grid;
   place-items: center;
   padding: 1.4em;
