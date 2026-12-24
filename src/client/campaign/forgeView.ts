@@ -36,6 +36,7 @@ import type { CampaignStore } from './store';
 export interface ForgeCallbacks {
   onOpenChests: () => void;
   onForgeSound?: (kind: 'temper' | 'equip' | 'salvage' | 'talent' | 'craft') => void;
+  onBossRush?: (chapterId: string) => void;
 }
 
 const formatRelicStats = (item: RelicItem): string => {
@@ -423,7 +424,7 @@ export const renderForgePage = (
             <p class="bd-quote">“${esc(rec.clears > 0 ? ch.epilogue : ch.boss.entranceLine)}”</p>
             <div class="bd-foot">
               <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
-              <span>${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}</span>
+              <span style="display:inline-flex;align-items:center;gap:0.45em">${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
             </div>
           </article>`;
         }).join('')}
@@ -575,6 +576,13 @@ export const renderForgePage = (
       cb.onForgeSound?.('craft');
       renderForgePage(container, store, cb);
     }
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-bestiary-rush]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      cb.onForgeSound?.('craft');
+      cb.onBossRush?.(btn.dataset.bestiaryRush!);
+    });
   });
 
   container.querySelector<HTMLButtonElement>('[data-save-export]')?.addEventListener('click', (e) => {

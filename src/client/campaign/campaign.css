@@ -2032,6 +2032,10 @@
 .bd-foot b {
   color: #ffe6a3;
 }
+.bd-foot [data-bestiary-rush] {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 @media (max-width: 960px) {
   .bounty-strip {

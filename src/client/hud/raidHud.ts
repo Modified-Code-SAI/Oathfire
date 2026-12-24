@@ -291,6 +291,7 @@ export class RaidHud {
 
   private readonly bossWrap: HTMLDivElement;
   private readonly bossNameEl: HTMLSpanElement;
+  private readonly bossHpPctEl: HTMLSpanElement;
   private readonly bossPhaseEl: HTMLSpanElement;
   private readonly bossCastEl: HTMLSpanElement;
   private readonly bossGhostEl: HTMLDivElement;
@@ -363,7 +364,7 @@ export class RaidHud {
     this.bossWrap.innerHTML =
       '<div class="raid-boss-head">' +
       `<span class="raid-boss-id">${renderMarkerSvg('boss', { className: 'raid-boss-marker' })}<span class="raid-boss-name">ASHEN SOVEREIGN</span></span>` +
-      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-phase">I</span></span>' +
+      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-pct">100%</span><span class="raid-boss-phase">I</span></span>' +
       '</div>' +
       '<div class="raid-boss-frame"><div class="raid-boss-bar">' +
       '<div class="raid-boss-ghost"></div>' +
@@ -378,6 +379,7 @@ export class RaidHud {
       '</div>';
 
     this.bossNameEl = this.bossWrap.querySelector('.raid-boss-name') as HTMLSpanElement;
+    this.bossHpPctEl = this.bossWrap.querySelector('.raid-boss-pct') as HTMLSpanElement;
     this.bossPhaseEl = this.bossWrap.querySelector('.raid-boss-phase') as HTMLSpanElement;
     this.bossCastEl = this.bossWrap.querySelector('.raid-boss-cast') as HTMLSpanElement;
     this.bossGhostEl = this.bossWrap.querySelector('.raid-boss-ghost') as HTMLDivElement;
@@ -462,6 +464,9 @@ export class RaidHud {
     if (showBoss && boss) {
       const m = computeBossBarMetrics(boss);
       this.bossNameEl.textContent = (boss.name ?? 'ASHEN SOVEREIGN').toUpperCase();
+      const executeZone = m.hpRatio > 0 && m.hpRatio <= 0.35;
+      this.bossHpPctEl.textContent = executeZone ? `EXECUTE ${m.hpPct}%` : `${m.hpPct}%`;
+      this.bossHpPctEl.classList.toggle('execute', executeZone);
       this.bossPhaseEl.textContent = m.phase === 1 ? 'PHASE I' : m.phase === 2 ? 'PHASE II' : 'PHASE III';
       this.bossCastEl.textContent = boss.castingLabel ? boss.castingLabel.toUpperCase() : '';
       this.bossWrap.classList.toggle('invuln', Boolean(boss.invuln));

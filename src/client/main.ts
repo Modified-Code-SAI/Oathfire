@@ -435,6 +435,11 @@ const start = async (): Promise<void> => {
       } else if (page === 'forge') {
         renderForgePage(container, campaignStore, {
           onOpenChests: () => chestModal.show(),
+          onBossRush: (chapterId) => {
+            const diff = campaignStore.get().lastDifficulty;
+            campaignStore.selectChapter(chapterId, diff);
+            launchCampaignChapter(chapterId, diff, true);
+          },
           onForgeSound: (kind) => {
             audio.start();
             if (kind === 'temper') {
@@ -4322,9 +4327,27 @@ const start = async (): Promise<void> => {
   await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
+  const knownReadyDeeds = new Set<string>(
+    campaignStore
+      .deeds()
+      .filter((d) => d.ready)
+      .map((d) => d.def.id),
+  );
   const syncCampaignBadges = (): void => {
     const counts = campaignStore.badgeCounts();
     menu.setCampaignBadges(counts.campaign, counts.forge);
+    // Celebrate newly completed Oath Deeds live when unlocked!
+    for (const d of campaignStore.deeds()) {
+      if (d.ready && !knownReadyDeeds.has(d.def.id)) {
+        knownReadyDeeds.add(d.def.id);
+        if (running && session.config.campaign) {
+          campaignHud.showLootToast(`★ Oath Deed Ready: ${d.def.title}!`, 'legendary');
+          dopamineAudio.playCacheFound();
+        }
+      } else if (!d.ready && knownReadyDeeds.has(d.def.id)) {
+        knownReadyDeeds.delete(d.def.id);
+      }
+    }
     const s = campaignStore.get();
     const lv = campaignStore.level();
     const pw = campaignStore.power();
