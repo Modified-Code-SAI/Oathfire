@@ -1398,6 +1398,140 @@
   display: none;
 }
 
+/* Boss Rush Secondary CTA Row & Defeat Ceremony Crimson Accent */
+.war-launch-row {
+  display: flex;
+  gap: 0.45em;
+  align-items: stretch;
+}
+.war-launch-row .war-launch {
+  flex: 1;
+}
+.war-boss-rush {
+  flex: none;
+  padding: 0.56em 0.95em;
+  cursor: pointer;
+  border-radius: 3px;
+  font: 700 0.94em var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffe9c8;
+  background: linear-gradient(180deg, rgba(128, 34, 46, 0.95), rgba(58, 16, 26, 0.96));
+  border: 1px solid #ff6b7c;
+  box-shadow: 0 0 18px rgba(255, 72, 102, 0.34);
+  transition: filter 0.14s, transform 0.12s;
+}
+.war-boss-rush:hover {
+  filter: brightness(1.14);
+  transform: translateY(-1px);
+}
+.cmp-defeat-card {
+  border-color: #d95b4a !important;
+  box-shadow: 0 0 0 3px #0d0a12, 0 28px 70px rgba(0, 0, 0, 0.85), 0 0 54px rgba(217, 74, 58, 0.36) !important;
+}
+
+/* Company Hero Mastery Hall inside Bestiary & Chronicle */
+.chronicle-sec-title {
+  margin: 0 0 0.45em;
+  font: 700 0.88em var(--display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold, #d9b45a);
+}
+.mastery-hall {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55em;
+}
+.mastery-card {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding: 0.5em 0.62em;
+  border-radius: 4px;
+  background: rgba(16, 12, 20, 0.86);
+  border: 1px solid rgba(217, 180, 90, 0.24);
+}
+.mastery-card.sworn {
+  border-color: rgba(255, 206, 98, 0.55);
+  background: linear-gradient(165deg, rgba(64, 38, 22, 0.72), rgba(14, 10, 18, 0.94));
+}
+.mastery-card img {
+  width: 2.75em;
+  height: 2.75em;
+  border-radius: 3px;
+  object-fit: cover;
+  object-position: 50% 18%;
+  border: 1px solid rgba(242, 193, 96, 0.5);
+  flex: none;
+}
+.mc-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 0.24em;
+}
+.mc-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.3em;
+}
+.mc-top b {
+  font: 700 0.82em var(--display);
+  color: #fff6e0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-top span {
+  font: 800 0.68em var(--body);
+  color: #ffcf6e;
+  white-space: nowrap;
+}
+.mc-bar {
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(8, 6, 12, 0.9);
+  overflow: hidden;
+}
+.mc-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff7a2a, #ffe28a);
+}
+.mc-foot {
+  display: flex;
+  justify-content: space-between;
+  font: 600 0.68em var(--body);
+  color: var(--cmp-muted);
+}
+.mc-foot em {
+  font-style: normal;
+  color: #dfd4c2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile Forge Anvil Flash when Tempering a Relic */
+.relic-row.forge-flash {
+  animation: anvil-temper-flash 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes anvil-temper-flash {
+  0% {
+    box-shadow: 0 0 0 2px #fff2ba, 0 0 34px rgba(255, 196, 72, 0.95);
+    filter: brightness(1.38);
+  }
+  100% {
+    box-shadow: none;
+    filter: none;
+  }
+}
+@media (max-width: 960px) {
+  .mastery-hall {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* Inline War Table Hero Switcher Strip */
 .war-hero-strip {
   display: flex;

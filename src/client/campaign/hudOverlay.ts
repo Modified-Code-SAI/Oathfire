@@ -27,6 +27,12 @@ export interface CampaignVictoryActions {
   onWarTable: () => void;
 }
 
+export interface CampaignDefeatActions {
+  onRetry: () => void;
+  onForge: () => void;
+  onWarTable: () => void;
+}
+
 export class CampaignHudOverlay {
   readonly el: HTMLDivElement;
   readonly victoryEl: HTMLDivElement;
@@ -384,6 +390,71 @@ export class CampaignHudOverlay {
       actions.onNextChapter(id);
     });
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onWarTable();
+    });
+  }
+
+  /** Motivating AAA Defeat & Tactical Retry Ceremony with Effort Consolation XP/Shards & instant Forge/Retry CTAs. */
+  showDefeat(
+    opts: {
+      chapterId: string;
+      difficulty: string;
+      mythicKey?: number;
+      elapsedSec: number;
+      kills: number;
+      consolationXp: number;
+      consolationShards: number;
+      leveledUp?: boolean;
+      newLevel?: number;
+    },
+    actions: CampaignDefeatActions,
+  ): void {
+    const ch = chapterById(opts.chapterId);
+    const mins = Math.floor(opts.elapsedSec / 60);
+    const secs = Math.floor(opts.elapsedSec % 60);
+    const timeTxt = `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    const tipByArchetype: Record<string, string> = {
+      warlord: 'Flank past the Siege Shield or pair Storm + Burn to shatter Stagger posture for 1.65× burst.',
+      kilnHerald: 'Dodge ground flame telegraphs with Oathstep and punish during aerial descent recovery.',
+      inquisitor: 'Save an Elemental Detonation for the Oath Aegis shield, then focus the choir weakpoint.',
+      forgemaster: 'Break Stagger during Cataclysm Nova wind-up to interrupt the arena blast and expose the furnace core.',
+      blightstalker: 'Sidestep straight-line lunges and stack Cinderbound or Sunsworn 2pc bonuses at the Hearth Forge.',
+      sovereign: 'Duck behind Sanctum pillars during Solar Beam and save Detonations to crack the Ashen Aegis.',
+    };
+    const tip = tipByArchetype[ch.boss.archetype] ?? 'Temper your Weapon Crest or invest Oath Talents at the Hearth Forge to raise Power.';
+
+    this.victoryEl.innerHTML = `
+      <div class="cmp-victory-card cmp-defeat-card">
+        <p class="war-act" style="color:#ff8674">${esc(ch.actTitle)} &middot; ${esc(opts.difficulty.toUpperCase())}${opts.mythicKey ? ` +${opts.mythicKey}` : ''} &middot; THE HEARTH FALTERS</p>
+        <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
+        <div class="war-rewards" style="justify-content:center">
+          <span class="cmp-pill">Foe <b>${esc(ch.boss.name)}</b></span>
+          <span class="cmp-pill">Time Survived <b>${timeTxt}</b></span>
+          <span class="cmp-pill">Vanguard Slain <b>${opts.kills}</b></span>
+        </div>
+        <p class="war-line" style="max-width:38em;color:#f2d8c8"><strong>Tactical Counsel:</strong> ${esc(tip)}</p>
+        <div class="cmp-currencies" style="justify-content:center">
+          <span class="cmp-pill power">Effort XP <b>+${opts.consolationXp}</b>${opts.leveledUp && opts.newLevel ? ` (LV ${opts.newLevel}!)` : ''}</span>
+          <span class="cmp-pill">Salvaged Shards <b>+${opts.consolationShards}</b></span>
+        </div>
+        <div class="cmp-victory-actions">
+          <button type="button" class="war-launch" style="width:auto;padding:0.54em 1.6em;font-size:1.05em" data-d-retry="true">Retry Chapter ${ch.index}</button>
+          <button type="button" class="cmp-chest-cta" data-d-forge="true">Upgrade at Hearth Forge</button>
+          <button type="button" class="mini-btn ghost" data-d-map="true">War Table</button>
+        </div>
+      </div>`;
+
+    this.victoryEl.classList.remove('hidden');
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-retry]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onRetry();
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-forge]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onForge();
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-d-map]')?.addEventListener('click', () => {
       this.hideVictory();
       actions.onWarTable();
     });

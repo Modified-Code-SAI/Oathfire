@@ -254,6 +254,9 @@ class BossActor {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     this.ownedMaterials.push(this.magmaRingMat);
     this.magmaRing = new THREE.Mesh(ringGeo, this.magmaRingMat);
@@ -399,7 +402,9 @@ class BossActor {
     this.rig.skin.setFlash(Math.max(this.flash, staggerFlash), staggerFlash > this.flash ? 0xffd66b : this.flashColor);
     const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.92 : 0;
     this.rig.skin.setShield(shieldLevel);
-    this.rig.skin.setRim(TEAM_COLORS.foe, phaseStyle.rimStrength, 0.38);
+    // Radiant golden rim glow while staggered so the 1.65× burst window is unmistakable in 3D space!
+    const rimHex = this.staggerBlend > 0.25 ? 0xffd95c : TEAM_COLORS.foe;
+    this.rig.skin.setRim(rimHex, phaseStyle.rimStrength + this.staggerBlend * 0.95, 0.38);
 
     // Phase-reactive emissive color & intensity on furnace core + armor runes (tinted to Campaign Boss identity when active)
     const pulse = 0.85 + 0.15 * Math.sin(this.clock * (3.2 + state.phase * 1.4));
@@ -440,13 +445,14 @@ class BossActor {
       this.rig.parts.weakpointHalo.rotation.z += dt * (1.2 + state.phase * 0.8 + this.staggerBlend * 3.0);
     }
 
-    // Phase 2/3 ground magma aura ring
-    const targetAura = state.alive ? phaseStyle.auraOpacity : 0;
-    this.magmaRingMat.opacity += (targetAura - this.magmaRingMat.opacity) * Math.min(1, dt * 4);
-    this.magmaRingMat.color.setHex(state.phase === 3 ? 0xff2e14 : 0xff5a18);
+    // Phase 2/3 ground magma aura ring (ignites into radiant flat golden halo while Staggered!)
+    const targetAura = state.alive ? Math.max(phaseStyle.auraOpacity, this.staggerBlend * 0.54) : 0;
+    this.magmaRingMat.opacity += (targetAura - this.magmaRingMat.opacity) * Math.min(1, dt * 4.5);
+    this.magmaRingMat.color.setHex(this.staggerBlend > 0.25 ? 0xffe16e : state.phase === 3 ? 0xff2e14 : 0xff5a18);
     this.magmaRing.visible = this.magmaRingMat.opacity > 0.01;
-    this.magmaRing.rotation.z -= dt * (0.6 + state.phase * 0.45);
-    const auraScale = 1 + 0.08 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0);
+    this.magmaRing.rotation.y -= dt * (0.6 + state.phase * 0.45 + this.staggerBlend * 1.8);
+    const auraScale =
+      1 + 0.08 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.22;
     this.magmaRing.scale.setScalar(auraScale);
 
     // Phase 3 Eclipse crown flames

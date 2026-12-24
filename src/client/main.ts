@@ -304,7 +304,7 @@ const start = async (): Promise<void> => {
   let campaignKills = 0;
   let campaignSealsBroken = 0;
   let campaignCachesFound = 0;
-  let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty) => void = () => {};
+  let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void = () => {};
   const hud = new Hud(ui, settings);
   const hudRoot = ui.querySelector<HTMLElement>(':scope > .hud')!;
   const raidHud = new RaidHud(hudRoot);
@@ -393,7 +393,7 @@ const start = async (): Promise<void> => {
     onRenderPage: (page, container) => {
       if (page === 'campaign') {
         renderWarMapPage(container, campaignStore, {
-          onLaunchChapter: (chId, diff) => launchCampaignChapter(chId, diff),
+          onLaunchChapter: (chId, diff, bossRush) => launchCampaignChapter(chId, diff, bossRush),
           onOpenChests: () => chestModal.show(),
           onOpenForge: () => menu.go('forge'),
           onMilestoneClaimed: () => {
@@ -2184,7 +2184,7 @@ const start = async (): Promise<void> => {
       then();
     }, 0));
   };
-  launchCampaignChapter = (chapterId, difficulty) => {
+  launchCampaignChapter = (chapterId, difficulty, bossRush = false) => {
     audio.start();
     syncMusicAudio();
     music.start();
@@ -2203,6 +2203,7 @@ const start = async (): Promise<void> => {
         difficulty,
         power: campaignStore.power(),
         mythicKey: difficulty === 'mythic' ? campaignStore.get().selectedMythicKey : 0,
+        bossRush,
       },
     };
     beginThen(cfg, go);
@@ -2618,6 +2619,31 @@ const start = async (): Promise<void> => {
           mythicKey: cmp.mythicKey,
         },
       );
+    } else if (!online && session.config.campaign && outcome !== 'won') {
+      const cmp = session.config.campaign;
+      const ch = chapterById(cmp.chapterId);
+      const consolationXp = Math.max(45, Math.round(ch.rewards.xp * 0.35));
+      const consolationShards = Math.max(35, Math.round(ch.rewards.shards * 0.3));
+      const dropRes = campaignStore.awardFieldDrop(consolationShards, 0, consolationXp);
+      dopamineAudio.playDefeatToll();
+      campaignHud.showDefeat(
+        {
+          chapterId: cmp.chapterId,
+          difficulty: cmp.difficulty,
+          mythicKey: cmp.mythicKey,
+          elapsedSec: Math.max(1, Math.round(matchPlayed)),
+          kills: campaignKills + me.defeats,
+          consolationXp,
+          consolationShards,
+          leveledUp: dropRes.leveledUp,
+          newLevel: dropRes.newLevel,
+        },
+        {
+          onRetry: () => launchCampaignChapter(cmp.chapterId, cmp.difficulty, cmp.bossRush),
+          onForge: () => menu.go('forge'),
+          onWarTable: () => menu.go('campaign'),
+        },
+      );
     }
     // Gauntlet Roguelite Boon Draft between won bouts.
     if (bout && outcome === 'won' && !bout.ended) {
@@ -2836,10 +2862,12 @@ const start = async (): Promise<void> => {
     if (session instanceof Session && session.game !== null && isRaidGame(session.game)) {
       const cmp = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
       if (cmp) {
-        hud.herald(
-          `Chapter ${cmp.index} · ${cmp.title}`,
-          `Shatter ${cmp.sealCount === 1 ? 'the Seal' : 'Both Seals'} · Confront ${cmp.boss.name}`,
-        );
+        if (!session.config.campaign?.bossRush) {
+          hud.herald(
+            `Chapter ${cmp.index} · ${cmp.title}`,
+            `Shatter ${cmp.sealCount === 1 ? 'the Seal' : 'Both Seals'} · Confront ${cmp.boss.name}`,
+          );
+        }
       } else {
         hud.herald(
           GAME_CARDS[session.game].name,
@@ -3881,7 +3909,7 @@ const start = async (): Promise<void> => {
         const bTpl = focusBounty ? BOUNTY_BY_ID[focusBounty.templateId] : undefined;
         const bReady = Boolean(focusBounty && bTpl && focusBounty.progress >= bTpl.target);
         campaignHud.setObjective({
-          header: `CH ${ch.index} · ${diffLbl}`,
+          header: `CH ${ch.index} · ${diffLbl}${cmp.bossRush ? ' · BOSS RUSH' : ''}`,
           primary,
           primaryDone,
           cachesFound: campaignCachesFound,

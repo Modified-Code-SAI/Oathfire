@@ -28,6 +28,8 @@ import {
   totalCampaignStars,
   totalTalentPointsForLevel,
 } from '../../sim/campaign';
+import { HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, heroName } from '../../sim/data';
+import { facePicture } from '../hud/icons';
 import { esc } from '../text';
 import type { CampaignStore } from './store';
 
@@ -54,6 +56,7 @@ const formatRelicStats = (item: RelicItem): string => {
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
+let justTemperedUid: string | null = null;
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   warlord: 'Siege Warlord',
@@ -137,7 +140,7 @@ export const renderForgePage = (
               save.shards >= cost.shards &&
               save.ore >= cost.ore &&
               save.seals >= cost.seals;
-            return `<div class="relic-row" style="--rar:${rSpec.color}">
+            return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}">
               <div>
                 <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
                 <div class="relic-meta">${esc(RELIC_SLOT_LABELS[slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}</div>
@@ -190,7 +193,7 @@ export const renderForgePage = (
                         else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
                       }
                     }
-                    return `<div class="relic-row" style="--rar:${rSpec.color}">
+                    return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}">
                       <div>
                         <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''} ${deltaHtml}</div>
                         <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
@@ -294,6 +297,23 @@ export const renderForgePage = (
           <span class="cmp-pill">Mythic Key <b>+${save.mythicKeyUnlocked}</b></span>
         </div>
       </div>
+      <h3 class="chronicle-sec-title">Company Hero Mastery Hall (8 Heroes)</h3>
+      <div class="mastery-hall">
+        ${HERO_IDS.map((hid) => {
+          const h = HERO_DATA[hid];
+          const m = store.heroMastery(hid);
+          const pct = Math.round(m.fraction * 100);
+          return `<div class="mastery-card${m.clears > 0 ? ' sworn' : ''}">
+            <img src="${facePicture(hid, HERO_DEFAULT_BODY[hid])}" alt="" draggable="false">
+            <div class="mc-info">
+              <div class="mc-top"><b>${esc(heroName(hid, HERO_DEFAULT_BODY[hid]))}</b><span>Rk ${m.rank} &middot; ${esc(m.title)}</span></div>
+              <div class="mc-bar"><i style="width:${pct}%"></i></div>
+              <div class="mc-foot"><span>${esc(h.archetype)}</span><em>${m.clears} Clear${m.clears === 1 ? '' : 's'}</em></div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+      <h3 class="chronicle-sec-title" style="margin-top:0.85em">Story Boss Bestiary (12 Encounters)</h3>
       <div class="chronicle-grid">
         ${CAMPAIGN_CHAPTERS.map((ch) => {
           const rec = save.chapters[ch.id]!;
@@ -370,9 +390,12 @@ export const renderForgePage = (
 
   container.querySelectorAll<HTMLButtonElement>('[data-temper]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (store.temper(btn.dataset.temper!)) {
+      const uid = btn.dataset.temper!;
+      if (store.temper(uid)) {
+        justTemperedUid = uid;
         cb.onForgeSound?.('temper');
         renderForgePage(container, store, cb);
+        justTemperedUid = null;
       }
     });
   });

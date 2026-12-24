@@ -12,6 +12,7 @@ describe('DopamineAudio procedural WebAudio synthesizer', () => {
       silent.playLootPickup('legendary');
       silent.playStoryRadioCue();
       silent.playStaggerBreak();
+      silent.playDefeatToll();
     }).not.toThrow();
   });
 
@@ -47,8 +48,9 @@ describe('DopamineAudio procedural WebAudio synthesizer', () => {
     synth.playCacheFound();
     synth.playVictoryFanfare();
     synth.playStaggerBreak();
+    synth.playDefeatToll();
 
-    expect(start.mock.calls.length).toBeGreaterThan(42);
+    expect(start.mock.calls.length).toBeGreaterThan(45);
     expect(stop.mock.calls.length).toBe(start.mock.calls.length);
   });
 });

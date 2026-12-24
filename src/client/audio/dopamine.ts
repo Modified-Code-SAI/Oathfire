@@ -222,4 +222,15 @@ export class DopamineAudio {
     this.tone(ctx, 880.0, 0.11, 0.48, v * 0.58, 'sine');
     this.tone(ctx, 1174.66, 0.17, 0.62, v * 0.64, 'triangle');
   }
+
+  /** Somber yet resolute abbey bronze-bell toll on Campaign Defeat / Retry Ceremony. */
+  playDefeatToll(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.24;
+    this.tone(ctx, 146.83, 0, 1.5, v * 0.85, 'sine', 138.59);
+    this.tone(ctx, 220.0, 0.02, 1.35, v * 0.48, 'triangle', 207.65);
+    this.tone(ctx, 293.66, 0.28, 1.15, v * 0.42, 'sine', 261.63);
+  }
 }

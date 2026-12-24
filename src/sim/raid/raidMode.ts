@@ -79,6 +79,8 @@ export interface RaidModeOptions {
   sealNames?: readonly [string, string];
   customSealWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
   customBossWaves?: ReadonlyArray<ReadonlyArray<{ kind: import('./types').MobKind; count: number }>>;
+  /** Boss Rush mode: pre-shatters seals and jumps straight to Boon Draft -> Story Boss showdown! */
+  bossRush?: boolean;
 }
 
 /** Deterministic seeded pick of `count` distinct Oath Boons. */
@@ -207,6 +209,16 @@ export class RaidMode {
       contested: false,
       inside: [0, 0],
     };
+
+    if (options.bossRush && this.variant === 'coop') {
+      this.sealsSpawned = true;
+      for (const s of this.seals) {
+        s.progress = 1;
+        s.completed = true;
+        s.owner = 0;
+      }
+      this.transitionStage('boonDraft', this.pendingEvents);
+    }
   }
 
   getBoss(): BossState {

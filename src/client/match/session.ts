@@ -117,6 +117,7 @@ export interface SessionConfig {
     difficulty: CampaignDifficulty;
     power: CampaignPowerProfile;
     mythicKey?: number;
+    bossRush?: boolean;
   };
   /**
    * Against bots: bots that match the player (matched.ts). Where on the line from Super easy (0) to Extreme (5) the
@@ -319,6 +320,7 @@ export class Session extends MatchCore<Seat> implements Sitting {
         },
         customSealWaves: ch.sealWaves.map((w) => w.mobs),
         customBossWaves: ch.bossWaves.map((w) => w.mobs),
+        bossRush: config.campaign.bossRush,
       });
     } else if (this.game !== null && isObjective(this.game)) {
       this.openRules(this.game, seed & 1);

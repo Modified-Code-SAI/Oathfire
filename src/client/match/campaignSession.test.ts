@@ -87,4 +87,30 @@ describe('6-Realm 12-Chapter Campaign Session & Live Sim-to-Raid Combat Bridge',
     expect(s.me.unit.alive).toBe(true);
     expect(s.me.unit.hp).toBeGreaterThan(0);
   });
+
+  it('launches cleared chapters directly into Boon Draft -> Story Boss when bossRush is active', () => {
+    const basePower = powerProfileOf(defaultCampaignSave());
+    const s = new Session(
+      {
+        mode: 'skirmish',
+        game: 'raid',
+        hero: 'templar',
+        body: 'female',
+        campaign: {
+          chapterId: CAMPAIGN_CHAPTERS[2]!.id,
+          difficulty: 'heroic',
+          power: basePower,
+          bossRush: true,
+        },
+      },
+      303,
+    );
+    const rv = s.raidView()!;
+    expect(rv.stage).toBe('boonDraft');
+    expect(rv.seals.every((seal) => seal.completed)).toBe(true);
+    const offer = s.boonOffer()!;
+    expect(offer.choices.length).toBeGreaterThan(0);
+    s.pickBoon(offer.choices[0]!);
+    expect(s.raidView()!.stage).toBe('boss');
+  });
 });

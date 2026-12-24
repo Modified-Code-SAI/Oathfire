@@ -26,7 +26,7 @@ const REALM_LABELS: ReadonlyArray<{ name: string; x: number; y: number }> = [
 ];
 
 export interface WarMapCallbacks {
-  onLaunchChapter: (chapterId: string, difficulty: CampaignDifficulty) => void;
+  onLaunchChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void;
   onOpenChests: () => void;
   onOpenForge: () => void;
   onMilestoneClaimed?: () => void;
@@ -295,9 +295,16 @@ export const renderWarMapPage = (
               : ''
           }
 
-          <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
-            ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
-          </button>
+          <div class="war-launch-row">
+            <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
+              ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
+            </button>
+            ${
+              selRec.clears > 0
+                ? `<button type="button" class="war-boss-rush" data-war-rush="true" title="Skip Seals: Draft 1 Oath Boon and confront ${esc(selected.boss.name)} immediately!">Boss Rush &#9889;</button>`
+                : ''
+            }
+          </div>
         </div>
       </aside>
     </div>`.replace(
@@ -335,7 +342,11 @@ export const renderWarMapPage = (
   });
 
   container.querySelector<HTMLButtonElement>('[data-war-launch]')?.addEventListener('click', () => {
-    if (unlocked) cb.onLaunchChapter(selected.id, selectedDiff);
+    if (unlocked) cb.onLaunchChapter(selected.id, selectedDiff, false);
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-war-rush]')?.addEventListener('click', () => {
+    if (unlocked && selRec.clears > 0) cb.onLaunchChapter(selected.id, selectedDiff, true);
   });
 
   container.querySelector<HTMLButtonElement>('[data-war-chests]')?.addEventListener('click', () => {
