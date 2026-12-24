@@ -45,8 +45,10 @@ import {
   type RelicRarity,
   type RelicSetId,
   type RelicSlot,
+  ascendRelicCost,
   forgeUpgradeCost,
   instantiateRelic,
+  nextRelicRarity,
   openReliquaryChest,
   rarityIndex,
   relicStatsAtLevel,
@@ -520,6 +522,35 @@ export const temperRelicMax = (
   }
   const item = cur.inventory.find((i) => i.uid === uid);
   return { save: cur, steps, newLevel: item?.upgradeLevel ?? 0 };
+};
+
+/** Ascends any Relic below Mythic up 1 Rarity tier, re-scaling stats cleanly while preserving upgradeLevel, Sacred Order & Lock. */
+export const ascendRelicRarity = (
+  save: CampaignSave,
+  uid: string,
+): { save: CampaignSave; ok: boolean; newRarity: RelicRarity | null } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, ok: false, newRarity: null };
+  const item = next.inventory[idx]!;
+  const targetRarity = nextRelicRarity(item.rarity);
+  const cost = ascendRelicCost(item);
+  const tpl = RELIC_TEMPLATE_BY_ID[item.templateId];
+  if (!targetRarity || !cost || !tpl) return { save: next, ok: false, newRarity: null };
+  if (next.shards < cost.shards || next.ore < cost.ore || next.seals < cost.seals) {
+    return { save: next, ok: false, newRarity: null };
+  }
+  next.shards -= cost.shards;
+  next.ore -= cost.ore;
+  next.seals -= cost.seals;
+  const ascended = instantiateRelic(tpl, targetRarity, item.uid, 0.5);
+  next.inventory[idx] = {
+    ...ascended,
+    ...(item.setId ? { setId: item.setId } : {}),
+    upgradeLevel: item.upgradeLevel,
+    ...(item.locked ? { locked: true } : {}),
+  };
+  return { save: next, ok: true, newRarity: targetRarity };
 };
 
 /** Computes overall Chronicles Campaign Saga Completion (0..100%) and Sovereign Finale victory flag. */

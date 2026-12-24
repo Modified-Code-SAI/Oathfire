@@ -16,6 +16,8 @@ import {
   TALENT_IDS,
   applyBuildLoadout,
   armorMitigation,
+  ascendRelicCost,
+  ascendRelicRarity,
   awardCampaignXp,
   campaignLayoutFor,
   canInvestTalent,
@@ -511,5 +513,30 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     const rt = cleanCampaignSave(JSON.parse(JSON.stringify(save)));
     expect(rt.chapters[chId]!.bestBossRushSec).toBe(38);
     expect(rt.claimedMasteryMilestones).toEqual(['pyromancer:5', 'pyromancer:10']);
+
+    // Hearth Forge Relic Rarity Ascension (Common -> Uncommon -> Rare -> Epic -> Legendary -> Mythic)
+    save.shards = 10000;
+    save.ore = 2000;
+    save.seals = 50;
+    const starter = save.inventory[0]!;
+    expect(starter.rarity).toBe('common');
+    const scoreBefore = relicScoreOf(starter);
+    const costCommon = ascendRelicCost(starter);
+    expect(costCommon).not.toBeNull();
+    let asc = ascendRelicRarity(save, starter.uid);
+    expect(asc.ok).toBe(true);
+    expect(asc.newRarity).toBe('uncommon');
+    save = asc.save;
+    for (const want of ['rare', 'epic', 'legendary', 'mythic'] as const) {
+      asc = ascendRelicRarity(save, starter.uid);
+      expect(asc.ok).toBe(true);
+      expect(asc.newRarity).toBe(want);
+      save = asc.save;
+    }
+    const mythicStarter = save.inventory.find((i) => i.uid === starter.uid)!;
+    expect(mythicStarter.rarity).toBe('mythic');
+    expect(relicScoreOf(mythicStarter)).toBeGreaterThan(scoreBefore);
+    expect(ascendRelicCost(mythicStarter)).toBeNull();
+    expect(ascendRelicRarity(save, starter.uid).ok).toBe(false);
   });
 });

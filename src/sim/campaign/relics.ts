@@ -427,3 +427,23 @@ export const CRAFT_CHEST_COSTS: Readonly<Record<ChestTier, ForgeCost>> = Object.
   sovereign: { shards: 920, ore: 95, seals: 2 },
   mythic: { shards: 1650, ore: 180, seals: 5 },
 });
+
+const ASCEND_COSTS_BY_SOURCE: Readonly<Partial<Record<RelicRarity, ForgeCost>>> = Object.freeze({
+  common: { shards: 180, ore: 25, seals: 0 },
+  uncommon: { shards: 340, ore: 50, seals: 1 },
+  rare: { shards: 620, ore: 95, seals: 2 },
+  epic: { shards: 1150, ore: 175, seals: 4 },
+  legendary: { shards: 2200, ore: 340, seals: 8 },
+});
+
+/** Returns the next Rarity tier above `rarity`, or `null` if already Mythic. */
+export const nextRelicRarity = (rarity: RelicRarity): RelicRarity | null => {
+  const idx = rarityIndex(rarity);
+  return idx >= 0 && idx + 1 < RELIC_RARITIES.length ? RELIC_RARITIES[idx + 1]! : null;
+};
+
+/** Hearth Forge Transmutation cost to ascend a Relic's Rarity by 1 tier (up to Mythic). */
+export const ascendRelicCost = (item: RelicItem): ForgeCost | null => {
+  if (!nextRelicRarity(item.rarity)) return null;
+  return ASCEND_COSTS_BY_SOURCE[item.rarity] ?? null;
+};

@@ -20,6 +20,7 @@ import {
   CAMPAIGN_CHAPTERS,
   type CampaignDifficulty,
   ComboTracker,
+  OATH_DEEDS,
   RELIC_SETS,
   type RelicRarity,
   campaignLayoutFor,
@@ -446,6 +447,8 @@ const start = async (): Promise<void> => {
             audio.start();
             if (kind === 'masterwork') {
               dopamineAudio.playMasterworkForge();
+            } else if (kind === 'ascend') {
+              dopamineAudio.playAscendRelic();
             } else if (kind === 'mastery') {
               dopamineAudio.playHeroMasteryClaim();
             } else if (kind === 'temper') {
@@ -4605,7 +4608,7 @@ const start = async (): Promise<void> => {
         <div class="cr-tile"><b>${lv.ascensionRank > 0 ? `Lv ${lv.level} · ★${lv.ascensionRank}` : `Lv ${lv.level}`}</b><span>${lv.ascensionRank > 0 ? 'Sovereign Ascension' : 'Campaign Level'}</span><i>Power ${pw.powerScore}</i></div>
         <div class="cr-tile"><b>${cleared}/12</b><span>Chapters Cleared</span><i>${stars}/36 ★ · ${goldPars} Gold Par</i></div>
         <div class="cr-tile"><b>${s.bossesSlain}</b><span>Bosses Slain</span><i>${s.totalKills.toLocaleString()} Vanguard</i></div>
-        <div class="cr-tile"><b>${s.highestCombo}</b><span>Peak Style Hits</span><i>${deedsDone}/12 Deeds</i></div>
+        <div class="cr-tile"><b>${s.highestCombo}</b><span>Peak Style Hits</span><i>${deedsDone}/${OATH_DEEDS.length} Deeds</i></div>
         <div class="cr-tile"><b>${mr.rating > 0 ? mr.rating.toLocaleString() : s.mythicKeyUnlocked > 0 ? `+${s.mythicKeyUnlocked}` : '—'}</b><span>${mr.rating > 0 ? mr.title : 'Mythic+ Key'}</span><i>${mr.rating > 0 ? `Best M+${mr.bestKey} · ${s.bountiesCompleted} Bounties` : `${s.bountiesCompleted} Bounties`}</i></div>
       </div>
     </section>`;

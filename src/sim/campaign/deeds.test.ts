@@ -9,10 +9,10 @@ import {
 } from './index';
 
 describe('Oath Deeds & Campaign Triumphs', () => {
-  it('defines 12 unique deeds, unlocks them deterministically from save progress, and awards bounded payouts once', () => {
-    expect(OATH_DEEDS).toHaveLength(12);
+  it('defines 16 unique deeds, unlocks them deterministically from save progress, and awards bounded payouts once', () => {
+    expect(OATH_DEEDS).toHaveLength(16);
     const ids = new Set(OATH_DEEDS.map((d) => d.id));
-    expect(ids.size).toBe(12);
+    expect(ids.size).toBe(16);
 
     let save = defaultCampaignSave();
     expect(evaluateOathDeeds(save).every((d) => !d.ready)).toBe(true);

@@ -4,7 +4,8 @@
 
 import type { ChestTier } from './chapters';
 import { CAMPAIGN_CHAPTERS } from './chapters';
-import { powerProfileOf, totalCampaignStars, type CampaignSave } from './save';
+import { levelFromXp } from './progression';
+import { equippedRelicMap, powerProfileOf, totalCampaignStars, type CampaignSave } from './save';
 
 export interface OathDeedDef {
   readonly id: string;
@@ -39,6 +40,12 @@ const maxRelicTemper = (save: CampaignSave): number =>
 
 const distinctHeroesWithClear = (save: CampaignSave): number =>
   Object.values(save.heroMastery).filter((m) => m.clears > 0).length;
+
+const equippedMythicCount = (save: CampaignSave): number =>
+  Object.values(equippedRelicMap(save)).filter((item) => item?.rarity === 'mythic').length;
+
+const bossRushChaptersCleared = (save: CampaignSave): number =>
+  CAMPAIGN_CHAPTERS.filter((c) => save.chapters[c.id]?.bestBossRushSec !== null && save.chapters[c.id]?.bestBossRushSec !== undefined).length;
 
 export const OATH_DEEDS: readonly OathDeedDef[] = Object.freeze([
   {
@@ -193,6 +200,58 @@ export const OATH_DEEDS: readonly OathDeedDef[] = Object.freeze([
     seals: 5,
     chestTier: 'mythic',
     measure: (s) => s.mythicKeyUnlocked,
+  },
+  {
+    id: 'deed_masterwork_10',
+    title: 'Forge Sovereign',
+    description: 'Temper any Oath Relic all the way to +10 Masterwork.',
+    category: 'forge',
+    accent: '#ffd866',
+    target: 10,
+    shards: 750,
+    ore: 140,
+    seals: 4,
+    chestTier: 'sovereign',
+    measure: (s) => maxRelicTemper(s),
+  },
+  {
+    id: 'deed_mythic_armory',
+    title: 'Mythic Regalia',
+    description: 'Equip 3 or more Mythic-rarity Relics simultaneously.',
+    category: 'forge',
+    accent: '#ff5268',
+    target: 3,
+    shards: 1000,
+    ore: 180,
+    seals: 6,
+    chestTier: 'mythic',
+    measure: (s) => equippedMythicCount(s),
+  },
+  {
+    id: 'deed_boss_rush_blitz',
+    title: 'Crucible Blitz',
+    description: 'Set a Boss Rush Speedrun PB across 6 different Chapters.',
+    category: 'combat',
+    accent: '#ffae42',
+    target: 6,
+    shards: 850,
+    ore: 150,
+    seals: 5,
+    chestTier: 'sovereign',
+    measure: (s) => bossRushChaptersCleared(s),
+  },
+  {
+    id: 'deed_sovereign_ascendant',
+    title: 'Eternal Paragon',
+    description: 'Reach Sovereign Ascension ★1 past Campaign Level 50.',
+    category: 'mastery',
+    accent: '#ff7096',
+    target: 1,
+    shards: 1500,
+    ore: 260,
+    seals: 8,
+    chestTier: 'mythic',
+    measure: (s) => levelFromXp(s.xp).ascensionRank,
   },
 ]);
 

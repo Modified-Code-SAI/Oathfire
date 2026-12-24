@@ -21,12 +21,14 @@ import {
   TALENT_LIST,
   type TalentId,
   type TalentPath,
+  ascendRelicCost,
   canInvestTalent,
   claimableHeroMasteryOf,
   equippedRelicMap,
   evaluateParMedal,
   forgeUpgradeCost,
   heroMasteryMilestoneKey,
+  nextRelicRarity,
   rarityIndex,
   relicScoreOf,
   relicStatsAtLevel,
@@ -43,7 +45,7 @@ import type { CampaignStore } from './store';
 
 export interface ForgeCallbacks {
   onOpenChests: () => void;
-  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'equip' | 'salvage' | 'talent' | 'craft' | 'mastery') => void;
+  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'ascend' | 'equip' | 'salvage' | 'talent' | 'craft' | 'mastery') => void;
   onBossRush?: (chapterId: string) => void;
   onViewFinale?: () => void;
 }
@@ -281,6 +283,13 @@ export const renderForgePage = (
             const attuneOpen = attuneOpenUid === item.uid;
             const isMasterwork = cost === null;
             const maxPlan = canAfford ? temperRelicMax(save, item.uid) : null;
+            const nextRar = nextRelicRarity(item.rarity);
+            const ascCost = ascendRelicCost(item);
+            const canAscend =
+              ascCost !== null &&
+              save.shards >= ascCost.shards &&
+              save.ore >= ascCost.ore &&
+              save.seals >= ascCost.seals;
             return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isMasterwork ? ' masterwork' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
                 <div class="relic-name">${isMasterwork ? '<span class="mw-star" title="Masterwork Relic">&#9733;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
@@ -290,6 +299,11 @@ export const renderForgePage = (
               </div>
               <div class="relic-btns">
                 <button type="button" class="mini-btn ghost${attuneOpen ? ' on' : ''}" data-attune-toggle="${esc(item.uid)}" title="Reforge this Relic's Sacred Order set affinity (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C)">Attune</button>
+                ${
+                  nextRar && ascCost
+                    ? `<button type="button" class="mini-btn ascend-btn" style="--asc-c:${RARITY_SPECS[nextRar].color}" data-ascend="${esc(item.uid)}"${canAscend ? '' : ' disabled'} title="Transmute Rarity to ${esc(RARITY_SPECS[nextRar].label)} (${ascCost.shards}S/${ascCost.ore}O${ascCost.seals ? `/${ascCost.seals}C` : ''}) — preserves Temper & Order!">&#9650; ${esc(RARITY_SPECS[nextRar].label)}</button>`
+                    : ''
+                }
                 ${
                   cost
                     ? `<button type="button" class="mini-btn" data-temper="${esc(item.uid)}"${canAfford ? '' : ' disabled'} title="Cost: ${cost.shards} Shards, ${cost.ore} Ore${cost.seals > 0 ? `, ${cost.seals} Seals` : ''}">Temper +1 (${cost.shards}S/${cost.ore}O${cost.seals ? `/${cost.seals}C` : ''})</button>${
@@ -801,6 +815,18 @@ export const renderForgePage = (
         justTemperedUid = uid;
         attuneOpenUid = null;
         cb.onForgeSound?.('attune');
+        renderForgePage(container, store, cb);
+        justTemperedUid = null;
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-ascend]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.ascend!;
+      if (store.ascendRelic(uid)) {
+        justTemperedUid = uid;
+        cb.onForgeSound?.('ascend');
         renderForgePage(container, store, cb);
         justTemperedUid = null;
       }

@@ -343,4 +343,18 @@ export class DopamineAudio {
       this.tone(ctx, hz * 2, i * 0.055 + 0.015, 0.36, v * 0.2, 'sine');
     });
   }
+
+  /** Radiant crystalline anvil transmutation cascade when Ascending a Relic's Rarity tier at the Hearth Forge. */
+  playAscendRelic(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.28;
+    this.tone(ctx, 146.83, 0, 1.05, v * 0.9, 'sine');
+    this.tone(ctx, 220.0, 0.02, 0.95, v * 0.52, 'triangle');
+    [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66].forEach((hz, i) => {
+      this.tone(ctx, hz, 0.03 + i * 0.05, 0.72, v * 0.55, 'triangle');
+      this.tone(ctx, hz * 2, 0.05 + i * 0.05, 0.48, v * 0.22, 'sine');
+    });
+  }
 }

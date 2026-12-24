@@ -3171,6 +3171,15 @@
   border: 1px solid rgba(255, 212, 110, 0.7);
   color: #fff2c4;
 }
+.ascend-btn {
+  border-color: var(--asc-c, #ffb844) !important;
+  color: #fff8ea !important;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--asc-c, #ffb844) 38%, rgba(26, 18, 30, 0.92)), rgba(18, 12, 22, 0.96)) !important;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--asc-c, #ffb844) 30%, transparent);
+}
+.ascend-btn:hover:not(:disabled) {
+  box-shadow: 0 0 16px color-mix(in srgb, var(--asc-c, #ffb844) 60%, transparent);
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
