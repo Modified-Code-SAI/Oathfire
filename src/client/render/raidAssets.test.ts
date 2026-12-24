@@ -387,6 +387,10 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
       world.update(3.5);
       expect(world.lavaMaterial!.uniforms.uTime!.value).toBe(3.5);
 
+      // World texture readiness barrier never hangs even in headless Node environments
+      const { whenWorldTexturesReady } = await import('./real');
+      await whenWorldTexturesReady(80);
+
       // Architectural piers must NOT emit triangular river cutwaters poking into Crucible's open lava moat or flumes
       let moatIntrusions = 0;
       let flumeIntrusions = 0;

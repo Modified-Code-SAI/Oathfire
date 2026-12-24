@@ -96,6 +96,8 @@ import { AimAssist, type AimHelp, type AimTarget, NO_HELP } from './aim';
 import { Input, WHEEL_REACH, shouldUseDragLookFallback } from './input';
 import { firstKey, padName, showPadKeys } from './keys';
 import { YardPanel, YardTag } from './practice/panel';
+import { YardDpsMeter } from './practice/dpsMeter';
+import { whenWorldTexturesReady } from './render/real';
 import { Announcer, type AnnouncerLine, MatchWatch, streakLine } from './audio/announcer';
 import { Pad } from './pad';
 import { wheelPick } from './calls/team';
@@ -538,6 +540,7 @@ const start = async (): Promise<void> => {
     launchCampaignChapter(cmp.chapterId, cmp.difficulty, Boolean(cmp.bossRush));
   });
   const yardTag = new YardTag(ui);
+  const yardDps = new YardDpsMeter(ui);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
   // Firebase set up for this copy of the game, there is no account to sign in to and the menu leaves it out.
   const config = FIREBASE_CONFIG;
@@ -1921,6 +1924,7 @@ const start = async (): Promise<void> => {
     ride = null;
     feel.reset();
     impactHud.reset();
+    yardDps.reset();
     bulwark.clear();
     storms.clear();
     ults.clear();
@@ -2476,13 +2480,15 @@ const start = async (): Promise<void> => {
       begin(config, plain);
       return then();
     }
-    // A map being played for the first time has to be built, which takes a moment. Say so, then build it.
+    // A map being played for the first time has to be built and its world textures decoded. Say so, then build it.
     menu.setBusy('Raising the map\u2026');
     menu.loading(loadingFor(config, 'Raising the map'));
     requestAnimationFrame(() => setTimeout(() => {
       begin(config, plain);
-      menu.setBusy(null);
-      then();
+      void whenWorldTexturesReady(2400).then(() => {
+        menu.setBusy(null);
+        then();
+      });
     }, 0));
   };
   launchCampaignChapter = (chapterId, difficulty, bossRush = false) => {
@@ -2557,8 +2563,10 @@ const start = async (): Promise<void> => {
     menu.loading(loadingFor(config, 'Raising the map'));
     requestAnimationFrame(() => setTimeout(() => {
       raise(fresh);
-      menu.setBusy(null);
-      joinNow();
+      void whenWorldTexturesReady(2400).then(() => {
+        menu.setBusy(null);
+        joinNow();
+      });
     }, 0));
   };
   resume = () => {
@@ -2633,6 +2641,14 @@ const start = async (): Promise<void> => {
   });
   document.addEventListener('keydown', (event) => {
     if (event.code === 'Escape' && freePlay() && !boonDraft.isOpen) toMenu();
+    if (
+      event.code === 'Digit0' &&
+      running &&
+      yardHere() !== null &&
+      !(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName))
+    ) {
+      yardDps.reset();
+    }
   });
   canvas.addEventListener('mousedown', () => {
     if (freePlay() && !input.usingDragFallback && !touch.isActive && !boonDraft.isOpen) input.lock();
@@ -3460,6 +3476,7 @@ const start = async (): Promise<void> => {
       lootDrops.spawnBossAscensionPillar(hero.pos, 0xffd264, 0.56);
     } else if (ev.type === 'damage') {
       if (byMe(ev.source) && ev.target !== hero.id && ev.amount > 0) {
+        if (yardHere() !== null) yardDps.recordDamage(ev.amount, Boolean(ev.crit || ev.weakpoint), time);
         const res = combo.record(ev.weakpoint || ev.crit ? 'weakpoint' : 'hit');
         if (res.rankedUp) {
           audio.play('confirm.streak', null, { great: true, pitch: 1.15 });
@@ -3508,6 +3525,10 @@ const start = async (): Promise<void> => {
       } else if (ev.target === hero.id && ev.amount > 80) {
         combo.onDamaged(ev.killed);
       }
+    } else if (ev.type === 'heal') {
+      if (yardHere() !== null && byMe(ev.source) && ev.target !== hero.id && ev.amount > 0) {
+        yardDps.recordHeal(ev.amount, time);
+      }
     } else if (ev.type === 'oathLit' && ev.lit && ev.unit === hero.id) {
       raidHud.showCue('bountyLit');
     } else if (ev.type === 'oathBounty' && byMe(ev.killer)) {
@@ -3524,6 +3545,7 @@ const start = async (): Promise<void> => {
             ? (victimUnit.dummy.tough ? 'Armoured dummy' : 'Training dummy')
             : undefined;
         if (victimName) impactHud.eliminate(victimName, { ult: ULT_ABILITIES.has(ev.ability), streak: feel.streak });
+        if (yardHere() !== null && victimUnit?.dummy && !victimUnit.dummy.friendly) yardDps.recordDefeat();
       }
       say(streakLine(feel.streak));
       // A run of defeats is answered by a war drum, a step higher for each, just after the defeat's own chime.
@@ -4533,7 +4555,9 @@ const start = async (): Promise<void> => {
     // On the frame's own clock, so that the result is still said with the menu up after the match.
     watchAnnouncer(dt);
     const yardNow = yardHere();
-    yardTag.show(running && !intro.active && !replays.showing && yardNow !== null, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
+    const showYardHud = running && !intro.active && !replays.showing && yardNow !== null;
+    yardTag.show(showYardHud, yardNow?.yard ?? settings.yard, yardNow?.partner?.name, pad.inUse && pad.kind ? padName(pad.kind, 'menu', true) : 'Esc');
+    yardDps.update(time, showYardHud, HERO_DATA[heroId].archetype);
     if (session.mode !== 'practice') {
       const team = session.me.team;
       hud.setScore(session.score[team]!, session.score[1 - team]!, Math.max(0, session.ticksLeft / TICK_RATE));
@@ -4891,8 +4915,11 @@ const start = async (): Promise<void> => {
   syncCampaignBadges();
   hud.setShown(false);
   showAction();
-  // The picture held up while the game loaded gives way once the hero stands in the world, two frames on.
-  void Promise.race([stage.ready, new Promise((resolve) => setTimeout(resolve, 6000))]).then(() =>
+  // The picture held up while the game loaded gives way once the hero and initial world textures are ready.
+  void Promise.race([
+    Promise.all([stage.ready, whenWorldTexturesReady(1800)]),
+    new Promise((resolve) => setTimeout(resolve, 6000)),
+  ]).then(() =>
     requestAnimationFrame(() => requestAnimationFrame(() => menu.worldShown())),
   );
   // With ?manual the play-test robot turns the crank itself, one frame at a time.
@@ -4917,7 +4944,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, impactHud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, impactHud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard, yardDps, whenWorldTexturesReady,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */
@@ -4947,7 +4974,7 @@ const start = async (): Promise<void> => {
         for (const slot of ABILITY_SLOTS) if (build?.[slot] !== undefined) builds.choose(config.hero, slot, formsOf(config.hero, slot)[build[slot]] ?? '');
         if (config.mode !== 'online') begin(config);
         else if (!(await join(config))) throw new Error('Could not join the match server.');
-        await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready]);
+        await Promise.all([actors.ready, armsReady, props.ready, dummies?.ready, whenWorldTexturesReady(2400)]);
       },
       play,
       pause() { setRunning(false); },
