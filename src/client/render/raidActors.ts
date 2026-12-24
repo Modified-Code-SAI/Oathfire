@@ -394,6 +394,7 @@ class BossActor {
       uniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0.85 },
+        uColor: { value: new THREE.Color(0xff6114) },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -410,6 +411,7 @@ class BossActor {
       fragmentShader: /* glsl */ `
         uniform float uTime;
         uniform float uOpacity;
+        uniform vec3 uColor;
         varying vec2 vUv;
         varying vec3 vNormalV;
         varying vec3 vViewPos;
@@ -418,7 +420,7 @@ class BossActor {
           float core = pow(ndv, 1.4);
           float plasma = 0.72 + 0.28 * sin(vUv.y * 28.0 - uTime * 22.0 + sin(vUv.x * 12.56) * 1.5);
           float endFade = smoothstep(0.0, 0.08, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
-          vec3 col = mix(vec3(1.0, 0.38, 0.08), vec3(1.0, 0.96, 0.76), pow(ndv, 2.2));
+          vec3 col = mix(uColor, vec3(1.0, 0.96, 0.82), pow(ndv, 2.2));
           float alpha = clamp(core * plasma * endFade * uOpacity, 0.0, 0.95);
           if (alpha < 0.005) discard;
           gl_FragColor = vec4(col * (1.1 + core * 0.5) * alpha, alpha);
@@ -589,7 +591,8 @@ class BossActor {
     this.magmaRingMat.uniforms.uTime!.value = this.clock;
     this.magmaRingMat.uniforms.uStagger!.value = this.staggerBlend;
     const auraCol = this.magmaRingMat.uniforms.uColor!.value as THREE.Color;
-    auraCol.setHex(this.staggerBlend > 0.25 ? 0xffcb45 : state.phase === 3 ? 0xff2e14 : 0xff5a18);
+    const bossAccent = bossStyle?.accentHex ?? (state.phase === 3 ? 0xff2e14 : 0xff5a18);
+    auraCol.setHex(this.staggerBlend > 0.25 ? 0xffcb45 : bossAccent);
     this.magmaRing.visible = (uOp.value as number) > 0.01;
     this.magmaRing.rotation.y -= dt * (0.45 + state.phase * 0.35 + this.staggerBlend * 1.2);
     const auraScale =
@@ -618,6 +621,7 @@ class BossActor {
       this.solarBeamMesh.scale.set(widthPulse, widthPulse, 1);
       this.solarBeamMat.uniforms.uTime!.value = this.clock;
       this.solarBeamMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 20);
+      (this.solarBeamMat.uniforms.uColor!.value as THREE.Color).setHex(bossStyle?.accentHex ?? 0xff6114);
     }
 
     // Death collapse & fade

@@ -5,6 +5,8 @@
 // display headings, Alegreya Sans body copy, and non-blocking Mastery / Raid Chronicle badges.
 
 import './codex.css';
+import { HERO_DEFAULT_BODY } from '../../sim/data';
+import { facePicture } from '../hud/icons';
 import { esc } from '../text';
 import {
   CODEX_TABS,
@@ -41,11 +43,16 @@ export const renderCodexArticleHtml = (entry: CodexEntry, chronicleUnlocked: boo
     ? esc(entry.chronicle.text)
     : `Unlocks field note: ${esc(entry.chronicle.requirementLabel)}.`;
 
+  const faceHtml = entry.heroId
+    ? `<img class="codex-hero-face" src="${facePicture(entry.heroId, HERO_DEFAULT_BODY[entry.heroId])}" alt="" draggable="false">`
+    : '';
+
   return (
     `<article class="codex-article"${accentStyle}>` +
-    `<header class="codex-article-head">` +
-    `<span class="codex-article-sub">${esc(entry.subtitle)}</span>` +
-    `<h2>${esc(entry.title)}</h2>` +
+    `<header class="codex-article-head${entry.heroId ? ' with-face' : ''}">` +
+    faceHtml +
+    `<div><span class="codex-article-sub">${esc(entry.subtitle)}</span>` +
+    `<h2>${esc(entry.title)}</h2></div>` +
     `</header>` +
     `<p class="codex-lead">${esc(entry.summary)}</p>` +
     `<dl class="codex-meta">${metaHtml}</dl>` +
@@ -81,6 +88,7 @@ export class CodexView {
   private readonly lists = new Map<CodexTabId, HTMLDivElement>();
   private readonly readers = new Map<CodexTabId, HTMLDivElement>();
   private readonly sealsEl: HTMLSpanElement;
+  private readonly markAllBtn: HTMLButtonElement;
   private readonly cleanups: Array<() => void> = [];
 
   constructor(parent: HTMLElement, options: CodexViewOptions = {}) {
@@ -113,6 +121,18 @@ export class CodexView {
     this.sealsEl = document.createElement('span');
     this.sealsEl.className = 'codex-seals';
 
+    this.markAllBtn = document.createElement('button');
+    this.markAllBtn.type = 'button';
+    this.markAllBtn.className = 'codex-mark-all';
+    this.markAllBtn.dataset.codexMarkAll = 'true';
+    this.markAllBtn.textContent = 'Mark All Read';
+    this.markAllBtn.addEventListener('click', () => {
+      if (this.store.markAllRead(this.progress) > 0) {
+        this.renderAll();
+        this.onBadgeChange?.(this.unreadBadgeCount());
+      }
+    });
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'codex-close';
@@ -120,7 +140,7 @@ export class CodexView {
     closeBtn.innerHTML = CLOSE_SVG;
     closeBtn.addEventListener('click', () => this.close());
 
-    headRight.append(this.sealsEl, closeBtn);
+    headRight.append(this.markAllBtn, this.sealsEl, closeBtn);
     head.appendChild(headRight);
 
     const tablist = document.createElement('div');
@@ -308,6 +328,8 @@ export class CodexView {
   private renderAll(): void {
     const seals = this.store.chronicleSummary(this.progress);
     this.sealsEl.textContent = `SEALS ${seals.unlocked} / ${seals.total}`;
+    const totalUnread = this.unreadBadgeCount();
+    this.markAllBtn.hidden = totalUnread === 0;
 
     for (const tab of CODEX_TABS) {
       const selected = tab.id === this.activeTab;

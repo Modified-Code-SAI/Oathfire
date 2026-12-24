@@ -572,6 +572,21 @@ export class CodexStore {
     return changedRead || changedChronicle;
   }
 
+  /** Marks every Codex entry and every currently unlocked Chronicle Seal as read in one sweep. */
+  markAllRead(progress: CodexProgress = {}): number {
+    let changed = 0;
+    for (const entry of CODEX_ENTRIES) {
+      const unlocked = isChronicleUnlocked(entry.chronicle.rule, progress);
+      const needRead = !this.readIds.has(entry.id);
+      const needChronicle = unlocked && !this.seenChronicleIds.has(entry.id);
+      if (needRead) this.readIds.add(entry.id);
+      if (needChronicle) this.seenChronicleIds.add(entry.id);
+      if (needRead || needChronicle) changed++;
+    }
+    if (changed > 0) this.save();
+    return changed;
+  }
+
   statusOf(entryId: string, progress: CodexProgress = {}): CodexEntryStatus {
     const entry = entryById(entryId);
     const read = this.readIds.has(entryId);

@@ -4546,6 +4546,14 @@ const start = async (): Promise<void> => {
       stage.setRelicOrder(null, false);
     }
     stage.setSovereignPrestige(sagaNow.sovereignSlain, lv.ascensionRank);
+    menu.setCodexProgress({
+      raidCoopClears: Math.max(codexRaidStats.raidCoopClears, s.bossesSlain),
+      raidPvpveClears: codexRaidStats.raidPvpveClears,
+      highestBossPhase: Math.max(
+        codexRaidStats.highestBossPhase,
+        sagaNow.sovereignSlain ? 3 : s.bossesSlain > 0 ? 2 : 0,
+      ) as 0 | 1 | 2 | 3,
+    });
     menu.refreshHeroCampaign();
     const ch = chapterById(s.lastChapterId);
     const stars = totalCampaignStars(s);
