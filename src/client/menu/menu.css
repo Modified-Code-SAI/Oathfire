@@ -172,20 +172,20 @@
 /* --------------------------------------------------------------- the top bar */
 
 .m-top {
-  left: 0; right: 0; top: 0; height: var(--top); display: flex; align-items: center; gap: 2.2em; padding: 0 var(--edge);
+  left: 0; right: 0; top: 0; height: var(--top); display: flex; align-items: center; gap: 1.25em; padding: 0 var(--edge);
 }
 .m-brand {
-  font: 700 1.9em var(--display); letter-spacing: 0.12em; text-transform: uppercase;
+  font: 700 1.75em var(--display); letter-spacing: 0.1em; text-transform: uppercase;
   background: linear-gradient(180deg, #fff0c2, #e6b54e 50%, #b56a22); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
 }
 .m-back { display: none; padding: 0.3em 0.9em; cursor: pointer; font: 700 1em var(--body); color: var(--parchment); background: var(--card); border: 1px solid var(--gold-dim); border-radius: 3px; }
 .m-back:hover { filter: brightness(1.2); }
 .menu.in-match .m-back { display: block; }
-.m-tabs { display: flex; gap: 0.4em; align-self: stretch; }
+.m-tabs { display: flex; gap: 0.18em; align-self: stretch; }
 .m-tabs button {
-  position: relative; padding: 0 1.1em; cursor: pointer; background: none; border: none;
-  font: 700 1.15em var(--display); letter-spacing: 0.18em; text-transform: uppercase; color: var(--parchment-dim); transition: color 0.15s;
+  position: relative; padding: 0 0.66em; cursor: pointer; background: none; border: none;
+  font: 700 1.02em var(--display); letter-spacing: 0.11em; text-transform: uppercase; color: var(--parchment-dim); transition: color 0.15s;
 }
 .m-tabs button:hover { color: #fff6e0; }
 .m-tabs button::after {
@@ -220,11 +220,11 @@
    that line, then the room around the tabs, then the game's name. A line that warns (a save that failed) stays,
    and the name makes way for it. The widths are in the bar's own em, and are of the room between its padding. */
 .m-top { container-type: inline-size; }
-@container (max-width: 100em) {
+@container (max-width: 122em) {
   .m-top .account .a-line:not(.warn) { display: none; }
   .m-top .account:has(.a-line.warn) .a-who { display: none; }
 }
-@container (max-width: 110em) {
+@container (max-width: 126em) {
   .menu.in-match .m-top .account .a-line:not(.warn) { display: none; }
   .menu.in-match .m-top .account:has(.a-line.warn) .a-who { display: none; }
 }

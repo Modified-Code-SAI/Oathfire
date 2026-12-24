@@ -45,8 +45,8 @@ export const menuMarkup = (): string => `
         <button type="button" class="m-back"${hintAttrs('Back to the match (Esc)', false)}>&lsaquo; Back</button>
         <div class="m-brand">Oathfire</div>
         <nav class="m-tabs">
-          <button type="button" data-page="campaign">Campaign</button>
-          <button type="button" data-page="forge">Forge</button>
+          <button type="button" class="m-codex-btn" data-page="campaign">Campaign<em class="m-codex-badge m-cmp-badge" aria-hidden="true"></em></button>
+          <button type="button" class="m-codex-btn" data-page="forge">Forge<em class="m-codex-badge m-forge-badge" aria-hidden="true"></em></button>
           <button type="button" data-page="play">Play</button>
           <button type="button" data-page="heroes">Heroes</button>
           <button type="button" data-page="trials">Trials</button>

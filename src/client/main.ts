@@ -3567,10 +3567,11 @@ const start = async (): Promise<void> => {
     music.frame(dt);
 
     // Phase-reactive mood lighting (Golden Dusk -> Ember Surge -> Ember Eclipse) with Fog/Darkness Relief support.
+    const cmpMood = session.config.campaign ? chapterById(session.config.campaign.chapterId).phaseMoodOverride : 'base';
     const wantPhase: RendererPhaseMood =
-      bossPhase === 3
+      bossPhase === 3 || (raidView?.stage === 'boss' && cmpMood === 'emberEclipse')
         ? 'emberEclipse'
-        : bossPhase === 2 || emberSurgeActive || Boolean(session.objective?.overtime)
+        : bossPhase === 2 || emberSurgeActive || Boolean(session.objective?.overtime) || (raidView?.stage === 'boss' && cmpMood === 'emberSurge')
           ? 'emberSurge'
           : 'base';
     const wantBlend = wantPhase === 'base' ? 0 : 1;
@@ -4023,6 +4024,12 @@ const start = async (): Promise<void> => {
   await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
+  const syncCampaignBadges = (): void => {
+    const counts = campaignStore.badgeCounts();
+    menu.setCampaignBadges(counts.campaign, counts.forge);
+  };
+  campaignStore.onChange(syncCampaignBadges);
+  syncCampaignBadges();
   const startSave = campaignStore.get();
   const startLv = campaignStore.level();
   const lastCh = chapterById(startSave.lastChapterId);

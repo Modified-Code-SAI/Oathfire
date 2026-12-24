@@ -1,6 +1,7 @@
 // Browser-persisted Campaign progression store wrapping pure deterministic `src/sim/campaign`.
 
 import {
+  BOUNTY_BY_ID,
   type BountyMetric,
   type CampaignDifficulty,
   type CampaignPowerProfile,
@@ -11,7 +12,10 @@ import {
   type LevelProgress,
   MAX_MYTHIC_KEY,
   type PendingChest,
+  RELIC_SLOTS,
+  STAR_MILESTONES,
   type TalentId,
+  bestRelicInSlot,
   claimOathBounty,
   claimStarMilestone,
   cleanCampaignSave,
@@ -21,12 +25,15 @@ import {
   investTalent,
   levelFromXp,
   powerProfileOf,
+  rarityIndex,
   recordBountyProgress,
   respecTalents,
   salvageRelicItem,
   settleChapterVictory,
+  spentTalentPoints,
   temperRelic,
   totalCampaignStars,
+  totalTalentPointsForLevel,
   unsealPendingChest,
 } from '../../sim/campaign';
 import type { ComboRank } from '../../sim/campaign/combo';
@@ -190,5 +197,72 @@ export class CampaignStore {
     const { save, claimed } = claimStarMilestone(this.state, id);
     if (claimed) this.commit(save);
     return claimed;
+  }
+
+  /** Equips the strongest Relic across all 5 gear slots in a single click; returns number of slots upgraded. */
+  autoEquipBest(): number {
+    let cur = this.state;
+    let upgraded = 0;
+    for (const slot of RELIC_SLOTS) {
+      const best = bestRelicInSlot(cur, slot);
+      if (best && cur.equipped[slot] !== best.uid) {
+        cur = equipRelic(cur, best.uid);
+        upgraded++;
+      }
+    }
+    if (upgraded > 0) this.commit(cur);
+    return upgraded;
+  }
+
+  /** Melts all unequipped Common (and optionally Uncommon) relics into Ember Shards & Sunfire Ore in one stroke. */
+  salvageLowRarity(maxRarity: 'common' | 'uncommon' = 'common'): { count: number; shards: number; ore: number } {
+    const cap = rarityIndex(maxRarity);
+    const equippedIds = new Set(Object.values(this.state.equipped).filter(Boolean));
+    const targets = this.state.inventory.filter((item) => !equippedIds.has(item.uid) && rarityIndex(item.rarity) <= cap);
+    let cur = this.state;
+    let totalShards = 0;
+    let totalOre = 0;
+    let count = 0;
+    for (const item of targets) {
+      const res = salvageRelicItem(cur, item.uid);
+      if (res.shards > 0 || res.ore > 0) {
+        cur = res.save;
+        totalShards += res.shards;
+        totalOre += res.ore;
+        count++;
+      }
+    }
+    if (count > 0) this.commit(cur);
+    return { count, shards: totalShards, ore: totalOre };
+  }
+
+  /** Computes actionable notification badge counts for the top Campaign & Forge nav tabs. */
+  badgeCounts(): { campaign: number; forge: number } {
+    const s = this.state;
+    const stars = totalCampaignStars(s);
+    const readyBounties = s.bounties.filter((b) => {
+      const t = BOUNTY_BY_ID[b.templateId];
+      return t !== undefined && !b.claimed && b.progress >= t.target;
+    }).length;
+    const readyMilestones = STAR_MILESTONES.filter(
+      (ms) => stars >= ms.starsRequired && !s.claimedMilestones.includes(ms.id),
+    ).length;
+    const campaign = s.unopenedChests.length + readyBounties + readyMilestones;
+
+    const lv = levelFromXp(s.xp).level;
+    const freeTalents = Math.max(0, totalTalentPointsForLevel(lv) - spentTalentPoints(s.talents));
+    let betterGear = 0;
+    for (const slot of RELIC_SLOTS) {
+      const best = bestRelicInSlot(s, slot);
+      if (!best) continue;
+      const curUid = s.equipped[slot];
+      if (!curUid) {
+        betterGear++;
+        continue;
+      }
+      const curItem = s.inventory.find((i) => i.uid === curUid);
+      if (curItem && rarityIndex(best.rarity) > rarityIndex(curItem.rarity)) betterGear++;
+    }
+    return { campaign, forge: freeTalents + betterGear };
   }
 }

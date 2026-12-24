@@ -142,7 +142,13 @@ export const renderForgePage = (
       </div>
 
       <div class="forge-card">
-        <h3>Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5em;flex-wrap:wrap">
+          <h3 style="margin:0">Relic Vault (${save.inventory.length}) &amp; Forge Anvil</h3>
+          <div class="relic-btns">
+            <button type="button" class="mini-btn" data-auto-equip="true" title="Equip your strongest Relic in every slot">Auto-Equip Best</button>
+            <button type="button" class="mini-btn ghost" data-salvage-commons="true" title="Salvage all unequipped Common relics for Shards & Ore">Salvage Commons</button>
+          </div>
+        </div>
         <div class="vault-list">
           ${sortedVault
             .map((item) => {
@@ -346,5 +352,20 @@ export const renderForgePage = (
 
   container.querySelector<HTMLButtonElement>('[data-forge-chests]')?.addEventListener('click', () => {
     if (store.get().unopenedChests.length > 0) cb.onOpenChests();
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-auto-equip]')?.addEventListener('click', () => {
+    if (store.autoEquipBest() > 0) {
+      cb.onForgeSound?.('equip');
+      renderForgePage(container, store, cb);
+    }
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-salvage-commons]')?.addEventListener('click', () => {
+    const res = store.salvageLowRarity('common');
+    if (res.count > 0) {
+      cb.onForgeSound?.('salvage');
+      renderForgePage(container, store, cb);
+    }
   });
 };

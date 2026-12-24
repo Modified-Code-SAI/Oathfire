@@ -72,16 +72,20 @@ const CRUCIBLE_SITE: Site = {
     [-4.5, 86, Math.PI, 1, 6.2, 0],
     [4.5, 86, Math.PI, 1, 6.2, 0],
     [10, 86, Math.PI, 1, 6.2, 0],
-    // Inner south gatehouse courtyard banners framing the exit arches (inner wall face sits at z = +88.0)
+    // Inner south gatehouse courtyard banners framing both central and wing arches (inner face z = +88.0)
+    [-10.4, 88.2, 0, 0, 5.4, 0],
     [-5.8, 88.2, 0, 0, 5.4, 0],
     [5.8, 88.2, 0, 0, 5.4, 0],
+    [10.4, 88.2, 0, 0, 5.4, 0],
     [-10, -86, 0, 0, 6.2, 1],
     [-4.5, -86, 0, 0, 6.2, 1],
     [4.5, -86, 0, 0, 6.2, 1],
     [10, -86, 0, 0, 6.2, 1],
     // Inner north gatehouse courtyard banners
+    [-10.4, -88.2, Math.PI, 1, 5.4, 1],
     [-5.8, -88.2, Math.PI, 1, 5.4, 1],
     [5.8, -88.2, Math.PI, 1, 5.4, 1],
+    [10.4, -88.2, Math.PI, 1, 5.4, 1],
   ],
   houses: [],
   trees: [],
@@ -2295,25 +2299,44 @@ export const buildRealWorld = (
   matchGroup.visible = false;
   group.add(matchGroup);
 
-  // Ornate volcanic fire-sconce braziers inside The Ashen Crucible gatehouses so both spawn courtyards
-  // radiate warm flickering hearth firelight against cool volcanic twilight.
-  if (map.id === 'crucible') {
-    const sconceMetal = new THREE.MeshStandardMaterial({ color: 0x3b2c26, metalness: 0.72, roughness: 0.38 });
+  // Ornate volcanic fire-sconce braziers inside The Ashen Crucible gatehouses AND twilight abbey
+  // cloister sconces on Bellgarth so dark/dusk interiors radiate warm flickering hearth firelight.
+  const sconceFloorY = new Map<number, number>();
+  if (map.id === 'crucible' || map.id === 'bellgarth') {
+    const sconceMetal = new THREE.MeshStandardMaterial({
+      color: map.id === 'bellgarth' ? 0x5c4632 : 0x3b2c26,
+      metalness: 0.74,
+      roughness: 0.36,
+    });
     const sconceCupGeo = new THREE.CylinderGeometry(0.46, 0.24, 0.42, 8);
     const sconceBracketGeo = new THREE.BoxGeometry(0.22, 0.28, 0.65);
-    for (const sz of [-1, 1] as const) {
-      for (const sx of [-1, 1] as const) {
-        const bx = sx * 3.85;
-        const bz = sz * 88.55;
-        const by = 2.65;
-        const cup = new THREE.Mesh(sconceCupGeo, sconceMetal);
-        cup.position.set(bx, by, bz);
-        cup.castShadow = true;
-        const bracket = new THREE.Mesh(sconceBracketGeo, sconceMetal);
-        bracket.position.set(bx, by - 0.14, bz - sz * 0.34);
-        group.add(cup, bracket);
-        bowlFires.push({ x: bx, y: by + 0.16, z: bz, width: 0.44, height: 1.05, bed: 0.35 });
-        flamePoints.push(V(bx, by + 0.5, bz));
+    const addSconce = (bx: number, by: number, bz: number, backDx: number, backDz: number, floorY: number, flameH = 1.05): void => {
+      const cup = new THREE.Mesh(sconceCupGeo, sconceMetal);
+      cup.position.set(bx, by, bz);
+      cup.castShadow = true;
+      const bracket = new THREE.Mesh(sconceBracketGeo, sconceMetal);
+      bracket.position.set(bx + backDx, by - 0.14, bz + backDz);
+      if (Math.abs(backDx) > Math.abs(backDz)) bracket.rotation.y = Math.PI / 2;
+      group.add(cup, bracket);
+      const idx = bowlFires.length;
+      bowlFires.push({ x: bx, y: by + 0.16, z: bz, width: 0.42, height: flameH, bed: 0.35 });
+      sconceFloorY.set(idx, floorY + 0.04);
+      flamePoints.push(V(bx, by + 0.5, bz));
+    };
+
+    if (map.id === 'crucible') {
+      for (const sz of [-1, 1] as const) {
+        for (const bx of [-9.4, -3.85, 3.85, 9.4] as const) {
+          addSconce(bx, 2.65, sz * 88.55, 0, -sz * 0.34, 0, 1.08);
+        }
+      }
+    } else if (map.id === 'bellgarth') {
+      // Eight warm candlelight wall sconces ringing Bellgarth's twilight hilltop cloister court (TOP = 6.0 m).
+      for (const s of [-1, 1] as const) {
+        addSconce(s * 6.55, 8.2, -3.5, s * 0.3, 0, 6.0, 0.88);
+        addSconce(s * 6.55, 8.2, 3.5, s * 0.3, 0, 6.0, 0.88);
+        addSconce(-3.5, 8.2, s * 6.55, 0, s * 0.3, 6.0, 0.88);
+        addSconce(3.5, 8.2, s * 6.55, 0, s * 0.3, 6.0, 0.88);
       }
     }
   }
@@ -2338,7 +2361,8 @@ export const buildRealWorld = (
     const hp = new THREE.Vector3();
     bowlFires.forEach((spot, i) => {
       const radius = (4.0 + spot.width * 2.2) * (0.85 + 0.3 * poolPower);
-      hp.set(spot.x, Math.max(0.04, spot.y - 0.52), spot.z);
+      const haloY = sconceFloorY.get(i) ?? Math.max(0.04, spot.y - 0.52);
+      hp.set(spot.x, haloY, spot.z);
       hs.set(radius, 1, radius);
       hm.compose(hp, hq, hs);
       halos.setMatrixAt(i, hm);

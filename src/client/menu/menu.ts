@@ -121,6 +121,8 @@ export class Menu {
   readonly codex: CodexView;
   private readonly codexBadgeEl: HTMLElement;
   private readonly codexDotEl: HTMLElement;
+  private readonly cmpBadgeEl: HTMLElement;
+  private readonly forgeBadgeEl: HTMLElement;
   private codexRaidStats: Pick<CodexProgress, 'raidCoopClears' | 'raidPvpveClears' | 'highestBossPhase'> = {};
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
@@ -260,8 +262,10 @@ export class Menu {
     this.mapsRow = q('.maps-block');
     this.raidRow = q('.raid-block');
     this.levelsRow = q('.levels-block');
-    this.codexBadgeEl = q('.m-codex-badge');
+    this.codexBadgeEl = q('.m-codex-badge:not(.m-cmp-badge):not(.m-forge-badge)');
     this.codexDotEl = q('.blade-codex-dot');
+    this.cmpBadgeEl = q('.m-cmp-badge');
+    this.forgeBadgeEl = q('.m-forge-badge');
     this.codex = new CodexView(this.el, {
       progress: this.buildCodexProgress(),
       onBadgeChange: (count) => this.showCodexBadge(count),
@@ -896,6 +900,12 @@ export class Menu {
   private showCodexBadge(count: number): void {
     this.codexBadgeEl.textContent = count > 0 ? String(count) : '';
     this.codexDotEl.classList.toggle('hidden', count <= 0);
+  }
+
+  /** Updates the golden action badges on the Campaign and Forge nav tabs. */
+  setCampaignBadges(campaignCount: number, forgeCount: number): void {
+    this.cmpBadgeEl.textContent = campaignCount > 0 ? String(campaignCount) : '';
+    this.forgeBadgeEl.textContent = forgeCount > 0 ? String(forgeCount) : '';
   }
 
   /** Takes the menu away: play goes on. */
