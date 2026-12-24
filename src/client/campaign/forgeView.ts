@@ -532,10 +532,10 @@ export const renderForgePage = (
   container.innerHTML = `
     <div class="cmp-head">
       <div class="cmp-lv-wrap">
-        <div class="cmp-lv-seal">${lv.level}</div>
+        <div class="cmp-lv-seal${lv.maxLevel ? ' ascended' : ''}" title="${lv.maxLevel ? `Sovereign Ascension ★${lv.ascensionRank}` : 'Campaign Level'}">${lv.maxLevel && lv.ascensionRank > 0 ? `★${lv.ascensionRank}` : lv.level}</div>
         <div class="cmp-xp-col">
-          <div class="cmp-xp-row"><span>Hearth Forge</span><em>Power ${power.powerScore}</em></div>
-          <div class="cmp-xp-track"><i style="width:${Math.round(lv.fraction * 100)}%"></i></div>
+          <div class="cmp-xp-row"><span>Hearth Forge${lv.maxLevel && lv.ascensionRank > 0 ? ` · Asc ★${lv.ascensionRank}` : ''}</span><em>Power ${power.powerScore}</em></div>
+          <div class="cmp-xp-track${lv.maxLevel ? ' ascended' : ''}"><i style="width:${Math.round((lv.maxLevel ? lv.ascensionFraction : lv.fraction) * 100)}%"></i></div>
         </div>
       </div>
       <div class="cmp-currencies">

@@ -76,6 +76,15 @@
   box-shadow: 0 0 0 2px #f2c160, 0 0 0 4px #0d0a12, 0 0 18px rgba(255, 136, 48, 0.45);
   font-variant-numeric: tabular-nums;
 }
+.cmp-lv-seal.ascended {
+  font-size: 0.96em;
+  background: radial-gradient(circle at 32% 28%, #ffdf74, #c43d6b 58%, #3c1028);
+  box-shadow: 0 0 0 2px #ffe078, 0 0 0 4px #0d0a12, 0 0 22px rgba(255, 96, 148, 0.58);
+}
+.cmp-xp-track.ascended i {
+  background: linear-gradient(90deg, #ff4874, #ffbe4e, #fff4c6);
+  box-shadow: 0 0 12px rgba(255, 114, 152, 0.72);
+}
 
 .cmp-xp-col {
   display: grid;

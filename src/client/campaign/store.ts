@@ -207,15 +207,24 @@ export class CampaignStore {
   }
 
   /** Grants mid-battle 3D loot drops (Ember Shards, Sunfire Ore, small XP) immediately. */
-  awardFieldDrop(shards: number, ore: number, xp = 0): { leveledUp: boolean; newLevel: number } {
-    const beforeLv = levelFromXp(this.state.xp).level;
+  awardFieldDrop(
+    shards: number,
+    ore: number,
+    xp = 0,
+  ): { leveledUp: boolean; newLevel: number; ascended: boolean; ascensionRank: number } {
+    const before = levelFromXp(this.state.xp);
     const next = cleanCampaignSave(this.state);
     next.shards += Math.max(0, Math.floor(shards));
     next.ore += Math.max(0, Math.floor(ore));
     next.xp += Math.max(0, Math.floor(xp));
-    const afterLv = levelFromXp(next.xp).level;
+    const after = levelFromXp(next.xp);
     this.commit(next);
-    return { leveledUp: afterLv > beforeLv, newLevel: afterLv };
+    return {
+      leveledUp: after.level > before.level,
+      newLevel: after.level,
+      ascended: after.ascensionRank > before.ascensionRank,
+      ascensionRank: after.ascensionRank,
+    };
   }
 
   openChest(chestId: string): ChestOpenResult | null {

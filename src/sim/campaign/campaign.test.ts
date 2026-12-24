@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH_MAPS, RAID_MAPS } from '../maps';
 import {
+  ASCENSION_XP_STEP,
   CAMPAIGN_ACTS,
   CAMPAIGN_CHAPTERS,
   COMBO_RANKS,
@@ -45,6 +46,7 @@ import {
   temperRelicMax,
   toggleRelicLock,
   totalCampaignStars,
+  totalXpForLevel,
   unsealPendingChest,
   xpForLevel,
 } from './index';
@@ -373,5 +375,19 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     expect(stars3.stars).toBe(3);
     const stars1 = evaluateMissionStars({ elapsedSec: 500, parSec: 260, falls: 5, peakRank: 'C' });
     expect(stars1.stars).toBe(1);
+
+    // Sovereign Ascension Paragon scaling past Level 50
+    const capXp = totalXpForLevel(MAX_CAMPAIGN_LEVEL);
+    const ascProg = levelFromXp(capXp + ASCENSION_XP_STEP * 3 + 4500);
+    expect(ascProg.level).toBe(MAX_CAMPAIGN_LEVEL);
+    expect(ascProg.maxLevel).toBe(true);
+    expect(ascProg.ascensionRank).toBe(3);
+    expect(ascProg.ascensionIntoRank).toBe(4500);
+    const basePwr = computeCampaignPower(MAX_CAMPAIGN_LEVEL, {}, {}, 1, 0);
+    const ascPwr = computeCampaignPower(MAX_CAMPAIGN_LEVEL, {}, {}, 1, 5);
+    expect(ascPwr.ascensionRank).toBe(5);
+    expect(ascPwr.powerScore).toBeGreaterThan(basePwr.powerScore);
+    expect(ascPwr.maxHpBonus).toBe(basePwr.maxHpBonus + 125);
+    expect(ascPwr.shardBonus).toBeCloseTo(0.1, 4);
   });
 });

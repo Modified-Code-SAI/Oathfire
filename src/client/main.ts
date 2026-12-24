@@ -1669,7 +1669,7 @@ const start = async (): Promise<void> => {
     if (config.campaign) {
       const ch = chapterById(config.campaign.chapterId);
       const lv = campaignStore.level();
-      campaignHud.setProgress(lv.level, lv.fraction, config.campaign.power.powerScore);
+      campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, config.campaign.power.powerScore, lv.ascensionRank);
       campaignHud.queueTransmission(ch.transmissions.onStart, true);
       // Spawn 2 discoverable Hidden Golden Oath Caches on scenic side-flanks of the realm (omitted in Boss Rush)!
       if (!config.campaign.bossRush) {
@@ -3944,7 +3944,7 @@ const start = async (): Promise<void> => {
         const xpGain = Math.round(drop.amount * (drop.kind === 'chest' ? 0.85 : 0.45));
         const res = campaignStore.awardFieldDrop(addShards, addOre, xpGain);
         const lv = campaignStore.level();
-        campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power(settings.hero).powerScore);
+        campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, campaignStore.power(settings.hero).powerScore, lv.ascensionRank);
         campaignHud.showLootToast(drop.label, drop.rarity);
         if (drop.kind === 'chest') {
           if (drop.label.includes('Cache')) campaignCachesFound = Math.min(2, campaignCachesFound + 1);
@@ -3962,6 +3962,10 @@ const start = async (): Promise<void> => {
         if (res.leveledUp) {
           campaignHud.showLevelUp(res.newLevel, 1);
           burst(0xffcf5c, 0.55);
+          dopamineAudio.playLevelUp();
+        } else if (res.ascended) {
+          campaignHud.showAscensionUp(res.ascensionRank);
+          burst(0xff72b8, 0.65);
           dopamineAudio.playLevelUp();
         }
       }
@@ -4055,7 +4059,7 @@ const start = async (): Promise<void> => {
       combo.step(worldDt);
       campaignHud.setCombo(combo.snapshot());
       const lv = campaignStore.level();
-      campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power(settings.hero).powerScore);
+      campaignHud.setProgress(lv.level, lv.maxLevel ? lv.ascensionFraction : lv.fraction, campaignStore.power(settings.hero).powerScore, lv.ascensionRank);
       if (session.config.campaign && raidView) {
         const cmp = session.config.campaign;
         const ch = chapterById(cmp.chapterId);
@@ -4452,14 +4456,18 @@ const start = async (): Promise<void> => {
     const ch = chapterById(s.lastChapterId);
     const stars = totalCampaignStars(s);
     const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);
-    const cta = hasProg ? `Continue Ch ${ch.index} · Lv ${lv.level}` : 'Enter Chronicles Campaign';
+    const cta = hasProg
+      ? lv.ascensionRank > 0
+        ? `Continue Ch ${ch.index} · Asc ★${lv.ascensionRank}`
+        : `Continue Ch ${ch.index} · Lv ${lv.level}`
+      : 'Enter Chronicles Campaign';
     if (hasProg) {
       const saga = campaignStore.saga();
       const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
       const actRoman = ROMAN[Math.max(0, Math.min(5, ch.act - 1))] ?? String(ch.act);
       const parts = [
         saga.sovereignSlain ? `★ Sovereign Victor · Saga ${saga.percent}%` : `Act ${actRoman} · ${ch.realmName}`,
-        `Lv ${lv.level}`,
+        lv.ascensionRank > 0 ? `Lv ${lv.level} · Asc ★${lv.ascensionRank}` : `Lv ${lv.level}`,
         `Power ${pw.powerScore}`,
         `${stars}/36 ★`,
       ];

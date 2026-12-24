@@ -243,8 +243,8 @@ export class CampaignHudOverlay {
     }
   }
 
-  setProgress(level: number, xpFraction: number, powerScore: number): void {
-    this.xpLevelEl.textContent = `LV ${level}`;
+  setProgress(level: number, xpFraction: number, powerScore: number, ascensionRank = 0): void {
+    this.xpLevelEl.textContent = ascensionRank > 0 ? `LV ${level} · ASC ★${ascensionRank}` : `LV ${level}`;
     this.xpPowerEl.textContent = `PWR ${powerScore}`;
     this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;
   }
@@ -405,6 +405,13 @@ export class CampaignHudOverlay {
     this.levelupTimer = 3.4;
   }
 
+  showAscensionUp(ascensionRank: number): void {
+    this.levelupTitleEl.textContent = `ASCENSION ★${ascensionRank} REACHED!`;
+    this.levelupSubEl.textContent = `SOVEREIGN PARAGON · +1% POWER · +25 HP · +2% SHARD LUCK`;
+    this.levelupEl.classList.add('on');
+    this.levelupTimer = 3.8;
+  }
+
   /** Dramatic non-blocking Souls/Hades-style Boss Entrance Title Card on Boss arrival. */
   showBossEntrance(name: string, title: string, entranceLine: string, accentHex = 0xff7b28): void {
     this.bossIntroEl.style.setProperty('--bi-accent', `#${accentHex.toString(16).padStart(6, '0')}`);
@@ -522,6 +529,9 @@ export class CampaignHudOverlay {
     const parMedal = report?.elapsedSec !== undefined ? evaluateParMedal(report.elapsedSec, ch.starParSec) : null;
     if (parMedal) {
       milestones.push(`<span class="v-badge ${parMedal === 'gold' ? 'gold' : 'ember'}">&#9733; ${parMedal.toUpperCase()} PAR SPEEDRUN!</span>`);
+    }
+    if (outcome.xpAward.ascensionsGained > 0) {
+      milestones.push(`<span class="v-badge mythic">&#9733; Sovereign Ascension &rarr; ★${outcome.xpAward.newAscensionRank}</span>`);
     }
     if (outcome.firstClear) milestones.push('<span class="v-badge gold">&#9733; First Clear Bonus &middot; Guaranteed Boss Trophy</span>');
     if (outcome.unlockedNextChapterId) {

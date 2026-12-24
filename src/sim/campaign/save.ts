@@ -210,9 +210,9 @@ export const equippedRelicMap = (save: CampaignSave): Partial<Record<RelicSlot, 
 };
 
 export const powerProfileOf = (save: CampaignSave, heroId?: string) => {
-  const lv = levelFromXp(save.xp).level;
+  const prog = levelFromXp(save.xp);
   const masteryRank = heroId ? heroMasteryOf(save, heroId).rank : 1;
-  return computeCampaignPower(lv, save.talents, equippedRelicMap(save), masteryRank);
+  return computeCampaignPower(prog.level, save.talents, equippedRelicMap(save), masteryRank, prog.ascensionRank);
 };
 
 export interface ChapterClearOutcome {

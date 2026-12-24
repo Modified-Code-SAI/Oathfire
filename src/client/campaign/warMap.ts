@@ -193,10 +193,10 @@ export const renderWarMapPage = (
   container.innerHTML = `
     <div class="cmp-head">
       <div class="cmp-lv-wrap">
-        <div class="cmp-lv-seal" title="Campaign Level">${lv.level}</div>
+        <div class="cmp-lv-seal${lv.maxLevel ? ' ascended' : ''}" title="${lv.maxLevel ? `Sovereign Ascension ★${lv.ascensionRank} (+${Math.min(40, lv.ascensionRank)}% PWR, +${Math.min(40, lv.ascensionRank) * 25} HP, +${Math.min(40, lv.ascensionRank) * 2}% Shards)` : 'Campaign Level'}">${lv.maxLevel && lv.ascensionRank > 0 ? `★${lv.ascensionRank}` : lv.level}</div>
         <div class="cmp-xp-col">
-          <div class="cmp-xp-row"><span>Campaign Lv ${lv.level}</span><em>${lv.maxLevel ? 'MAX' : `${lv.intoLevel}/${lv.neededForNext} XP`}</em></div>
-          <div class="cmp-xp-track"><i style="width:${Math.round(lv.fraction * 100)}%"></i></div>
+          <div class="cmp-xp-row"><span>${lv.maxLevel ? `Ascension ★${lv.ascensionRank}` : `Campaign Lv ${lv.level}`}</span><em>${lv.maxLevel ? `${lv.ascensionIntoRank.toLocaleString()}/${lv.ascensionNeeded.toLocaleString()} XP` : `${lv.intoLevel}/${lv.neededForNext} XP`}</em></div>
+          <div class="cmp-xp-track${lv.maxLevel ? ' ascended' : ''}"><i style="width:${Math.round((lv.maxLevel ? lv.ascensionFraction : lv.fraction) * 100)}%"></i></div>
         </div>
       </div>
       <div class="cmp-currencies">

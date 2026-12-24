@@ -8,6 +8,8 @@ import type { RelicItem, RelicSetId, RelicSlot } from './relics';
 import { RELIC_SETS, relicStatsAtLevel } from './relics';
 
 export const MAX_CAMPAIGN_LEVEL = 50;
+export const ASCENSION_XP_STEP = 12_000;
+export const MAX_ASCENSION_STAT_RANKS = 40;
 export const ARMOR_EHP_K = 100;
 
 /** Polynomial XP required to advance from level `L` to `L + 1` (Lv 2 inside 2-4 min). */
@@ -31,6 +33,11 @@ export interface LevelProgress {
   readonly neededForNext: number;
   readonly fraction: number;
   readonly maxLevel: boolean;
+  /** Infinite Sovereign Ascension Paragon rank earned past Level 50 (every 12,000 overflow XP). */
+  readonly ascensionRank: number;
+  readonly ascensionIntoRank: number;
+  readonly ascensionNeeded: number;
+  readonly ascensionFraction: number;
 }
 
 export const levelFromXp = (totalXp: number): LevelProgress => {
@@ -47,12 +54,18 @@ export const levelFromXp = (totalXp: number): LevelProgress => {
         neededForNext: need,
         fraction: remaining / need,
         maxLevel: false,
+        ascensionRank: 0,
+        ascensionIntoRank: 0,
+        ascensionNeeded: ASCENSION_XP_STEP,
+        ascensionFraction: 0,
       };
     }
     remaining -= need;
     level++;
   }
   const capNeed = xpForLevel(MAX_CAMPAIGN_LEVEL);
+  const ascensionRank = Math.floor(remaining / ASCENSION_XP_STEP);
+  const ascensionIntoRank = remaining % ASCENSION_XP_STEP;
   return {
     level: MAX_CAMPAIGN_LEVEL,
     totalXp: safeXp,
@@ -60,6 +73,10 @@ export const levelFromXp = (totalXp: number): LevelProgress => {
     neededForNext: capNeed,
     fraction: 1,
     maxLevel: true,
+    ascensionRank,
+    ascensionIntoRank,
+    ascensionNeeded: ASCENSION_XP_STEP,
+    ascensionFraction: ascensionIntoRank / ASCENSION_XP_STEP,
   };
 };
 
@@ -68,6 +85,8 @@ export interface XpAwardResult {
   readonly newLevel: number;
   readonly levelsGained: number;
   readonly talentPointsGained: number;
+  readonly ascensionsGained: number;
+  readonly newAscensionRank: number;
   readonly xpAdded: number;
   readonly after: LevelProgress;
 }
@@ -77,11 +96,14 @@ export const awardCampaignXp = (currentXp: number, deltaXp: number): XpAwardResu
   const before = levelFromXp(currentXp);
   const after = levelFromXp(before.totalXp + add);
   const levelsGained = Math.max(0, after.level - before.level);
+  const ascensionsGained = Math.max(0, after.ascensionRank - before.ascensionRank);
   return {
     prevLevel: before.level,
     newLevel: after.level,
     levelsGained,
     talentPointsGained: levelsGained,
+    ascensionsGained,
+    newAscensionRank: after.ascensionRank,
     xpAdded: add,
     after,
   };
@@ -334,6 +356,7 @@ export const canInvestTalent = (
 
 export interface CampaignPowerProfile {
   readonly level: number;
+  readonly ascensionRank: number;
   readonly powerScore: number;
   readonly maxHpBonus: number;
   readonly armor: number;
@@ -378,15 +401,18 @@ export const computeCampaignPower = (
   talents: Partial<Record<TalentId, number>>,
   equipped: Partial<Record<RelicSlot, RelicItem | null | undefined>>,
   heroMasteryRank = 1,
+  ascensionRank = 0,
 ): CampaignPowerProfile => {
   const lv = Math.max(1, Math.min(MAX_CAMPAIGN_LEVEL, Math.floor(level)));
   const masteryRanksAboveOne = Math.max(0, Math.min(9, Math.floor(heroMasteryRank) - 1));
+  const ascRank = Number.isFinite(ascensionRank) && ascensionRank > 0 ? Math.floor(ascensionRank) : 0;
+  const ascStatRanks = Math.min(MAX_ASCENSION_STAT_RANKS, ascRank);
   const r = (id: TalentId): number => Math.max(0, Math.min(3, Math.floor(talents[id] ?? 0)));
 
-  // Baseline level scaling + Per-Hero Campaign Mastery bonus (+2% Power & +25 Max HP per Rank above 1)
-  let maxHpBonus = (lv - 1) * 32 + masteryRanksAboveOne * 25;
+  // Baseline level scaling + Per-Hero Mastery (+2% PWR, +25 HP/rk) + Sovereign Ascension (+1% PWR, +25 HP, +2% Shards/rk)
+  let maxHpBonus = (lv - 1) * 32 + masteryRanksAboveOne * 25 + ascStatRanks * 25;
   let armor = (lv - 1) * 2.2;
-  let powerBonus = (lv - 1) * 0.022 + masteryRanksAboveOne * 0.02;
+  let powerBonus = (lv - 1) * 0.022 + masteryRanksAboveOne * 0.02 + ascStatRanks * 0.01;
   let staggerBonus = (lv - 1) * 0.01;
   let executeBonus = 0;
   let critChance = 0.05;
@@ -398,7 +424,7 @@ export const computeCampaignPower = (
   let detonationRefund = 0;
   let ultChargeRate = 1.0;
   let startingUlt = 0;
-  let shardBonus = 0;
+  let shardBonus = ascStatRanks * 0.02;
   let rarityLuck = 0;
   let cheatDeathHpRatio = 0;
 
@@ -488,6 +514,7 @@ export const computeCampaignPower = (
 
   return {
     level: lv,
+    ascensionRank: ascRank,
     powerScore,
     maxHpBonus: Math.round(maxHpBonus),
     armor: Math.round(armor),

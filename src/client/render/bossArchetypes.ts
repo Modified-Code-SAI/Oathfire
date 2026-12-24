@@ -466,21 +466,22 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
 
   const { legLeft, legRight } = buildHeavyLegs(ctx, bodyPivot, p, 1.66, 0.58);
 
-  // Massive Riveted Iron Furnace-Barrel Torso + Glowing Belly Grate (smooth 16-seg forged steel)
+  // Massive Riveted Iron Furnace-Barrel Torso + Diagonal Forged-Chain Sash + Glowing Belly Grate (smooth 16-seg steel)
   part(ctx, bodyPivot, new THREE.CylinderGeometry(1.1, 0.86, 1.38, 16), p.armor, 'furnace_belly', [0, 0.8, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(1.0, 0.09, 10, 24), p.trim, 'boiler_band_top', [0, 1.24, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.92, 0.09, 10, 24), p.trim, 'boiler_band_bot', [0, 0.36, 0], [Math.PI / 2, 0, 0]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.CylinderGeometry(0.46, 0.42, 0.62, 12), p.core, 'belly_furnace', [0, 0.82, 0.68], [0, 0, 0], [1, 1, 0.45], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(1.08, 0.052, 8, 28), p.trim, 'forge_chain_sash', [0, 0.82, 0], [Math.PI / 2 - 0.56, 0.38, 0]);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.CylinderGeometry(0.46, 0.42, 0.62, 14), p.core, 'belly_furnace', [0, 0.82, 0.68], [0, 0, 0], [1, 1, 0.45], true);
   for (const bx of [-0.24, 0, 0.24]) {
     part(ctx, bodyPivot, new THREE.BoxGeometry(0.07, 0.68, 0.1), p.dark, `grate_bar_${bx}`, [bx, 0.82, 0.92]);
   }
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.055, 8, 24), p.rune, 'furnace_rim', [0, 0.82, 0.88], [0, 0, 0], [1, 1, 1], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.055, 10, 24), p.rune, 'furnace_rim', [0, 0.82, 0.88], [0, 0, 0], [1, 1, 1], true);
 
   // Twin Towering Belching Slag-Chimney Stacks rising from the back!
   for (const side of [-1, 1] as const) {
-    part(ctx, bodyPivot, new THREE.CylinderGeometry(0.24, 0.34, 1.55, 12), p.armor, `chimney_stack_${side}`, [side * 0.64, 1.68, -0.54], [-0.22, 0, side * -0.18]);
-    part(ctx, bodyPivot, new THREE.TorusGeometry(0.26, 0.06, 8, 18), p.trim, `chimney_rim_${side}`, [side * 0.78, 2.42, -0.72], [Math.PI / 2 - 0.22, side * 0.18, 0]);
-    part(ctx, bodyPivot, new THREE.ConeGeometry(0.22, 0.62, 10), p.core, `chimney_plume_${side}`, [side * 0.82, 2.72, -0.78], [-0.22, 0, side * -0.18], [1, 1, 1], true);
+    part(ctx, bodyPivot, new THREE.CylinderGeometry(0.24, 0.34, 1.55, 14), p.armor, `chimney_stack_${side}`, [side * 0.64, 1.68, -0.54], [-0.22, 0, side * -0.18]);
+    part(ctx, bodyPivot, new THREE.TorusGeometry(0.26, 0.06, 10, 20), p.trim, `chimney_rim_${side}`, [side * 0.78, 2.42, -0.72], [Math.PI / 2 - 0.22, side * 0.18, 0]);
+    part(ctx, bodyPivot, new THREE.ConeGeometry(0.22, 0.62, 12), p.core, `chimney_plume_${side}`, [side * 0.82, 2.72, -0.78], [-0.22, 0, side * -0.18], [1, 1, 1], true);
   }
   // Heavy Smith's Apron
   part(ctx, bodyPivot, shieldPlate(1.02, 1.08, 0.1), p.cloth, 'forge_apron', [0, -0.32, 0.56], [0.1, 0, 0]);
@@ -490,21 +491,25 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
   headPivot.name = 'head_pivot';
   headPivot.position.set(0, 1.48, 0.22);
   bodyPivot.add(headPivot);
-  part(ctx, headPivot, new THREE.CylinderGeometry(0.29, 0.34, 0.54, 12), p.armor, 'iron_mask', [0, 0.24, 0]);
-  part(ctx, headPivot, new THREE.SphereGeometry(0.3, 12, 8), p.trim, 'mask_dome', [0, 0.48, 0], [0, 0, 0], [1.0, 0.58, 1.0]);
+  part(ctx, headPivot, new THREE.CylinderGeometry(0.29, 0.34, 0.54, 14), p.armor, 'iron_mask', [0, 0.24, 0]);
+  part(ctx, headPivot, new THREE.SphereGeometry(0.3, 14, 10), p.trim, 'mask_dome', [0, 0.48, 0], [0, 0, 0], [1.0, 0.58, 1.0]);
   part(ctx, headPivot, new THREE.BoxGeometry(0.42, 0.065, 0.08), p.core, 'mask_slit_1', [0, 0.3, 0.31], [0, 0, 0], [1, 1, 1], true);
   part(ctx, headPivot, new THREE.BoxGeometry(0.32, 0.045, 0.08), p.rune, 'mask_slit_2', [0, 0.18, 0.31], [0, 0, 0], [1, 1, 1], true);
 
-  // Colossal Piston-Gauntlet Arms + Titanic Molten Anvil-Maul
+  // Colossal Piston-Gauntlet Arms with Riveted Brass Shoulder Bands, Slag Vents & Knuckle Spikes + Titanic Anvil-Maul
   const makeArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
     arm.position.set(side * 1.28, 1.24, 0);
     bodyPivot.add(arm);
-    part(ctx, arm, new THREE.CylinderGeometry(0.48, 0.44, 0.58, 14), p.armor, 'shoulder_drum', [side * 0.1, 0.14, 0], [0, 0, Math.PI / 2]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.48, 0.44, 0.6, 16), p.armor, 'shoulder_drum', [side * 0.1, 0.14, 0], [0, 0, Math.PI / 2]);
+    part(ctx, arm, new THREE.TorusGeometry(0.47, 0.052, 8, 20), p.trim, 'shoulder_drum_band', [side * 0.34, 0.14, 0], [0, Math.PI / 2, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.18, 10, 8), p.core, 'shoulder_slag_vent', [side * 0.42, 0.14, 0], [0, 0, 0], [0.5, 1.0, 1.0], true);
     part(ctx, arm, new THREE.CylinderGeometry(0.32, 0.28, 0.72, 12), p.dark, 'upper_arm', [side * 0.14, -0.36, 0]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.3, 0.36, 0.74, 12), p.armor, 'forearm', [side * 0.16, -1.04, 0.08], [-0.14, 0, 0]);
-    part(ctx, arm, new THREE.BoxGeometry(0.42, 0.42, 0.44), p.trim, 'forge_fist', [side * 0.16, -1.5, 0.14]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.3, 0.36, 0.74, 14), p.armor, 'forearm', [side * 0.16, -1.04, 0.08], [-0.14, 0, 0]);
+    part(ctx, arm, new THREE.TorusGeometry(0.34, 0.045, 8, 18), p.core, 'forearm_furnace_ring', [side * 0.16, -1.24, 0.12], [Math.PI / 2 - 0.14, 0, 0], [1, 1, 1], true);
+    part(ctx, arm, new THREE.SphereGeometry(0.28, 12, 10), p.trim, 'forge_fist', [side * 0.16, -1.52, 0.14], [0, 0, 0], [1.05, 0.96, 1.1]);
+    part(ctx, arm, new THREE.ConeGeometry(0.08, 0.28, 8), p.trim, 'knuckle_spur', [side * 0.16, -1.54, 0.44], [Math.PI / 2, 0, 0]);
     return arm;
   };
   const armLeft = makeArm(-1);
@@ -515,13 +520,13 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
   weaponPivot.position.set(0.16, -1.54, 0.22);
   weaponPivot.rotation.set(Math.PI * 0.42, 0, -0.06);
   armRight.add(weaponPivot);
-  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.09, 0.1, 3.0, 7), p.dark, 'maul_haft', [0, 0.92, 0]);
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.09, 0.1, 3.05, 12), p.dark, 'maul_haft', [0, 0.92, 0]);
   // Colossal Beveled Octagonal Anvil Head with forged brass straps & molten slag core
   part(ctx, weaponPivot, shieldPlate(1.58, 0.86, 0.68), p.armor, 'anvil_head', [0, 2.28, 0], [0, 0, Math.PI / 2]);
-  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.46, 0.46, 1.46, 8), p.trim, 'anvil_straps', [0, 2.28, 0], [0, 0, Math.PI / 2], [0.92, 1, 0.92]);
-  part(ctx, weaponPivot, new THREE.ConeGeometry(0.38, 0.72, 6), p.trim, 'anvil_horn', [0.98, 2.32, 0], [0, 0, -Math.PI / 2]);
-  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 8, 16), p.core, 'anvil_slag_ring_l', [-0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
-  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 8, 16), p.core, 'anvil_slag_ring_r', [0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.46, 0.46, 1.46, 12), p.trim, 'anvil_straps', [0, 2.28, 0], [0, 0, Math.PI / 2], [0.92, 1, 0.92]);
+  part(ctx, weaponPivot, new THREE.ConeGeometry(0.38, 0.74, 12), p.trim, 'anvil_horn', [0.98, 2.32, 0], [0, 0, -Math.PI / 2]);
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 10, 20), p.core, 'anvil_slag_ring_l', [-0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 10, 20), p.core, 'anvil_slag_ring_r', [0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
   part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.28, 0), p.core, 'anvil_heart', [0, 2.28, 0.4], [0, 0, 0], [1.4, 0.8, 0.45], true);
 
   return {
