@@ -2667,6 +2667,8 @@ const start = async (): Promise<void> => {
     if (!online && session.config.campaign && outcome === 'won') {
       const cmp = session.config.campaign;
       const snap = combo.snapshot();
+      const beforeMastery = campaignStore.heroMastery(session.me.hero);
+      const beforeMythicKey = campaignStore.get().mythicKeyUnlocked;
       const settled = campaignStore.settleVictory({
         chapterId: cmp.chapterId,
         difficulty: cmp.difficulty,
@@ -2677,6 +2679,8 @@ const start = async (): Promise<void> => {
         peakComboCount: snap.peakCount,
         heroId: session.me.hero,
       });
+      const afterMastery = campaignStore.heroMastery(session.me.hero);
+      const afterMythicKey = campaignStore.get().mythicKeyUnlocked;
       if (settled.xpAward.levelsGained > 0) {
         dopamineAudio.playVictoryFanfare();
         dopamineAudio.playLevelUp();
@@ -2698,6 +2702,13 @@ const start = async (): Promise<void> => {
           kills: campaignKills,
           peakComboRank: combo.snapshot().peakRank,
           mythicKey: cmp.mythicKey,
+          mythicKeyUnlockedAfter: afterMythicKey > beforeMythicKey ? afterMythicKey : null,
+          heroMasteryAfter: {
+            heroName: heroName(session.me.hero, session.config.body),
+            rank: afterMastery.rank,
+            title: afterMastery.title,
+            leveledUp: afterMastery.rank > beforeMastery.rank,
+          },
         },
       );
     } else if (!online && session.config.campaign && outcome !== 'won') {

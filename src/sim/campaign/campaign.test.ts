@@ -7,6 +7,7 @@ import {
   ComboTracker,
   MAX_CAMPAIGN_LEVEL,
   PITY_RULES,
+  REFORGE_ORDER_COST,
   RELIC_TEMPLATE_BY_ID,
   RELIC_TEMPLATES,
   STAR_MILESTONES,
@@ -31,6 +32,7 @@ import {
   levelFromXp,
   openReliquaryChest,
   powerProfileOf,
+  reforgeRelicOrder,
   relicScoreOf,
   respecTalents,
   salvageRelicItem,
@@ -255,6 +257,17 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     expect(tempered.ok).toBe(true);
     save = tempered.save;
     expect(save.inventory.find((i) => i.uid === weaponUid)!.upgradeLevel).toBe(1);
+
+    // Sacred Order Attunement (Reforge Relic Set Order) + persistence round-trip
+    const origSet = save.inventory.find((i) => i.uid === weaponUid)!.setId;
+    const targetSet = origSet === 'sovereign' ? 'sunsworn' : 'sovereign';
+    const shardsBeforeReforge = save.shards;
+    const reforged = reforgeRelicOrder(save, weaponUid, targetSet);
+    expect(reforged.ok).toBe(true);
+    save = reforged.save;
+    expect(save.shards).toBe(shardsBeforeReforge - REFORGE_ORDER_COST.shards);
+    expect(save.inventory.find((i) => i.uid === weaponUid)!.setId).toBe(targetSet);
+    expect(cleanCampaignSave(JSON.parse(JSON.stringify(save))).inventory.find((i) => i.uid === weaponUid)!.setId).toBe(targetSet);
 
     // Craft chest & salvage unequipped item
     const crafted = craftChestAtForge(save, 'gilded', 1234);

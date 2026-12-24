@@ -15,6 +15,7 @@ import {
   type OathDeedStatus,
   type PendingChest,
   RELIC_SLOTS,
+  type RelicSetId,
   STAR_MILESTONES,
   type TalentId,
   applyBuildLoadout,
@@ -34,6 +35,7 @@ import {
   powerProfileOf,
   rarityIndex,
   recordBountyProgress,
+  reforgeRelicOrder,
   respecTalents,
   salvageRelicItem,
   saveBuildLoadout,
@@ -250,6 +252,15 @@ export class CampaignStore {
 
   temper(uid: string): boolean {
     const { save, ok } = temperRelic(this.state, uid);
+    if (ok) {
+      const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', 1);
+      this.commit(withBounty);
+    }
+    return ok;
+  }
+
+  reforgeOrder(uid: string, targetSetId: RelicSetId): boolean {
+    const { save, ok } = reforgeRelicOrder(this.state, uid, targetSetId);
     if (ok) {
       const { save: withBounty } = recordBountyProgress(save, 'relicsTempered', 1);
       this.commit(withBounty);

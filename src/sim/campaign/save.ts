@@ -36,11 +36,13 @@ import {
   type ChestOpenResult,
   type PityState,
   RELIC_RARITIES,
+  RELIC_SET_IDS,
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_TEMPLATE_BY_ID,
   type RelicItem,
   type RelicRarity,
+  type RelicSetId,
   type RelicSlot,
   forgeUpgradeCost,
   instantiateRelic,
@@ -391,6 +393,33 @@ export const equipRelic = (save: CampaignSave, uid: string): CampaignSave => {
   return next;
 };
 
+export const REFORGE_ORDER_COST = Object.freeze({ shards: 220, ore: 30, seals: 1 });
+
+/** Re-attunes any Relic to a chosen Sacred Order (Sunsworn / Cinderbound / Nightfang / Sovereign) at the Hearth Forge. */
+export const reforgeRelicOrder = (
+  save: CampaignSave,
+  uid: string,
+  targetSetId: RelicSetId,
+): { save: CampaignSave; ok: boolean } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, ok: false };
+  const item = next.inventory[idx]!;
+  if (item.setId === targetSetId) return { save: next, ok: false };
+  if (
+    next.shards < REFORGE_ORDER_COST.shards ||
+    next.ore < REFORGE_ORDER_COST.ore ||
+    next.seals < REFORGE_ORDER_COST.seals
+  ) {
+    return { save: next, ok: false };
+  }
+  next.shards -= REFORGE_ORDER_COST.shards;
+  next.ore -= REFORGE_ORDER_COST.ore;
+  next.seals -= REFORGE_ORDER_COST.seals;
+  next.inventory[idx] = { ...item, setId: targetSetId };
+  return { save: next, ok: true };
+};
+
 export const temperRelic = (save: CampaignSave, uid: string): { save: CampaignSave; ok: boolean } => {
   const next = cleanCampaignSave(save);
   const idx = next.inventory.findIndex((i) => i.uid === uid);
@@ -591,7 +620,16 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
       seenUid.add(uid);
       const base = instantiateRelic(tpl, rarity, uid, 0.5);
       const upgradeLevel = wholeUpTo(entry.upgradeLevel, 10);
-      cleanItems.push(entry.locked === true ? { ...base, upgradeLevel, locked: true } : { ...base, upgradeLevel });
+      const customSet =
+        typeof entry.setId === 'string' && (RELIC_SET_IDS as readonly string[]).includes(entry.setId)
+          ? (entry.setId as RelicSetId)
+          : base.setId;
+      cleanItems.push({
+        ...base,
+        ...(customSet ? { setId: customSet } : {}),
+        upgradeLevel,
+        ...(entry.locked === true ? { locked: true } : {}),
+      });
     }
     if (cleanItems.length > 0) out.inventory = cleanItems;
   }

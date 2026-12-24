@@ -2587,6 +2587,90 @@
   100% { opacity: 0; transform: translate(-50%, -175%) scale(0.92); }
 }
 
+/* Sacred Order Attunement Inline Bar (Hearth Forge) + Sequential Victory Star Stamps & Celebration Ribbons */
+.attune-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.34em;
+  margin-top: 0.25em;
+  padding: 0.38em 0.56em;
+  border-radius: 4px;
+  background: rgba(12, 9, 18, 0.88);
+  border: 1px solid rgba(217, 180, 90, 0.28);
+}
+.attune-lbl {
+  font: 700 0.68em var(--body);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cmp-muted);
+  margin-right: 0.2em;
+}
+.attune-chip {
+  padding: 0.22em 0.55em;
+  border-radius: 99px;
+  cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--at-c, #f2b632) 55%, transparent);
+  background: color-mix(in srgb, var(--at-c, #f2b632) 14%, rgba(16, 12, 22, 0.9));
+  color: #f4ebd8;
+  font: 700 0.7em var(--body);
+  letter-spacing: 0.04em;
+  transition: filter 0.12s, transform 0.1s;
+}
+.attune-chip:hover:not(:disabled) { filter: brightness(1.22); transform: translateY(-1px); }
+.attune-chip.on {
+  border-color: var(--at-c, #ffe07a);
+  background: color-mix(in srgb, var(--at-c, #f2b632) 34%, rgba(18, 12, 24, 0.94));
+  color: #fff9e8;
+}
+.attune-chip:disabled:not(.on) { opacity: 0.44; cursor: default; }
+
+.v-star {
+  display: inline-block;
+  margin: 0 0.08em;
+  opacity: 0.38;
+}
+.v-star.lit {
+  opacity: 1;
+  color: #ffd85c;
+  text-shadow: 0 0 18px rgba(255, 196, 56, 0.82), 0 3px 8px rgba(0, 0, 0, 0.9);
+  animation: v-star-stamp 0.48s cubic-bezier(0.22, 1.35, 0.36, 1) calc(var(--si, 0) * 0.18s + 0.08s) both;
+}
+@keyframes v-star-stamp {
+  0% { opacity: 0; transform: scale(2.1) rotate(-18deg); }
+  70% { opacity: 1; transform: scale(0.92) rotate(3deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+.v-milestones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45em;
+}
+.v-badge {
+  padding: 0.28em 0.75em;
+  border-radius: 99px;
+  font: 800 0.72em var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.v-badge.gold {
+  background: linear-gradient(90deg, rgba(168, 114, 24, 0.42), rgba(102, 62, 14, 0.55));
+  border: 1px solid #ffd564;
+  color: #fff6df;
+}
+.v-badge.ember {
+  background: rgba(164, 62, 20, 0.42);
+  border: 1px solid #ff8c3a;
+  color: #ffe8d2;
+}
+.v-badge.mythic {
+  background: rgba(132, 28, 62, 0.48);
+  border: 1px solid #ff5278;
+  color: #ffdce4;
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

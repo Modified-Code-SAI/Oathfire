@@ -470,20 +470,43 @@ export class CampaignHudOverlay {
   showVictory(
     outcome: ChapterClearOutcome,
     actions: CampaignVictoryActions,
-    report?: { elapsedSec?: number; kills?: number; peakComboRank?: string; mythicKey?: number },
+    report?: {
+      elapsedSec?: number;
+      kills?: number;
+      peakComboRank?: string;
+      mythicKey?: number;
+      mythicKeyUnlockedAfter?: number | null;
+      heroMasteryAfter?: { heroName: string; rank: number; title: string; leveledUp: boolean } | null;
+    },
   ): void {
     const ch = chapterById(outcome.chapterId);
     const nextCh = nextChapterAfter(ch.id);
-    const stars = '★'.repeat(outcome.stars) + '☆'.repeat(3 - outcome.stars);
+    const starsHtml = [1, 2, 3]
+      .map((n) => `<span class="v-star${n <= outcome.stars ? ' lit' : ''}" style="--si:${n - 1}">${n <= outcome.stars ? '★' : '☆'}</span>`)
+      .join('');
     const mins = report?.elapsedSec !== undefined ? Math.floor(report.elapsedSec / 60) : null;
     const secs = report?.elapsedSec !== undefined ? Math.floor(report.elapsedSec % 60) : null;
     const timeTxt = mins !== null && secs !== null ? `${mins}:${secs < 10 ? '0' : ''}${secs}` : null;
+    const milestones: string[] = [];
+    if (outcome.firstClear) milestones.push('<span class="v-badge gold">&#9733; First Clear Bonus &middot; Guaranteed Boss Trophy</span>');
+    if (outcome.unlockedNextChapterId) {
+      const unlockedCh = chapterById(outcome.unlockedNextChapterId);
+      milestones.push(`<span class="v-badge ember">&#10022; Chapter ${unlockedCh.index} Unlocked: ${esc(unlockedCh.title)}</span>`);
+    }
+    if (report?.mythicKeyUnlockedAfter) {
+      milestones.push(`<span class="v-badge mythic">&#9889; Mythic+ Key Upgraded &rarr; +${report.mythicKeyUnlockedAfter}</span>`);
+    }
+    if (report?.heroMasteryAfter?.leveledUp) {
+      const hm = report.heroMasteryAfter;
+      milestones.push(`<span class="v-badge gold">&#9650; ${esc(hm.heroName)} Mastery Rk ${hm.rank} &middot; ${esc(hm.title)}</span>`);
+    }
 
     this.victoryEl.innerHTML = `
       <div class="cmp-victory-card">
         <p class="war-act">${esc(ch.actTitle)} &middot; ${esc(outcome.difficulty.toUpperCase())}${report?.mythicKey ? ` +${report.mythicKey}` : ''} VICTORY</p>
         <h2 class="war-ch-title" style="margin:0;font-size:1.85em">${esc(ch.title)}</h2>
-        <div class="cmp-stars" aria-label="${outcome.stars} of 3 Stars">${stars}</div>
+        <div class="cmp-stars" aria-label="${outcome.stars} of 3 Stars">${starsHtml}</div>
+        ${milestones.length > 0 ? `<div class="v-milestones">${milestones.join('')}</div>` : ''}
         <div class="war-rewards" style="justify-content:center">
           ${outcome.starReasons.map((r) => `<span class="cmp-pill"><b>✓</b> ${esc(r)}</span>`).join('')}
         </div>

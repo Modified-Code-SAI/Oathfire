@@ -8,11 +8,14 @@ import {
   type ChestTier,
   PITY_RULES,
   RARITY_SPECS,
+  REFORGE_ORDER_COST,
+  RELIC_SET_IDS,
   RELIC_SETS,
   RELIC_SLOTS,
   RELIC_SLOT_LABELS,
   RELIC_TEMPLATE_BY_ID,
   type RelicItem,
+  type RelicSetId,
   type RelicSlot,
   TALENT_LIST,
   type TalentId,
@@ -59,6 +62,7 @@ let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
 let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let justTemperedUid: string | null = null;
+let attuneOpenUid: string | null = null;
 const expandedChronicles = new Set<string>();
 
 const ARCHETYPE_LABELS: Record<string, string> = {
@@ -190,6 +194,11 @@ export const renderForgePage = (
             const nextPreview = cost
               ? formatRelicStats({ ...item, upgradeLevel: item.upgradeLevel + 1 })
               : null;
+            const canReforge =
+              save.shards >= REFORGE_ORDER_COST.shards &&
+              save.ore >= REFORGE_ORDER_COST.ore &&
+              save.seals >= REFORGE_ORDER_COST.seals;
+            const attuneOpen = attuneOpenUid === item.uid;
             return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
               <div>
                 <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''}</div>
@@ -198,12 +207,26 @@ export const renderForgePage = (
                 ${nextPreview ? `<div class="relic-next">Next +${item.upgradeLevel + 1}: ${esc(nextPreview)}</div>` : ''}
               </div>
               <div class="relic-btns">
+                <button type="button" class="mini-btn ghost${attuneOpen ? ' on' : ''}" data-attune-toggle="${esc(item.uid)}" title="Reforge this Relic's Sacred Order set affinity (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C)">Attune</button>
                 ${
                   cost
                     ? `<button type="button" class="mini-btn" data-temper="${esc(item.uid)}"${canAfford ? '' : ' disabled'} title="Cost: ${cost.shards} Shards, ${cost.ore} Ore${cost.seals > 0 ? `, ${cost.seals} Seals` : ''}">Temper +1 (${cost.shards}S/${cost.ore}O${cost.seals ? `/${cost.seals}C` : ''})</button>`
                     : `<span class="cmp-pill">MAX +${item.upgradeLevel}</span>`
                 }
               </div>
+              ${
+                attuneOpen
+                  ? `<div class="attune-bar" role="group" aria-label="Attune Sacred Order">
+                      <span class="attune-lbl">Attune Order (${REFORGE_ORDER_COST.shards}S/${REFORGE_ORDER_COST.ore}O/${REFORGE_ORDER_COST.seals}C):</span>
+                      ${RELIC_SET_IDS.map((sid) => {
+                        const sdef = RELIC_SETS[sid];
+                        const shortLabel = sid === 'sovereign' ? 'Sovereign' : sdef.name.split(' ')[0]!;
+                        const isCur = item.setId === sid;
+                        return `<button type="button" class="attune-chip${isCur ? ' on' : ''}" style="--at-c:${sdef.accent}" data-reforge-uid="${esc(item.uid)}" data-reforge-set="${sid}"${isCur || !canReforge ? ' disabled' : ''}>${isCur ? '✓ ' : ''}${esc(shortLabel)}</button>`;
+                      }).join('')}
+                    </div>`
+                  : ''
+              }
             </div>`;
           }).join('')}
         </div>
@@ -560,6 +583,28 @@ export const renderForgePage = (
       store.equip(btn.dataset.equip!);
       cb.onForgeSound?.('equip');
       renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-attune-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.attuneToggle!;
+      attuneOpenUid = attuneOpenUid === uid ? null : uid;
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-reforge-uid]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const uid = btn.dataset.reforgeUid!;
+      const setId = btn.dataset.reforgeSet as RelicSetId;
+      if (store.reforgeOrder(uid, setId)) {
+        justTemperedUid = uid;
+        attuneOpenUid = null;
+        cb.onForgeSound?.('temper');
+        renderForgePage(container, store, cb);
+        justTemperedUid = null;
+      }
     });
   });
 
