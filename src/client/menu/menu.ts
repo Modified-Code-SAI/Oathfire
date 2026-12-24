@@ -191,6 +191,7 @@ export class Menu {
         orderAccent: string | null;
       })
     | null = null;
+  private careerCampaignProvider: (() => string) | null = null;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
 
@@ -758,7 +759,16 @@ export class Menu {
     if (page !== this.page) this.padNav.reset();
     this.page = page;
     this.showChallenges();
-    if (page === 'career') this.q('.m-page[data-page="career"]').innerHTML = careerPage(this.builds, this.settings.body, (game, map) => whereText(game as Game, map), Date.now(), cardSection({ settings: this.settings, builds: this.builds }) + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)));
+    if (page === 'career') {
+      const cmpHtml = this.careerCampaignProvider?.() ?? '';
+      this.q('.m-page[data-page="career"]').innerHTML = careerPage(
+        this.builds,
+        this.settings.body,
+        (game, map) => whereText(game as Game, map),
+        Date.now(),
+        cardSection({ settings: this.settings, builds: this.builds }) + cmpHtml + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)),
+      );
+    }
     if (page === 'trials') this.showTrials();
     if (page === 'campaign' || page === 'forge') {
       const pageEl = this.q<HTMLElement>(`.m-page[data-page="${page}"]`);
@@ -948,6 +958,11 @@ export class Menu {
   ): void {
     this.heroCampaignProvider = fn;
     this.refreshHeroCampaign();
+  }
+
+  /** Connects a rendered Chronicles Campaign Saga Summary section to the Career page. */
+  setCareerCampaignProvider(fn: () => string): void {
+    this.careerCampaignProvider = fn;
   }
 
   /** Re-renders the selected Hero's live Campaign Mastery & Sacred Order banner on the Heroes page. */

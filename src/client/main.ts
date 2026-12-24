@@ -4429,6 +4429,28 @@ const start = async (): Promise<void> => {
       orderAccent: def?.accent ?? null,
     };
   });
+  menu.setCareerCampaignProvider(() => {
+    const s = campaignStore.get();
+    if (!campaignStore.hasProgress()) return '';
+    const lv = campaignStore.level();
+    const pw = campaignStore.power();
+    const stars = campaignStore.stars();
+    const cleared = Object.values(s.chapters).filter((c) => c.clears > 0).length;
+    const deedsDone = campaignStore.deeds().filter((d) => d.completed).length;
+    const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
+    const setDef = topSet ? RELIC_SETS[topSet.setId] : null;
+    const orderTag = setDef && topSet ? `<span class="cr-cmp-order" style="--cc-c:${setDef.accent}">&#9733; ${setDef.name} ${Math.min(4, topSet.count)}/4</span>` : '';
+    return `<section class="cr-cmp" aria-label="Chronicles Campaign Record">
+      <div class="cr-cmp-head"><h3>Chronicles of the Ashen Crown</h3>${orderTag}</div>
+      <div class="cr-cmp-grid">
+        <div class="cr-tile"><b>Lv ${lv.level}</b><span>Campaign Level</span><i>Power ${pw.powerScore}</i></div>
+        <div class="cr-tile"><b>${cleared}/12</b><span>Chapters Cleared</span><i>${stars}/36 ★ Stars</i></div>
+        <div class="cr-tile"><b>${s.bossesSlain}</b><span>Bosses Slain</span><i>${s.totalKills.toLocaleString()} Vanguard</i></div>
+        <div class="cr-tile"><b>${s.highestCombo}</b><span>Peak Style Hits</span><i>${deedsDone}/12 Deeds</i></div>
+        <div class="cr-tile"><b>${s.mythicKeyUnlocked > 0 ? `+${s.mythicKeyUnlocked}` : '—'}</b><span>Mythic+ Key</span><i>${s.bountiesCompleted} Bounties</i></div>
+      </div>
+    </section>`;
+  });
   const startSave = campaignStore.get();
   const startLv = campaignStore.level();
   const lastCh = chapterById(startSave.lastChapterId);

@@ -2671,6 +2671,44 @@
   color: #ffdce4;
 }
 
+/* Career Page Unified Chronicles Campaign Record Card */
+.cr-cmp {
+  margin: 0.7em 0 0.85em;
+  padding: 0.72em 0.9em;
+  border-radius: 5px;
+  background: linear-gradient(165deg, rgba(44, 30, 22, 0.9), rgba(14, 10, 18, 0.95));
+  border: 1px solid rgba(217, 180, 90, 0.36);
+  border-left: 3px solid #f2b632;
+}
+.cr-cmp-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5em;
+  margin-bottom: 0.55em;
+}
+.cr-cmp-head h3 {
+  margin: 0;
+  font: 700 0.88em var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffe6a3;
+}
+.cr-cmp-order {
+  padding: 0.18em 0.56em;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--cc-c, #f2b632) 18%, rgba(12, 9, 16, 0.9));
+  border: 1px solid color-mix(in srgb, var(--cc-c, #f2b632) 60%, transparent);
+  color: #fff6df;
+  font: 700 0.72em var(--body);
+}
+.cr-cmp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr));
+  gap: 0.45em;
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

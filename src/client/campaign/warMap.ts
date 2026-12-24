@@ -435,7 +435,7 @@ export const renderWarMapPage = (
                   }
                   ${
                     topSetDef && topSet
-                      ? `<span class="wls-order" style="--wls-c:${esc(topSetDef.accent)}" title="${esc(topSet.fourPiece ? topSetDef.fourPieceLabel : topSetDef.twoPieceLabel)}">&#9733; ${esc(topSetDef.name.split(' ')[0]!)} ${Math.min(4, topSet.count)}/4</span>`
+                      ? `<span class="wls-order" style="--wls-c:${esc(topSetDef.accent)}" title="${esc(topSet.fourPiece ? topSetDef.fourPieceLabel : topSetDef.twoPieceLabel)}">&#9733; ${esc(topSet.setId === 'sovereign' ? 'Sovereign' : topSetDef.name.split(' ')[0]!)} ${Math.min(4, topSet.count)}/4</span>`
                       : ''
                   }
                 </div>`
