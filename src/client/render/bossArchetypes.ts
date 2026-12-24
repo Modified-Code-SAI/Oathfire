@@ -89,8 +89,8 @@ const makePalette = (ctx: BossCtx, armorHex: number, accentHex: number, clothHex
     dark: make({ color: darkColor, metalness: 0.32, roughness: 0.62, flatShading: false }),
     trim: make({ color: trimHex, metalness: 0.88, roughness: 0.24, flatShading: false }),
     cloth: make({ color: clothHex, metalness: 0.08, roughness: 0.84 }),
-    core: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 2.4, metalness: 0.14, roughness: 0.22 }, true),
-    rune: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 1.55, metalness: 0.24, roughness: 0.3 }, true),
+    core: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 1.65, metalness: 0.14, roughness: 0.22 }, true),
+    rune: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 1.05, metalness: 0.24, roughness: 0.3 }, true),
   };
 };
 
@@ -149,10 +149,14 @@ const buildHeavyLegs = (ctx: BossCtx, bodyPivot: THREE.Object3D, p: BossPalette,
     const total = hipY - 0.1;
     const thighH = total * 0.48;
     const shinH = total * 0.44;
-    part(ctx, leg, new THREE.CylinderGeometry(0.3, 0.25, thighH, 12), p.armor, 'thigh', [0, -thighH * 0.5, 0]);
-    part(ctx, leg, new THREE.SphereGeometry(0.24, 10, 8), p.dark, 'knee_joint', [0, -thighH, 0.04]);
+    part(ctx, leg, new THREE.SphereGeometry(0.3, 12, 8), p.dark, 'hip_socket', [0, -0.04, 0]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.28, 0.24, thighH, 12), p.armor, 'thigh', [0, -thighH * 0.5, 0]);
+    part(ctx, leg, shieldPlate(0.36, thighH * 0.68, 0.08), p.armor, 'thigh_cuisse', [0, -thighH * 0.48, 0.2], [0.06, 0, 0]);
+    part(ctx, leg, new THREE.BoxGeometry(0.05, thighH * 0.58, 0.055), p.trim, 'thigh_ridge', [0, -thighH * 0.48, 0.26], [0.06, 0, 0]);
+    part(ctx, leg, new THREE.SphereGeometry(0.23, 10, 8), p.dark, 'knee_joint', [0, -thighH, 0.04]);
     part(ctx, leg, shieldPlate(0.36, 0.34, 0.14), p.trim, 'knee', [0, -thighH, 0.22], [0.14, 0, 0]);
-    part(ctx, leg, new THREE.CylinderGeometry(0.26, 0.3, shinH, 12), p.armor, 'greave', [0, -thighH - shinH * 0.48, -0.02]);
+    part(ctx, leg, new THREE.ConeGeometry(0.075, 0.22, 6), p.trim, 'knee_spur', [0, -thighH + 0.02, 0.36], [Math.PI / 2 - 0.14, 0, 0]);
+    part(ctx, leg, new THREE.CylinderGeometry(0.25, 0.28, shinH, 12), p.armor, 'greave', [0, -thighH - shinH * 0.48, -0.02]);
     part(ctx, leg, new THREE.BoxGeometry(0.42, 0.22, 0.66), p.dark, 'boot', [0, -total + 0.11, 0.12]);
     part(ctx, leg, new THREE.ConeGeometry(0.21, 0.28, 8), p.trim, 'boot_toe', [0, -total + 0.11, 0.48], [Math.PI / 2, 0, 0]);
     part(ctx, leg, new THREE.BoxGeometry(0.44, 0.08, 0.7), p.trim, 'boot_trim', [0, -total + 0.04, 0.13]);
@@ -187,19 +191,28 @@ const buildWarlordRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigPa
     part(ctx, bodyPivot, shieldPlate(0.54, 0.66, 0.12), p.armor, `war_tasset_${side}`, [side * 0.66, -0.26, 0.18], [0, side * 0.45, side * -0.18]);
     part(ctx, bodyPivot, shieldPlate(0.58, 0.14, 0.14), p.trim, `war_tasset_trim_${side}`, [side * 0.68, -0.54, 0.18], [0, side * 0.45, side * -0.18]);
   }
-  part(ctx, bodyPivot, shieldPlate(1.56, 1.02, 0.28), p.armor, 'chest_slab', [0, 0.84, 0.46]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'hearth_core', [0, 0.86, 0.62], [0, 0, 0], [1.05, 1.1, 0.52], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.44, 0.05, 10, 24), p.rune, 'hearth_ring', [0, 0.86, 0.68], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.68, 0.64, 0.38, 16), p.dark, 'pelvis_guard', [0, -0.02, 0]);
+  part(ctx, bodyPivot, shieldPlate(1.56, 1.02, 0.28), p.armor, 'chest_slab', [0, 0.84, 0.56]);
+  for (const side of [-1, 1] as const) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.4, 0.065, 0.1), p.trim, `chest_rib_hi_${side}`, [side * 0.46, 1.08, 0.74], [0, side * -0.18, side * 0.24]);
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.36, 0.06, 0.1), p.trim, `chest_rib_lo_${side}`, [side * 0.44, 0.64, 0.74], [0, side * -0.18, side * -0.22]);
+  }
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.24, 1), p.core, 'hearth_core', [0, 0.86, 0.83], [0, 0, 0], [0.95, 1.15, 0.44], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.044, 10, 24), p.trim, 'hearth_bezel', [0, 0.86, 0.84]);
+  for (const ox of [-0.14, 0, 0.14]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.048, 0.54, 0.07), p.dark, `hearth_bar_${ox}`, [ox, 0.86, 0.88]);
+  }
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.35, 0.022, 8, 28), p.rune, 'hearth_ring', [0, 0.86, 0.905], [0, 0, 0], [1, 1, 1], true);
 
-  // Draped 3-panel Siege Warlord Mantle with gilded spine bar, emblem clasp & bronze-trimmed side wings (zero flat slab!)
+  // Draped 3-panel Siege Warlord Mantle with gilded spine bar, emblem clasp & bronze-trimmed side wings (cleanly proud, zero Z-clip!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.32, -0.5);
   bodyPivot.add(tailPivot);
   part(ctx, tailPivot, shieldPlate(0.84, 2.02, 0.055), p.cloth, 'warlord_cloak', [0, -1.0, -0.14], [0.18, 0, 0]);
-  part(ctx, tailPivot, new THREE.BoxGeometry(0.075, 1.56, 0.07), p.trim, 'cloak_spine_gold', [0, -0.92, -0.17], [0.18, 0, 0]);
-  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.18, 0), p.core, 'cloak_ember_clasp', [0, -0.26, -0.2], [0.18, 0, 0], [1.1, 1.35, 0.5], true);
-  part(ctx, tailPivot, new THREE.TorusGeometry(0.24, 0.036, 8, 20), p.rune, 'cloak_sigil_ring', [0, -0.78, -0.19], [0.18, 0, 0], [1, 1, 1], true);
+  part(ctx, tailPivot, new THREE.BoxGeometry(0.075, 1.56, 0.065), p.trim, 'cloak_spine_gold', [0, -0.98, -0.255], [0.18, 0, 0]);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.15, 0), p.core, 'cloak_ember_clasp', [0, -0.34, -0.155], [0.18, 0, 0], [1.05, 1.35, 0.42], true);
+  part(ctx, tailPivot, new THREE.TorusGeometry(0.24, 0.024, 8, 20), p.rune, 'cloak_sigil_ring', [0, -0.78, -0.295], [0.18, 0, 0], [1, 1, 1], true);
   for (const side of [-1, 1] as const) {
     part(ctx, tailPivot, shieldPlate(0.46, 1.72, 0.048), p.cloth, `warlord_cloak_wing_${side}`, [side * 0.52, -0.88, -0.06], [0.18, side * 0.34, side * -0.18]);
     part(ctx, tailPivot, new THREE.BoxGeometry(0.055, 1.58, 0.06), p.trim, `warlord_cloak_trim_${side}`, [side * 0.7, -0.86, -0.04], [0.18, side * 0.34, side * -0.18]);
@@ -233,6 +246,8 @@ const buildWarlordRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigPa
     part(ctx, arm, new THREE.TorusGeometry(0.46, 0.055, 8, 18), p.trim, 'pauldron_rim', [side * 0.1, -0.02, 0], [Math.PI / 2, side * 0.22, 0]);
     part(ctx, arm, new THREE.ConeGeometry(0.11, 0.52, 8), p.trim, 'pauldron_spike', [side * 0.42, 0.48, 0], [0, 0, side * -0.58]);
     part(ctx, arm, new THREE.CylinderGeometry(0.28, 0.22, 0.72, 14), p.armor, 'upper_arm', [side * 0.12, -0.38, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.22, 10, 8), p.dark, 'elbow_couter', [side * 0.13, -0.72, -0.04]);
+    part(ctx, arm, new THREE.ConeGeometry(0.08, 0.26, 6), p.trim, 'elbow_spur', [side * 0.24, -0.72, -0.22], [-Math.PI / 2, 0, side * -0.32]);
     part(ctx, arm, new THREE.CylinderGeometry(0.23, 0.28, 0.7, 14), p.dark, 'forearm', [side * 0.14, -1.02, 0.08], [-0.14, 0, 0]);
     part(ctx, arm, new THREE.TorusGeometry(0.28, 0.046, 8, 18), p.trim, 'wrist_cuff', [side * 0.14, -1.28, 0.12], [Math.PI / 2 - 0.14, 0, 0]);
     part(ctx, arm, new THREE.SphereGeometry(0.22, 12, 10), p.trim, 'gauntlet', [side * 0.14, -1.46, 0.14], [0, 0, 0], [1.05, 0.96, 1.12]);
@@ -249,8 +264,15 @@ const buildWarlordRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigPa
   shieldPivot.rotation.set(0.08, -0.32, 0.08);
   armLeft.add(shieldPivot);
   part(ctx, shieldPivot, shieldPlate(1.26, 2.25, 0.16), p.armor, 'tower_shield', [0, 0, 0]);
-  part(ctx, shieldPivot, shieldPlate(1.06, 1.98, 0.06), p.trim, 'tower_shield_frame', [0, 0, 0.09]);
-  part(ctx, shieldPivot, new THREE.ConeGeometry(0.26, 0.42, 8), p.core, 'shield_boss', [0, 0.18, 0.22], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  part(ctx, shieldPivot, shieldPlate(1.06, 1.98, 0.06), p.trim, 'tower_shield_frame', [0, 0, 0.095]);
+  part(ctx, shieldPivot, shieldPlate(0.9, 1.76, 0.05), p.armor, 'tower_shield_field', [0, 0, 0.125]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.11, 1.88, 0.06), p.trim, 'tower_shield_vrib', [0, 0, 0.19]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.98, 0.11, 0.06), p.trim, 'tower_shield_hrib', [0, 0.18, 0.19]);
+  part(ctx, shieldPivot, new THREE.TorusGeometry(0.28, 0.044, 8, 20), p.trim, 'tower_shield_collar', [0, 0.18, 0.21]);
+  part(ctx, shieldPivot, new THREE.ConeGeometry(0.2, 0.34, 8), p.core, 'shield_boss', [0, 0.18, 0.28], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  for (const s of [-1, 1] as const) {
+    part(ctx, shieldPivot, new THREE.ConeGeometry(0.075, 0.28, 6), p.trim, `tower_shield_horn_${s}`, [s * 0.44, 1.06, 0.04], [0, 0, s * -0.22]);
+  }
 
   // Right-arm Colossal Double-Bitted Cinder-Cleaver Battleaxe (smooth 12-seg iron haft)
   const weaponPivot = new THREE.Group();
@@ -288,29 +310,42 @@ const buildKilnHeraldRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   bodyPivot.position.set(0, 2.05, 0); // Levitates visibly above ground
   root.add(bodyPivot);
 
-  // Flowing smooth 16-seg armored seraph robe skirt hovering above a double glowing suspension ring
+  // Flowing smooth 16-seg armored seraph robe skirt with gilded brocade stole ribs + obsidian chest reliquary
   part(ctx, bodyPivot, new THREE.CylinderGeometry(0.56, 1.08, 1.62, 16, 1, true), p.cloth, 'seraph_skirt', [0, -0.78, 0]);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    part(ctx, bodyPivot, shieldPlate(0.32, 1.48, 0.045), p.armor, `seraph_brocade_${i}`, [Math.sin(a) * 0.78, -0.78, Math.cos(a) * 0.78], [Math.cos(a) * -0.28, a, Math.sin(a) * 0.28]);
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.055, 1.38, 0.06), p.trim, `seraph_brocade_trim_${i}`, [Math.sin(a) * 0.82, -0.78, Math.cos(a) * 0.82], [Math.cos(a) * -0.28, a, Math.sin(a) * 0.28]);
+  }
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.62, 0.055, 8, 24), p.trim, 'seraph_sash', [0, 0.04, 0], [Math.PI / 2, 0, 0]);
-  part(ctx, bodyPivot, new THREE.TorusGeometry(0.94, 0.06, 10, 28), p.core, 'levitation_ring', [0, -1.62, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.94, 0.036, 10, 28), p.rune, 'levitation_ring', [0, -1.62, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
   part(ctx, bodyPivot, new THREE.TorusGeometry(1.16, 0.032, 8, 28), p.trim, 'levitation_outer_ring', [0, -1.64, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.CylinderGeometry(0.68, 0.46, 1.14, 14), p.armor, 'cuirass', [0, 0.62, 0]);
+  part(ctx, bodyPivot, shieldPlate(0.96, 0.84, 0.16), p.armor, 'seraph_breastplate', [0, 0.68, 0.42]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.54, 0.08, 10, 24), p.trim, 'seraph_collar', [0, 1.2, 0], [Math.PI / 2 + 0.14, 0, 0]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.36, 1), p.core, 'kiln_heart', [0, 0.68, 0.5], [0, 0, 0], [0.85, 1.35, 0.55], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.04, 10, 24), p.rune, 'kiln_halo', [0, 0.68, 0.58], [0, 0, 0], [1, 1, 1], true);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.22, 1), p.core, 'kiln_heart', [0, 0.68, 0.61], [0, 0, 0], [0.85, 1.25, 0.44], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.29, 0.036, 10, 24), p.trim, 'kiln_bezel', [0, 0.68, 0.62]);
+  for (const a of [-0.6, 0.6]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.045, 0.52, 0.055), p.dark, `kiln_mullion_${a}`, [0, 0.68, 0.655], [0, 0, a]);
+  }
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.34, 0.02, 8, 28), p.rune, 'kiln_halo', [0, 0.68, 0.675], [0, 0, 0], [1, 1, 1], true);
 
-  // Six sweeping articulated Tapered Flame-Pinion Seraph Wings mounted on tailPivot (flaps/sways gently!)
+  // Six sweeping articulated Dark-Iron & Satin-Gold Flame-Pinion Seraph Wings (zero specular or bloom blowout!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.05, -0.38);
   bodyPivot.add(tailPivot);
+  part(ctx, tailPivot, shieldPlate(0.46, 0.96, 0.1), p.trim, 'dorsal_wing_harness', [0, -0.14, -0.14]);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.14, 0), p.rune, 'dorsal_harness_gem', [0, 0.04, -0.22], [0, 0, 0], [0.85, 1.25, 0.5], true);
   for (const side of [-1, 1] as const) {
     for (let w = 0; w < 3; w++) {
       const span = 1.72 - w * 0.24;
       const yOff = 0.58 - w * 0.46;
       const zTilt = side * -(0.35 + w * 0.34);
       part(ctx, tailPivot, new THREE.SphereGeometry(0.14, 10, 8), p.trim, `wing_socket_${side}_${w}`, [side * 0.42, yOff + 0.06, -0.14 - w * 0.06]);
-      part(ctx, tailPivot, shieldPlate(span, 0.32 - w * 0.02, 0.055), p.trim, `wing_rib_${side}_${w}`, [side * (0.56 + span * 0.42), yOff, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt]);
-      part(ctx, tailPivot, shieldPlate(span * 0.94, 0.16, 0.07), p.core, `wing_flame_${side}_${w}`, [side * (0.6 + span * 0.44), yOff - 0.15, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt], [1, 1, 1], true);
+      part(ctx, tailPivot, shieldPlate(span, 0.32 - w * 0.02, 0.055), p.dark, `wing_pinion_${side}_${w}`, [side * (0.56 + span * 0.42), yOff, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt]);
+      part(ctx, tailPivot, new THREE.BoxGeometry(span * 0.96, 0.052, 0.07), p.trim, `wing_rib_${side}_${w}`, [side * (0.56 + span * 0.42), yOff + 0.1, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt]);
+      part(ctx, tailPivot, new THREE.BoxGeometry(span * 0.78, 0.032, 0.055), p.rune, `wing_flame_${side}_${w}`, [side * (0.6 + span * 0.44), yOff - 0.14, -0.18 - w * 0.08], [0.16, side * -0.22, zTilt], [1, 1, 1], true);
     }
   }
 
@@ -326,8 +361,8 @@ const buildKilnHeraldRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.54, -0.12);
   headPivot.add(crownPivot);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.6, 0.045, 10, 28), p.core, 'seraph_halo', [0, 0.1, 0], [0, 0, 0], [1, 1, 1], true);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.42, 0.035, 8, 24), p.trim, 'seraph_halo_inner', [0, 0.1, 0.02]);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.58, 0.026, 10, 28), p.rune, 'seraph_halo', [0, 0.1, 0], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.44, 0.036, 8, 24), p.trim, 'seraph_halo_inner', [0, 0.1, 0.02]);
 
   // Slender Armored Seraph Arms + Orbiting Astrolabe Censer (Left) & Blazing Sun-Spear (Right)
   const makeArm = (side: -1 | 1): THREE.Group => {
@@ -387,15 +422,23 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.68, 0.085, 10, 24), p.trim, 'gothic_collar', [0, 1.38, 0], [Math.PI / 2 + 0.12, 0, 0]);
   part(ctx, bodyPivot, shieldPlate(0.52, 1.66, 0.08), p.cloth, 'front_stole', [0, -0.22, 0.48]);
   part(ctx, bodyPivot, shieldPlate(0.58, 1.72, 0.05), p.trim, 'stole_trim', [0, -0.22, 0.44]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'reliquary_heart', [0, 0.9, 0.56], [0, 0, 0], [0.9, 1.3, 0.52], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.46, 0.048, 10, 24), p.rune, 'reliquary_ring', [0, 0.9, 0.64], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, shieldPlate(1.04, 0.84, 0.18), p.armor, 'inquisitor_breastplate', [0, 0.88, 0.48]);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.22, 1), p.core, 'reliquary_heart', [0, 0.9, 0.69], [0, 0, 0], [0.88, 1.24, 0.44], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.3, 0.038, 10, 24), p.trim, 'reliquary_bezel', [0, 0.9, 0.7]);
+  part(ctx, bodyPivot, new THREE.BoxGeometry(0.048, 0.56, 0.06), p.dark, 'reliquary_cross_v', [0, 0.9, 0.735]);
+  part(ctx, bodyPivot, new THREE.BoxGeometry(0.5, 0.048, 0.06), p.dark, 'reliquary_cross_h', [0, 0.92, 0.735]);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.35, 0.02, 8, 28), p.rune, 'reliquary_ring', [0, 0.9, 0.755], [0, 0, 0], [1, 1, 1], true);
 
-  // Flowing Cathedral Vestment Cape
+  // Flowing Cathedral Vestment Cape with embossed gilded cathedral cross-stole & reliquary medallion (zero blank rear slab!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.38, -0.44);
   bodyPivot.add(tailPivot);
   part(ctx, tailPivot, shieldPlate(1.28, 2.35, 0.05), p.cloth, 'vestment_cape', [0, -1.16, -0.14], [0.14, 0, 0]);
+  part(ctx, tailPivot, new THREE.BoxGeometry(0.085, 1.88, 0.06), p.trim, 'vestment_cross_v', [0, -1.12, -0.225], [0.14, 0, 0]);
+  part(ctx, tailPivot, new THREE.BoxGeometry(0.76, 0.085, 0.06), p.trim, 'vestment_cross_h', [0, -0.78, -0.175], [0.14, 0, 0]);
+  part(ctx, tailPivot, new THREE.TorusGeometry(0.24, 0.028, 8, 22), p.trim, 'vestment_seal_ring', [0, -0.78, -0.215], [0.14, 0, 0]);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.14, 0), p.rune, 'vestment_seal_gem', [0, -0.78, -0.235], [0.14, 0, 0], [0.85, 1.25, 0.45], true);
 
   // Sculpted Twin-Peaked Gilded Choir-Mitre Helm + 12-Spoke Stained-Glass Sunburst Halo
   const headPivot = new THREE.Group();
@@ -413,13 +456,13 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   crownPivot.name = 'crown_pivot';
   crownPivot.position.set(0, 0.52, -0.22);
   headPivot.add(crownPivot);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.86, 0.055, 10, 28), p.trim, 'sunburst_ring', [0, 0.16, 0]);
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.72, 0.032, 8, 24), p.core, 'sunburst_glow', [0, 0.16, -0.02], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.86, 0.052, 10, 28), p.trim, 'sunburst_ring', [0, 0.16, 0]);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.73, 0.02, 8, 24), p.rune, 'sunburst_glow', [0, 0.16, -0.02], [0, 0, 0], [1, 1, 1], true);
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const len = i % 2 === 0 ? 0.44 : 0.26;
     const r = 0.86 + len * 0.45;
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.052, len, 6), i % 2 === 0 ? p.trim : p.core, `halo_ray_${i}`, [Math.sin(a) * r, 0.16 + Math.cos(a) * r, 0], [0, 0, -a], [1, 1, 1], i % 2 !== 0);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, len, 6), i % 2 === 0 ? p.trim : p.rune, `halo_ray_${i}`, [Math.sin(a) * r, 0.16 + Math.cos(a) * r, 0], [0, 0, -a], [1, 1, 1], i % 2 !== 0);
   }
 
   // Smooth 12-seg Armored Cathedral Arms + Left Sanctuary Thurible Bell + Right Abbey Bell-Greathammer
@@ -430,8 +473,10 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
     bodyPivot.add(arm);
     part(ctx, arm, shieldPlate(0.72, 0.64, 0.16), p.trim, 'mantle_plate', [side * 0.14, 0.14, 0], [0, side * 0.3, side * -0.4]);
     part(ctx, arm, new THREE.CylinderGeometry(0.22, 0.18, 0.72, 12), p.armor, 'upper_arm', [side * 0.12, -0.38, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.19, 10, 8), p.dark, 'elbow_couter', [side * 0.13, -0.72, -0.04]);
     part(ctx, arm, new THREE.CylinderGeometry(0.19, 0.23, 0.72, 12), p.dark, 'forearm', [side * 0.14, -1.04, 0.08], [-0.14, 0, 0]);
-    part(ctx, arm, new THREE.BoxGeometry(0.28, 0.28, 0.28), p.trim, 'gauntlet', [side * 0.14, -1.42, 0.14]);
+    part(ctx, arm, new THREE.TorusGeometry(0.23, 0.038, 8, 18), p.trim, 'wrist_cuff', [side * 0.14, -1.32, 0.12], [Math.PI / 2 - 0.14, 0, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.19, 12, 10), p.trim, 'gauntlet', [side * 0.14, -1.46, 0.14], [0, 0, 0], [1.05, 0.96, 1.1]);
     return arm;
   };
   const armLeft = makeArm(-1);
@@ -439,8 +484,9 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
 
   // Left-hand swinging Sanctuary Bell-Censer on gold chain
   part(ctx, armLeft, new THREE.CylinderGeometry(0.025, 0.025, 0.64, 8), p.trim, 'bell_censer_chain', [-0.14, -1.78, 0.18]);
-  part(ctx, armLeft, new THREE.CylinderGeometry(0.14, 0.28, 0.38, 14), p.trim, 'sanctuary_bell', [-0.14, -2.24, 0.18]);
-  part(ctx, armLeft, new THREE.SphereGeometry(0.12, 10, 8), p.core, 'sanctuary_bell_core', [-0.14, -2.44, 0.18], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, armLeft, new THREE.CylinderGeometry(0.14, 0.28, 0.38, 14), p.armor, 'sanctuary_bell', [-0.14, -2.24, 0.18]);
+  part(ctx, armLeft, new THREE.TorusGeometry(0.27, 0.032, 8, 18), p.trim, 'sanctuary_bell_rim', [-0.14, -2.42, 0.18], [Math.PI / 2, 0, 0]);
+  part(ctx, armLeft, new THREE.SphereGeometry(0.09, 10, 8), p.rune, 'sanctuary_bell_core', [-0.14, -2.44, 0.18], [0, 0, 0], [1, 1, 1], true);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'weapon_pivot';
@@ -448,11 +494,13 @@ const buildInquisitorRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRi
   weaponPivot.rotation.set(Math.PI * 0.42, 0, -0.06);
   armRight.add(weaponPivot);
   part(ctx, weaponPivot, new THREE.CylinderGeometry(0.065, 0.075, 3.35, 10), p.dark, 'hammer_haft', [0, 1.05, 0]);
-  // Twin smooth 16-seg resonant Abbey Bell hammer heads with acoustic bronze rims
+  // Twin dark-obsidian & cast-bronze gothic Abbey War-Bells (metallic silhouette, zero cartoon yellow megaphone!)
+  part(ctx, weaponPivot, new THREE.CylinderGeometry(0.28, 0.28, 0.44, 14), p.dark, 'bell_yoke', [0, 2.38, 0], [0, 0, Math.PI / 2]);
   for (const s of [-1, 1] as const) {
-    part(ctx, weaponPivot, new THREE.CylinderGeometry(0.28, 0.48, 0.66, 16), p.trim, `bell_head_${s}`, [s * 0.44, 2.38, 0], [0, 0, s * -Math.PI / 2]);
-    part(ctx, weaponPivot, new THREE.TorusGeometry(0.47, 0.048, 8, 22), p.armor, `bell_rim_${s}`, [s * 0.76, 2.38, 0], [0, Math.PI / 2, 0]);
-    part(ctx, weaponPivot, new THREE.SphereGeometry(0.17, 10, 8), p.core, `bell_clapper_${s}`, [s * 0.8, 2.38, 0], [0, 0, 0], [1, 1, 1], true);
+    part(ctx, weaponPivot, new THREE.CylinderGeometry(0.26, 0.44, 0.62, 16), p.armor, `bell_head_${s}`, [s * 0.42, 2.38, 0], [0, 0, s * -Math.PI / 2]);
+    part(ctx, weaponPivot, new THREE.TorusGeometry(0.34, 0.042, 8, 20), p.trim, `bell_band_${s}`, [s * 0.42, 2.38, 0], [0, Math.PI / 2, 0]);
+    part(ctx, weaponPivot, new THREE.TorusGeometry(0.44, 0.05, 8, 22), p.trim, `bell_rim_${s}`, [s * 0.72, 2.38, 0], [0, Math.PI / 2, 0]);
+    part(ctx, weaponPivot, new THREE.SphereGeometry(0.13, 10, 8), p.rune, `bell_clapper_${s}`, [s * 0.72, 2.38, 0], [0, 0, 0], [1, 1, 1], true);
   }
   part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.24, 0), p.trim, 'bell_finial', [0, 2.88, 0]);
 
@@ -481,25 +529,30 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
 
   const { legLeft, legRight } = buildHeavyLegs(ctx, bodyPivot, p, 1.66, 0.58);
 
-  // Massive Riveted Iron Furnace-Barrel Torso + Diagonal Forged-Chain Sash + Glowing Belly Grate (smooth 16-seg steel)
+  // Massive Riveted Iron Furnace-Barrel Torso + Pelvis Hip Skirt + Proud Boiler Furnace Grate (zero Z-clip & zero exposed rear thighs!)
   part(ctx, bodyPivot, new THREE.CylinderGeometry(1.1, 0.86, 1.38, 16), p.armor, 'furnace_belly', [0, 0.8, 0]);
+  part(ctx, bodyPivot, new THREE.CylinderGeometry(0.88, 0.94, 0.5, 16), p.dark, 'boiler_pelvis_skirt', [0, -0.02, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.92, 0.065, 10, 24), p.trim, 'boiler_pelvis_trim', [0, -0.22, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(1.0, 0.09, 10, 24), p.trim, 'boiler_band_top', [0, 1.24, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.92, 0.09, 10, 24), p.trim, 'boiler_band_bot', [0, 0.36, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(1.08, 0.052, 8, 28), p.trim, 'forge_chain_sash', [0, 0.82, 0], [Math.PI / 2 - 0.56, 0.38, 0]);
-  const weakpointCore = part(ctx, bodyPivot, new THREE.CylinderGeometry(0.46, 0.42, 0.62, 14), p.core, 'belly_furnace', [0, 0.82, 0.68], [0, 0, 0], [1, 1, 0.45], true);
-  for (const bx of [-0.24, 0, 0.24]) {
-    part(ctx, bodyPivot, new THREE.BoxGeometry(0.07, 0.68, 0.1), p.dark, `grate_bar_${bx}`, [bx, 0.82, 0.92]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.4, 0.056, 10, 24), p.trim, 'furnace_bezel', [0, 0.82, 1.0]);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.3, 1), p.core, 'belly_furnace', [0, 0.82, 1.01], [0, 0, 0], [1.0, 1.15, 0.32], true);
+  for (const bx of [-0.16, 0, 0.16]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.055, 0.62, 0.07), p.dark, `grate_bar_${bx}`, [bx, 0.82, 1.12]);
   }
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.52, 0.055, 10, 24), p.rune, 'furnace_rim', [0, 0.82, 0.88], [0, 0, 0], [1, 1, 1], true);
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.44, 0.024, 8, 28), p.rune, 'furnace_rim', [0, 0.82, 1.14], [0, 0, 0], [1, 1, 1], true);
 
-  // Twin Towering Belching Slag-Chimney Stacks rising from the back!
+  // Twin Towering Belching Slag-Chimney Stacks + Rear Boiler Hatch & Smith's Aprons
   for (const side of [-1, 1] as const) {
     part(ctx, bodyPivot, new THREE.CylinderGeometry(0.24, 0.34, 1.55, 14), p.armor, `chimney_stack_${side}`, [side * 0.64, 1.68, -0.54], [-0.22, 0, side * -0.18]);
     part(ctx, bodyPivot, new THREE.TorusGeometry(0.26, 0.06, 10, 20), p.trim, `chimney_rim_${side}`, [side * 0.78, 2.42, -0.72], [Math.PI / 2 - 0.22, side * 0.18, 0]);
-    part(ctx, bodyPivot, new THREE.ConeGeometry(0.22, 0.62, 12), p.core, `chimney_plume_${side}`, [side * 0.82, 2.72, -0.78], [-0.22, 0, side * -0.18], [1, 1, 1], true);
+    part(ctx, bodyPivot, new THREE.ConeGeometry(0.2, 0.52, 12), p.rune, `chimney_plume_${side}`, [side * 0.82, 2.68, -0.78], [-0.22, 0, side * -0.18], [1, 1, 1], true);
   }
-  // Heavy Smith's Apron
-  part(ctx, bodyPivot, shieldPlate(1.02, 1.08, 0.1), p.cloth, 'forge_apron', [0, -0.32, 0.56], [0.1, 0, 0]);
+  part(ctx, bodyPivot, shieldPlate(1.02, 1.08, 0.1), p.cloth, 'forge_apron', [0, -0.32, 0.58], [0.1, 0, 0]);
+  part(ctx, bodyPivot, shieldPlate(0.96, 0.96, 0.1), p.cloth, 'forge_rear_apron', [0, -0.32, -0.58], [-0.1, 0, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.044, 8, 20), p.trim, 'rear_boiler_hatch', [0, 0.78, -0.96]);
+  part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.14, 0), p.rune, 'rear_boiler_vent', [0, 0.78, -0.99], [0, 0, 0], [1, 1.1, 0.45], true);
 
   // Sculpted Domed Iron Foundry-Mask Head (replaces raw cube)
   const headPivot = new THREE.Group();
@@ -517,12 +570,14 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
     arm.position.set(side * 1.28, 1.24, 0);
     bodyPivot.add(arm);
-    part(ctx, arm, new THREE.CylinderGeometry(0.48, 0.44, 0.6, 16), p.armor, 'shoulder_drum', [side * 0.1, 0.14, 0], [0, 0, Math.PI / 2]);
-    part(ctx, arm, new THREE.TorusGeometry(0.47, 0.052, 8, 20), p.trim, 'shoulder_drum_band', [side * 0.34, 0.14, 0], [0, Math.PI / 2, 0]);
-    part(ctx, arm, new THREE.SphereGeometry(0.18, 10, 8), p.core, 'shoulder_slag_vent', [side * 0.42, 0.14, 0], [0, 0, 0], [0.5, 1.0, 1.0], true);
+    part(ctx, arm, new THREE.CylinderGeometry(0.46, 0.44, 0.56, 16), p.armor, 'shoulder_drum', [side * 0.06, 0.14, 0], [0, 0, Math.PI / 2]);
+    part(ctx, arm, new THREE.TorusGeometry(0.46, 0.052, 8, 20), p.trim, 'shoulder_drum_band_in', [side * -0.18, 0.14, 0], [0, Math.PI / 2, 0]);
+    part(ctx, arm, new THREE.TorusGeometry(0.46, 0.052, 8, 20), p.trim, 'shoulder_drum_band', [side * 0.32, 0.14, 0], [0, Math.PI / 2, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.15, 10, 8), p.rune, 'shoulder_slag_vent', [side * 0.36, 0.14, 0], [0, 0, 0], [0.45, 0.9, 0.9], true);
     part(ctx, arm, new THREE.CylinderGeometry(0.32, 0.28, 0.72, 12), p.dark, 'upper_arm', [side * 0.14, -0.36, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.28, 10, 8), p.trim, 'elbow_couter', [side * 0.15, -0.72, -0.04]);
     part(ctx, arm, new THREE.CylinderGeometry(0.3, 0.36, 0.74, 14), p.armor, 'forearm', [side * 0.16, -1.04, 0.08], [-0.14, 0, 0]);
-    part(ctx, arm, new THREE.TorusGeometry(0.34, 0.045, 8, 18), p.core, 'forearm_furnace_ring', [side * 0.16, -1.24, 0.12], [Math.PI / 2 - 0.14, 0, 0], [1, 1, 1], true);
+    part(ctx, arm, new THREE.TorusGeometry(0.34, 0.032, 8, 18), p.rune, 'forearm_furnace_ring', [side * 0.16, -1.24, 0.12], [Math.PI / 2 - 0.14, 0, 0], [1, 1, 1], true);
     part(ctx, arm, new THREE.SphereGeometry(0.28, 12, 10), p.trim, 'forge_fist', [side * 0.16, -1.52, 0.14], [0, 0, 0], [1.05, 0.96, 1.1]);
     part(ctx, arm, new THREE.ConeGeometry(0.08, 0.28, 8), p.trim, 'knuckle_spur', [side * 0.16, -1.54, 0.44], [Math.PI / 2, 0, 0]);
     return arm;
@@ -540,9 +595,9 @@ const buildForgemasterRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidR
   part(ctx, weaponPivot, shieldPlate(1.58, 0.86, 0.68), p.armor, 'anvil_head', [0, 2.28, 0], [0, 0, Math.PI / 2]);
   part(ctx, weaponPivot, new THREE.CylinderGeometry(0.46, 0.46, 1.46, 12), p.trim, 'anvil_straps', [0, 2.28, 0], [0, 0, Math.PI / 2], [0.92, 1, 0.92]);
   part(ctx, weaponPivot, new THREE.ConeGeometry(0.38, 0.74, 12), p.trim, 'anvil_horn', [0.98, 2.32, 0], [0, 0, -Math.PI / 2]);
-  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 10, 20), p.core, 'anvil_slag_ring_l', [-0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
-  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.075, 10, 20), p.core, 'anvil_slag_ring_r', [0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
-  part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.28, 0), p.core, 'anvil_heart', [0, 2.28, 0.4], [0, 0, 0], [1.4, 0.8, 0.45], true);
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.032, 8, 20), p.rune, 'anvil_slag_ring_l', [-0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
+  part(ctx, weaponPivot, new THREE.TorusGeometry(0.42, 0.032, 8, 20), p.rune, 'anvil_slag_ring_r', [0.46, 2.28, 0], [0, Math.PI / 2, 0], [1, 1, 1], true);
+  part(ctx, weaponPivot, new THREE.OctahedronGeometry(0.22, 0), p.core, 'anvil_heart', [0, 2.28, 0.44], [0, 0, 0], [1.25, 0.72, 0.4], true);
 
   return {
     root, bodyPivot, headPivot, armLeft, armRight, weaponPivot, legLeft, legRight,
@@ -615,20 +670,24 @@ const buildBlightstalkerRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): Rai
       [-0.76, 0, -a * 0.58],
     );
   }
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.32, 1), p.core, 'blight_heart', [0, 0.84, 0.78], [0.36, 0, 0], [0.92, 1.25, 0.55], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.45, 0.042, 10, 24), p.rune, 'blight_halo', [0, 0.84, 0.84], [0.36, 0, 0], [1, 1, 1], true);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.24, 1), p.core, 'blight_heart', [0, 0.86, 0.99], [0.24, 0, 0], [0.9, 1.2, 0.48], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.04, 10, 24), p.trim, 'blight_rib_bezel', [0, 0.86, 1.0], [0.24, 0, 0]);
+  for (const a of [-0.55, 0.55]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.045, 0.56, 0.06), p.dark, `blight_rib_guard_${a}`, [0, 0.86, 1.035], [0.24, 0, a]);
+  }
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.36, 0.022, 8, 28), p.rune, 'blight_halo', [0, 0.86, 1.055], [0.24, 0, 0], [1, 1, 1], true);
   // Jagged Briar Spine Thorns down the arched wolf back
   for (let i = 0; i < 5; i++) {
-    part(ctx, bodyPivot, new THREE.ConeGeometry(0.13 - i * 0.01, 0.74 - i * 0.05, 8), i % 2 === 0 ? p.trim : p.core, `spine_thorn_${i}`, [0, 1.54 - i * 0.28, -0.26 - i * 0.12], [-1.02, 0, 0], [1, 1, 1], i % 2 !== 0);
+    part(ctx, bodyPivot, new THREE.ConeGeometry(0.13 - i * 0.01, 0.74 - i * 0.05, 8), i % 2 === 0 ? p.trim : p.rune, `spine_thorn_${i}`, [0, 1.54 - i * 0.28, -0.26 - i * 0.12], [-1.02, 0, 0], [1, 1, 1], i % 2 !== 0);
   }
 
-  // Long Whipping Barbed Dire-Wolf Tail
+  // Long Whipping Barbed Dire-Wolf Tail (tail_barb seated flush at the exact cone apex y = +0.01, z = -1.71!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 0.08, -0.58);
   bodyPivot.add(tailPivot);
   part(ctx, tailPivot, new THREE.ConeGeometry(0.2, 1.85, 10), p.dark, 'beast_tail', [0, -0.22, -0.82], [-1.32, 0, 0]);
-  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.17, 0), p.core, 'tail_barb', [0, -0.4, -1.66], [0, 0, 0], [0.7, 0.7, 1.65], true);
+  part(ctx, tailPivot, new THREE.OctahedronGeometry(0.15, 0), p.rune, 'tail_barb', [0, 0.01, -1.71], [-0.25, 0, 0], [0.7, 0.7, 1.55], true);
 
   // Sculpted Snarling Armored Dire-Wolf Cranium + Brow Ridge + Snarling Mandible + Swept Ears + Briar Antler Crown
   const headPivot = new THREE.Group();
@@ -650,21 +709,24 @@ const buildBlightstalkerRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): Rai
   crownPivot.position.set(0, 0.38, 0.08);
   headPivot.add(crownPivot);
   for (const side of [-1, 1] as const) {
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.095, 1.24, 10), p.trim, `antler_main_${side}`, [side * 0.38, 0.52, -0.08], [-0.36, 0, side * -0.48]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.06, 0.68, 8), p.trim, `antler_tine_${side}`, [side * 0.78, 0.88, 0.08], [0.1, 0, side * -0.2]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, 0.5, 8), p.core, `antler_ember_${side}`, [side * 0.56, 0.54, -0.18], [-0.55, 0, side * -0.62], [1, 1, 1], true);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.095, 1.2, 10), p.trim, `antler_main_${side}`, [side * 0.34, 0.48, -0.06], [-0.28, 0, side * -0.46]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.058, 0.62, 8), p.trim, `antler_tine_${side}`, [side * 0.56, 0.78, -0.04], [0.06, 0, side * -0.16]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.048, 0.46, 8), p.rune, `antler_ember_${side}`, [side * 0.42, 0.54, -0.1], [-0.42, 0, side * -0.68], [1, 1, 1], true);
   }
 
-  // Sculpted Armored Wolf-Barding Shoulders, Shaggy Forearm Vambraces & Twin Bone-Scythe Rend Claws
+  // Sculpted Organic Wolf-Hide Pauldrons, Fur-Tuft Caps, Elbow Spurs & Bone-Scythe Rend Claws
   const makeBeastArm = (side: -1 | 1): THREE.Group => {
     const arm = new THREE.Group();
     arm.name = side < 0 ? 'arm_left' : 'arm_right';
-    arm.position.set(side * 1.0, 1.16, 0.24);
+    arm.position.set(side * 0.96, 1.16, 0.24);
     bodyPivot.add(arm);
-    part(ctx, arm, shieldPlate(0.76, 0.8, 0.24), p.dark, 'shoulder_barding', [side * 0.12, 0.16, 0.04], [0.1, side * 0.28, side * -0.4]);
+    part(ctx, arm, new THREE.SphereGeometry(0.42, 14, 10), p.dark, 'shoulder_muscle', [side * 0.08, 0.08, 0.02], [0, 0, side * -0.2], [1.12, 0.96, 1.05]);
+    part(ctx, arm, shieldPlate(0.62, 0.66, 0.16), p.armor, 'shoulder_barding', [side * 0.14, 0.16, 0.06], [0.1, side * 0.32, side * -0.48]);
     part(ctx, arm, new THREE.ConeGeometry(0.18, 0.72, 8), p.armor, 'shoulder_tuft', [side * 0.28, 0.32, -0.14], [-0.62, 0, side * -0.58]);
     part(ctx, arm, new THREE.ConeGeometry(0.095, 0.58, 8), p.trim, 'shoulder_spur', [side * 0.36, 0.48, 0.06], [-0.15, 0, side * -0.72]);
-    part(ctx, arm, new THREE.CylinderGeometry(0.26, 0.22, 0.78, 12), p.armor, 'upper_arm', [side * 0.12, -0.4, 0.08], [-0.18, 0, 0]);
+    part(ctx, arm, new THREE.CylinderGeometry(0.25, 0.21, 0.78, 12), p.armor, 'upper_arm', [side * 0.12, -0.4, 0.08], [-0.18, 0, 0]);
+    part(ctx, arm, new THREE.SphereGeometry(0.21, 10, 8), p.dark, 'elbow_joint', [side * 0.13, -0.74, 0.14]);
+    part(ctx, arm, new THREE.ConeGeometry(0.075, 0.28, 6), p.trim, 'elbow_bone_spur', [side * 0.22, -0.74, -0.06], [-Math.PI / 2 - 0.15, 0, side * -0.25]);
     part(ctx, arm, new THREE.CylinderGeometry(0.22, 0.26, 0.84, 12), p.dark, 'forearm', [side * 0.14, -1.12, 0.26], [-0.32, 0, 0]);
     part(ctx, arm, new THREE.TorusGeometry(0.25, 0.045, 8, 18), p.trim, 'wrist_shackle', [side * 0.14, -1.36, 0.34], [Math.PI / 2 - 0.32, 0, 0]);
     part(ctx, arm, new THREE.SphereGeometry(0.22, 12, 10), p.armor, 'claw_knuckles', [side * 0.14, -1.5, 0.4], [0, 0, 0], [1.1, 0.9, 1.15]);
@@ -711,15 +773,23 @@ const buildSentinelRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.96, 0.065, 10, 28), p.trim, 'hover_gyro_outer', [0, -1.66, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.72, 0.05, 8, 24), p.core, 'hover_gyro_inner', [0, -1.82, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
 
-  // Segmented floating armored torso framing an exposed blazing solar-furnace reactor core + high armored gorget collar
+  // Segmented floating armored torso + gyro waist joint + proud solar-furnace reactor core (zero Z-clip!)
+  part(ctx, bodyPivot, new THREE.SphereGeometry(0.48, 14, 10), p.dark, 'waist_gyro_core', [0, -0.12, 0]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.5, 0.045, 8, 22), p.trim, 'waist_gyro_ring', [0, -0.12, 0], [Math.PI / 2, 0, 0]);
   part(ctx, bodyPivot, new THREE.CylinderGeometry(0.98, 0.56, 1.18, 16), p.armor, 'reactor_frame', [0, 0.56, 0]);
   part(ctx, bodyPivot, new THREE.TorusGeometry(0.68, 0.11, 10, 24), p.trim, 'sentinel_gorget', [0, 1.24, 0], [Math.PI / 2 + 0.12, 0, 0]);
   for (const side of [-1, 1] as const) {
     part(ctx, bodyPivot, shieldPlate(0.66, 1.2, 0.22), p.armor, `chest_valve_${side}`, [side * 0.58, 0.62, 0.42], [0, side * 0.34, 0]);
     part(ctx, bodyPivot, shieldPlate(0.7, 0.16, 0.24), p.trim, `chest_trim_${side}`, [side * 0.6, 1.14, 0.44], [0, side * 0.34, 0]);
   }
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.42, 1), p.core, 'solar_reactor_core', [0, 0.64, 0.56], [0, 0, 0], [0.95, 1.32, 0.72], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.58, 0.05, 10, 28), p.rune, 'solar_reactor_ring', [0, 0.64, 0.68], [0, 0, 0], [1, 1, 1], true);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.28, 1), p.core, 'solar_reactor_core', [0, 0.64, 0.83], [0, 0, 0], [0.92, 1.25, 0.52], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.37, 0.045, 10, 24), p.trim, 'solar_reactor_bezel', [0, 0.64, 0.84]);
+  for (const ox of [-0.14, 0.14]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.05, 0.62, 0.075), p.dark, `reactor_shutter_${ox}`, [ox, 0.64, 0.875]);
+  }
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.41, 0.024, 8, 28), p.rune, 'solar_reactor_ring', [0, 0.64, 0.895], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.042, 8, 20), p.trim, 'dorsal_reactor_bezel', [0, 0.64, -0.78]);
+  part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.16, 0), p.rune, 'dorsal_reactor_vent', [0, 0.64, -0.81], [0, 0, 0], [0.9, 1.2, 0.45], true);
 
   // Dorsal Twin Reactor Pylons + Orbiting Aegis Plates on tailPivot (sways dynamically!)
   const tailPivot = new THREE.Group();
@@ -781,8 +851,11 @@ const buildSentinelRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   shieldPivot.rotation.set(0.08, -0.28, 0.06);
   armLeft.add(shieldPivot);
   part(ctx, shieldPivot, shieldPlate(1.12, 1.92, 0.12), p.armor, 'sentinel_aegis', [0, 0, 0]);
-  part(ctx, shieldPivot, shieldPlate(0.96, 1.68, 0.05), p.trim, 'sentinel_aegis_trim', [0, 0, 0.07]);
-  part(ctx, shieldPivot, new THREE.TorusGeometry(0.42, 0.055, 8, 20), p.core, 'aegis_ring', [0, 0.08, 0.13], [0, 0, 0], [1, 1, 1], true);
+  part(ctx, shieldPivot, shieldPlate(0.96, 1.68, 0.05), p.trim, 'sentinel_aegis_trim', [0, 0, 0.072]);
+  part(ctx, shieldPivot, shieldPlate(0.82, 1.48, 0.05), p.armor, 'sentinel_aegis_field', [0, 0, 0.098]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.09, 1.54, 0.055), p.trim, 'sentinel_aegis_v', [0, 0, 0.155]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.86, 0.09, 0.055), p.trim, 'sentinel_aegis_h', [0, 0.08, 0.155]);
+  part(ctx, shieldPivot, new THREE.TorusGeometry(0.32, 0.028, 8, 22), p.rune, 'aegis_ring', [0, 0.08, 0.18], [0, 0, 0], [1, 1, 1], true);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'weapon_pivot';
@@ -852,10 +925,14 @@ const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
     part(ctx, bodyPivot, new THREE.TorusGeometry(0.44, 0.06, 8, 18, Math.PI * 0.85), p.trim, `bark_rib_hi_${side}`, [side * 0.28, 0.96, 0.62], [0.22, side * 0.48, side * -0.42]);
     part(ctx, bodyPivot, new THREE.TorusGeometry(0.4, 0.055, 8, 18, Math.PI * 0.85), p.trim, `bark_rib_lo_${side}`, [side * 0.26, 0.56, 0.58], [0.18, side * 0.45, side * -0.36]);
   }
-  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.36, 1), p.core, 'living_heartwood', [0, 0.78, 0.78], [0, 0, 0], [0.88, 1.35, 0.66], true);
-  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.48, 0.044, 10, 24), p.rune, 'spirit_vine_halo', [0, 0.78, 0.86], [0, 0, 0], [1, 1, 1], true);
+  const weakpointCore = part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.24, 1), p.core, 'living_heartwood', [0, 0.78, 0.79], [0, 0, 0], [0.88, 1.26, 0.5], true);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.042, 10, 24), p.dark, 'heartwood_bark_bezel', [0, 0.78, 0.8]);
+  for (const a of [-0.55, 0.55]) {
+    part(ctx, bodyPivot, new THREE.BoxGeometry(0.05, 0.56, 0.065), p.trim, `heartwood_vine_bar_${a}`, [0, 0.78, 0.835], [0, 0, a]);
+  }
+  const weakpointHalo = part(ctx, bodyPivot, new THREE.TorusGeometry(0.37, 0.024, 8, 28), p.rune, 'spirit_vine_halo', [0, 0.78, 0.855], [0, 0, 0], [1, 1, 1], true);
 
-  // Flowing Weeping-Moss & Root Spectral Cloak Tendrils on tailPivot
+  // Flowing Weeping-Moss & Root Spectral Cloak Tendrils on tailPivot (wisps seated cleanly on bough tips!)
   const tailPivot = new THREE.Group();
   tailPivot.name = 'tail_pivot';
   tailPivot.position.set(0, 1.06, -0.44);
@@ -865,11 +942,12 @@ const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   }
   for (const side of [-1, 1] as const) {
     part(ctx, tailPivot, new THREE.ConeGeometry(0.11, 1.35, 8), p.trim, `back_bough_${side}`, [side * 0.62, 0.52, -0.18], [-0.28, 0, side * -0.42]);
-    part(ctx, tailPivot, new THREE.OctahedronGeometry(0.12, 0), p.core, `bough_wisp_${side}`, [side * 1.02, 1.18, -0.36], [0, 0, 0], [1, 1.3, 1], true);
+    part(ctx, tailPivot, new THREE.OctahedronGeometry(0.1, 0), p.rune, `bough_wisp_${side}`, [side * 0.88, 1.08, -0.35], [0, 0, 0], [0.9, 1.25, 0.9], true);
   }
-  // Glowing dorsal Heartwood spirit sigil so Caelum's silhouette reads vividly from all 360° angles
-  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.04, 8, 20), p.core, 'dorsal_spirit_ring', [0, 0.86, -0.58], [0, 0, 0], [1, 1.2, 1], true);
-  part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.16, 0), p.rune, 'dorsal_spirit_gem', [0, 0.86, -0.62], [0, 0, 0], [0.85, 1.3, 0.6], true);
+  // Glowing dorsal Heartwood spirit sigil cleanly proud of rear torso so Caelum reads vividly from 360°
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.32, 0.036, 8, 20), p.trim, 'dorsal_spirit_bezel', [0, 0.86, -0.78], [0, 0, 0], [1, 1.15, 1]);
+  part(ctx, bodyPivot, new THREE.TorusGeometry(0.26, 0.022, 8, 20), p.rune, 'dorsal_spirit_ring', [0, 0.86, -0.81], [0, 0, 0], [1, 1.15, 1], true);
+  part(ctx, bodyPivot, new THREE.OctahedronGeometry(0.14, 0), p.core, 'dorsal_spirit_gem', [0, 0.86, -0.82], [0, 0, 0], [0.85, 1.25, 0.5], true);
 
   // Hooded Hollow-Bark Spectral Cowl Helm + Towering 6-Tine Stag-Antler Spirit Crown
   const headPivot = new THREE.Group();
@@ -888,12 +966,12 @@ const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   crownPivot.position.set(0, 0.52, 0);
   headPivot.add(crownPivot);
   for (const side of [-1, 1] as const) {
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.085, 1.32, 8), p.trim, `stag_beam_${side}`, [side * 0.42, 0.56, -0.04], [-0.14, 0, side * -0.44]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.055, 0.68, 8), p.trim, `stag_tine_hi_${side}`, [side * 0.86, 0.96, 0.06], [0.12, 0, side * -0.18]);
-    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, 0.56, 8), p.trim, `stag_tine_mid_${side}`, [side * 0.62, 0.52, 0.14], [0.35, 0, side * -0.58]);
-    part(ctx, crownPivot, new THREE.OctahedronGeometry(0.11, 0), p.core, `antler_wisp_${side}`, [side * 0.96, 1.32, 0.1], [0, 0, 0], [0.85, 1.35, 0.85], true);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.085, 1.32, 8), p.trim, `stag_beam_${side}`, [side * 0.38, 0.56, -0.04], [-0.14, 0, side * -0.44]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.055, 0.64, 8), p.trim, `stag_tine_hi_${side}`, [side * 0.6, 0.9, -0.02], [0.06, 0, side * -0.14]);
+    part(ctx, crownPivot, new THREE.ConeGeometry(0.05, 0.52, 8), p.trim, `stag_tine_mid_${side}`, [side * 0.44, 0.54, 0.04], [0.24, 0, side * -0.68]);
+    part(ctx, crownPivot, new THREE.OctahedronGeometry(0.095, 0), p.rune, `antler_wisp_${side}`, [side * 0.66, 1.22, -0.01], [0, 0, 0], [0.85, 1.25, 0.85], true);
   }
-  part(ctx, crownPivot, new THREE.TorusGeometry(0.46, 0.036, 8, 22), p.core, 'crown_spirit_ring', [0, 0.86, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
+  part(ctx, crownPivot, new THREE.TorusGeometry(0.46, 0.024, 8, 22), p.rune, 'crown_spirit_ring', [0, 0.86, 0], [Math.PI / 2, 0, 0], [1, 1, 1], true);
 
   // Sculpted Organic Bough-Mantle Shoulders & Gnarled Ironbark Arms (eliminates bare sphere-shoulders & thin stick arms!)
   const makeRootArm = (side: -1 | 1): THREE.Group => {
@@ -904,8 +982,8 @@ const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
     part(ctx, arm, new THREE.SphereGeometry(0.38, 12, 10), p.dark, 'shoulder_knot_socket', [side * 0.1, -0.02, 0], [0, 0, 0], [1.05, 0.92, 1.05]);
     part(ctx, arm, shieldPlate(0.78, 0.86, 0.24), p.armor, 'bark_mantle_upper', [side * 0.14, 0.16, 0], [0, side * 0.28, side * -0.42]);
     part(ctx, arm, shieldPlate(0.64, 0.56, 0.18), p.cloth, 'moss_cowl_drape', [side * 0.18, -0.18, -0.04], [0.1, side * 0.25, side * -0.25]);
-    part(ctx, arm, new THREE.ConeGeometry(0.11, 0.74, 8), p.trim, 'pauldron_branch', [side * 0.38, 0.48, -0.06], [-0.18, 0, side * -0.46]);
-    part(ctx, arm, new THREE.OctahedronGeometry(0.1, 0), p.core, 'pauldron_bud', [side * 0.56, 0.82, -0.14], [0, 0, 0], [0.85, 1.25, 0.85], true);
+    part(ctx, arm, new THREE.ConeGeometry(0.11, 0.74, 8), p.trim, 'pauldron_branch', [side * 0.36, 0.46, -0.06], [-0.18, 0, side * -0.46]);
+    part(ctx, arm, new THREE.OctahedronGeometry(0.09, 0), p.rune, 'pauldron_bud', [side * 0.52, 0.78, -0.11], [0, 0, 0], [0.85, 1.25, 0.85], true);
     part(ctx, arm, new THREE.CylinderGeometry(0.25, 0.21, 0.76, 12), p.dark, 'upper_arm', [side * 0.14, -0.42, 0.02]);
     part(ctx, arm, new THREE.CylinderGeometry(0.21, 0.26, 0.78, 12), p.armor, 'forearm', [side * 0.16, -1.12, 0.12], [-0.18, 0, 0]);
     part(ctx, arm, new THREE.TorusGeometry(0.25, 0.042, 8, 18), p.trim, 'bark_wrist_ring', [side * 0.16, -1.36, 0.16], [Math.PI / 2 - 0.18, 0, 0]);
@@ -921,7 +999,11 @@ const buildRevenantRig = (ctx: BossCtx, opts?: CampaignBossRigOptions): RaidRigP
   shieldPivot.rotation.set(0.08, -0.28, 0.08);
   armLeft.add(shieldPivot);
   part(ctx, shieldPivot, shieldPlate(1.06, 1.88, 0.14), p.armor, 'weeping_bark_shield', [0, 0, 0]);
-  part(ctx, shieldPivot, new THREE.TorusGeometry(0.36, 0.048, 8, 20), p.core, 'shield_heart_sigil', [0, 0.12, 0.13], [0, 0, 0], [1, 1.25, 1], true);
+  part(ctx, shieldPivot, shieldPlate(0.9, 1.66, 0.055), p.trim, 'weeping_bark_trim', [0, 0, 0.078]);
+  part(ctx, shieldPivot, shieldPlate(0.76, 1.46, 0.05), p.dark, 'weeping_bark_field', [0, 0, 0.105]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.085, 1.48, 0.055), p.trim, 'bark_bough_v', [0, 0, 0.155]);
+  part(ctx, shieldPivot, new THREE.BoxGeometry(0.78, 0.085, 0.055), p.trim, 'bark_bough_h', [0, 0.12, 0.155]);
+  part(ctx, shieldPivot, new THREE.TorusGeometry(0.28, 0.026, 8, 22), p.rune, 'shield_heart_sigil', [0, 0.12, 0.185], [0, 0, 0], [1, 1.22, 1], true);
 
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'weapon_pivot';
