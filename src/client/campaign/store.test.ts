@@ -82,5 +82,13 @@ describe('CampaignStore QoL, Badges, Auto-Equip & Batch Salvage', () => {
     // Signing back in restores the account's separate higher-XP save
     store.setAccount('player-uid-123');
     expect(store.get().xp).toBe(accountXp);
+
+    // Export / Import JSON round-trips cleanly and rejects corrupted input
+    const backup = store.exportJson();
+    expect(store.importJson('not valid json')).toBe(false);
+    expect(store.importJson('{}')).toBe(false);
+    const freshStore = new CampaignStore(makeMemKeeper());
+    expect(freshStore.importJson(backup)).toBe(true);
+    expect(freshStore.get().xp).toBe(accountXp);
   });
 });

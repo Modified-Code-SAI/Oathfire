@@ -355,13 +355,13 @@ const createOathfirePalette = (ctx: RigBuilderCtx): Palette => {
   };
 
   return {
-    obsidian: make({ color: 0x22252f, metalness: 0.58, roughness: 0.42, flatShading: true }),
-    slate: make({ color: 0x16171d, metalness: 0.25, roughness: 0.72, flatShading: true }),
-    bronze: make({ color: 0xc2954c, metalness: 0.86, roughness: 0.28, flatShading: true }),
-    darkBronze: make({ color: 0x7c5a2c, metalness: 0.78, roughness: 0.38, flatShading: true }),
-    cloth: make({ color: 0x4b1c1b, metalness: 0.08, roughness: 0.82 }),
-    emberCore: make({ color: 0xff8c2b, emissive: 0xff5e12, emissiveIntensity: 2.3, metalness: 0.12, roughness: 0.22 }, true),
-    emberRune: make({ color: 0xffa63d, emissive: 0xff6b1a, emissiveIntensity: 1.55, metalness: 0.25, roughness: 0.3 }, true),
+    obsidian: make({ color: 0x262936, metalness: 0.66, roughness: 0.34, flatShading: false }),
+    slate: make({ color: 0x191b23, metalness: 0.28, roughness: 0.64, flatShading: false }),
+    bronze: make({ color: 0xd0a04e, metalness: 0.88, roughness: 0.24, flatShading: false }),
+    darkBronze: make({ color: 0x86622f, metalness: 0.8, roughness: 0.34, flatShading: false }),
+    cloth: make({ color: 0x561d1c, metalness: 0.08, roughness: 0.8 }),
+    emberCore: make({ color: 0xff9434, emissive: 0xff6216, emissiveIntensity: 2.35, metalness: 0.12, roughness: 0.2 }, true),
+    emberRune: make({ color: 0xffad44, emissive: 0xff701c, emissiveIntensity: 1.65, metalness: 0.25, roughness: 0.28 }, true),
   };
 };
 
@@ -785,14 +785,16 @@ const buildAshguardBulwarkRig = (ctx: RigBuilderCtx): RaidRigParts => {
   addMesh(ctx, shieldPivot, hexPlateGeometry(0.98, 1.68, 0.06), p.bronze, 'tower_shield_frame', [0, 0, -0.03]);
   addMesh(ctx, shieldPivot, new THREE.OctahedronGeometry(0.18, 0), p.emberRune, 'tower_shield_boss', [0, 0.12, 0.1], [0, 0, 0], [0.9, 1.4, 0.45], true);
 
-  // Flanged obsidian war-mace in right hand
+  // Flanged obsidian war-mace with ember-heated flanges + crimson bastion back-cape
   const weaponPivot = new THREE.Group();
   weaponPivot.name = 'mace_pivot';
   weaponPivot.position.set(0.08, -0.82, 0.18);
   weaponPivot.rotation.set(Math.PI * 0.44, 0, 0);
   armRight.add(weaponPivot);
-  addMesh(ctx, weaponPivot, new THREE.CylinderGeometry(0.038, 0.042, 1.15, 6), p.slate, 'mace_shaft', [0, 0.35, 0]);
-  addMesh(ctx, weaponPivot, new THREE.OctahedronGeometry(0.19, 0), p.bronze, 'mace_head', [0, 0.98, 0]);
+  addMesh(ctx, weaponPivot, new THREE.CylinderGeometry(0.038, 0.042, 1.15, 8), p.slate, 'mace_shaft', [0, 0.35, 0]);
+  addMesh(ctx, weaponPivot, new THREE.OctahedronGeometry(0.2, 0), p.bronze, 'mace_head', [0, 0.98, 0]);
+  addMesh(ctx, weaponPivot, new THREE.OctahedronGeometry(0.11, 0), p.emberCore, 'mace_core', [0, 0.98, 0.11], [0, 0, 0], [0.85, 1.35, 0.6], true);
+  addMesh(ctx, bodyPivot, hexPlateGeometry(0.76, 1.16, 0.05), p.cloth, 'bulwark_cape', [0, 0.18, -0.34], [0.14, 0, 0]);
 
   return {
     root,

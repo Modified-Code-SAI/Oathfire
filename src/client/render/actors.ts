@@ -486,10 +486,81 @@ class HeroActor {
   }
 
   private ownRimOverride: { color: THREE.ColorRepresentation; strength: number } | null = null;
+  private setAuraRing: THREE.Mesh | null = null;
+  private setAuraMat: THREE.ShaderMaterial | null = null;
 
   setRimAccent(color: THREE.ColorRepresentation | null, strength = 0.65): void {
     this.ownRimOverride = color !== null ? { color, strength } : null;
     if (this.body) this.dress(this.body);
+    if (!this.own) return;
+    if (color === null) {
+      if (this.setAuraRing) this.setAuraRing.visible = false;
+      return;
+    }
+    if (!this.setAuraRing) {
+      const geo = new THREE.PlaneGeometry(2.1, 2.1).rotateX(-Math.PI / 2);
+      this.setAuraMat = new THREE.ShaderMaterial({
+        name: 'hero_set_aura_glsl',
+        uniforms: {
+          uColor: { value: new THREE.Color(color) },
+          uTime: { value: 0 },
+          uAlpha: { value: 0.32 },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform vec3 uColor;
+          uniform float uTime;
+          uniform float uAlpha;
+          varying vec2 vUv;
+          void main() {
+            vec2 p = vUv * 2.0 - 1.0;
+            float r = length(p);
+            if (r > 1.0 || r < 0.38) discard;
+            float ang = atan(p.y, p.x);
+            float outer = exp(-pow((r - 0.8) / 0.075, 2.0));
+            float inner = exp(-pow((r - 0.62) / 0.045, 2.0)) * 0.55;
+            float runes = 0.68 + 0.32 * pow(0.5 + 0.5 * cos(ang * 8.0 + uTime * 1.6), 3.0);
+            float edge = (1.0 - smoothstep(0.88, 1.0, r)) * smoothstep(0.38, 0.54, r);
+            float a = clamp((outer * runes + inner) * edge * uAlpha, 0.0, 0.72);
+            if (a < 0.004) discard;
+            vec3 col = mix(uColor, vec3(1.0, 0.96, 0.82), outer * 0.38);
+            gl_FragColor = vec4(col * a * 1.15, a);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        toneMapped: false,
+      });
+      this.setAuraRing = new THREE.Mesh(geo, this.setAuraMat);
+      this.setAuraRing.name = 'hero_set_prestige_aura';
+      this.setAuraRing.position.y = 0.04;
+      this.setAuraRing.renderOrder = 3;
+      this.group.add(this.setAuraRing);
+    }
+    (this.setAuraMat!.uniforms.uColor!.value as THREE.Color).set(color);
+    // Subtle 2pc aura (0.28) vs radiant 4pc Sacred Order aura (0.58)
+    this.setAuraMat!.uniforms.uAlpha!.value = strength >= 0.8 ? 0.58 : 0.28;
+    this.setAuraRing.visible = true;
+  }
+
+  tickSetAura(time: number, visible: boolean): void {
+    if (!this.setAuraRing || !this.setAuraMat) return;
+    this.setAuraRing.visible = visible && this.ownRimOverride !== null;
+    if (this.setAuraRing.visible) {
+      this.setAuraMat.uniforms.uTime!.value = time;
+      this.setAuraRing.rotation.y = time * 0.55;
+    }
   }
 
   private dress(walker: Walker): void {
@@ -1188,6 +1259,13 @@ class HeroActor {
     for (const { mat } of this.itemMaterials) mat.dispose();
     for (const { trail } of this.trails) trail.dispose();
     for (const beast of this.beasts.values()) beast.dispose();
+    if (this.setAuraRing) {
+      this.setAuraRing.geometry.dispose();
+      this.setAuraRing.removeFromParent();
+      this.setAuraRing = null;
+    }
+    this.setAuraMat?.dispose();
+    this.setAuraMat = null;
   }
 }
 
@@ -1492,7 +1570,11 @@ export class Actors {
     if (own && (this.ownShown || own.emoting)) {
       own.update(sim, alpha, dt, eye);
       if (!this.ownShown) own.group.visible = false;
-    } else if (own) own.group.visible = false;
+      own.tickSetAura(time, own.group.visible && own.seen > 0.25);
+    } else if (own) {
+      own.group.visible = false;
+      own.tickSetAura(time, false);
+    }
     this.shade.begin();
     for (const actor of this.heroes.values()) actor.shadeGround(this.shade, sim, eye);
     if (own?.group.visible) own.shadeGround(this.shade, sim, eye);

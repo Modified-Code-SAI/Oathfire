@@ -309,6 +309,10 @@ export const renderForgePage = (
           <span class="cmp-pill">Bounties <b>${save.bountiesCompleted}</b></span>
           <span class="cmp-pill">Mythic Key <b>+${save.mythicKeyUnlocked}</b></span>
         </div>
+        <div class="relic-btns">
+          <button type="button" class="mini-btn ghost" data-save-export="true" title="Copy your Campaign Save JSON backup to clipboard">Copy Save Backup</button>
+          <button type="button" class="mini-btn ghost" data-save-import="true" title="Restore a backed-up Campaign Save JSON string">Restore Backup</button>
+        </div>
       </div>
       <h3 class="chronicle-sec-title">Company Hero Mastery Hall (8 Heroes)</h3>
       <div class="mastery-hall">
@@ -463,6 +467,30 @@ export const renderForgePage = (
     if (res.count > 0) {
       cb.onForgeSound?.('salvage');
       renderForgePage(container, store, cb);
+    }
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-save-export]')?.addEventListener('click', (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const json = store.exportJson();
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(json);
+    }
+    cb.onForgeSound?.('equip');
+    btn.textContent = 'Backup Copied!';
+    window.setTimeout(() => {
+      btn.textContent = 'Copy Save Backup';
+    }, 1800);
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-save-import]')?.addEventListener('click', () => {
+    const raw = window.prompt('Paste your backed-up Oathfire Campaign Save JSON:');
+    if (!raw) return;
+    if (store.importJson(raw)) {
+      cb.onForgeSound?.('temper');
+      renderForgePage(container, store, cb);
+    } else {
+      window.alert('That text did not look like a valid Oathfire Campaign Save.');
     }
   });
 };

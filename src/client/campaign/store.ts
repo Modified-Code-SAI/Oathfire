@@ -132,6 +132,26 @@ export class CampaignStore {
     return this.state.xp > 0 || this.state.bossesSlain > 0 || this.stars() > 0;
   }
 
+  /** Serializes the player's current Campaign Save into portable backup JSON. */
+  exportJson(): string {
+    return JSON.stringify(this.state, null, 2);
+  }
+
+  /** Safely imports & sanitizes a backed-up Campaign Save JSON string (returns false if invalid). */
+  importJson(raw: string): boolean {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+      const obj = parsed as Record<string, unknown>;
+      if (typeof obj.xp !== 'number' || typeof obj.shards !== 'number') return false;
+      const cleaned = cleanCampaignSave(parsed);
+      this.commit(cleaned);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   selectChapter(chapterId: string, difficulty?: CampaignDifficulty, mythicKey?: number): void {
     const next = cleanCampaignSave(this.state);
     if (next.chapters[chapterId]) next.lastChapterId = chapterId;

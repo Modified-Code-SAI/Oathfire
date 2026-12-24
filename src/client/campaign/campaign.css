@@ -13,14 +13,20 @@
   --cmp-muted: #c2b6a4;
 }
 
-/* Wide layout for War Table & Hearth Forge inside the Menu — full widescreen canvas, dock cleanly hidden */
-.menu[data-view='pages'][data-page='campaign'] .m-page.on,
-.menu[data-view='pages'][data-page='forge'] .m-page.on {
+/* Wide layout for War Table & Hearth Forge inside the Menu — full widescreen canvas, dock cleanly hidden.
+   Bound to [data-page] (not .on) so neither panel ever snaps narrow while fading out during tab switches! */
+.menu .m-page[data-page='campaign'],
+.menu .m-page[data-page='forge'] {
   left: var(--edge);
   right: var(--edge);
   width: auto;
   max-width: none;
   margin: 0 auto;
+}
+/* Prevent menu.css m-stagger fade-from-0 flicker on interactive War Table / Hearth Forge clicks & subtabs. */
+.menu .m-page[data-page='campaign'] > *,
+.menu .m-page[data-page='forge'] > * {
+  animation: none !important;
 }
 .menu[data-view='pages'][data-page='campaign'] .m-veil,
 .menu[data-view='pages'][data-page='forge'] .m-veil {

@@ -479,7 +479,7 @@ class BossActor {
     this.flash = Math.max(0, this.flash - dt * 3.8);
     const staggerFlash = this.staggerBlend > 0.05 ? this.staggerBlend * (0.28 + 0.25 * Math.sin(this.clock * 14)) : 0;
     this.rig.skin.setFlash(Math.max(this.flash, staggerFlash), staggerFlash > this.flash ? 0xffd66b : this.flashColor);
-    const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.92 : 0;
+    const shieldLevel = state.shield > 0 || state.attack === 'aegisShield' ? 0.46 : 0;
     this.rig.skin.setShield(shieldLevel);
     // Radiant golden rim glow while staggered so the 1.65× burst window is unmistakable in 3D space!
     const rimHex = this.staggerBlend > 0.25 ? 0xffd95c : TEAM_COLORS.foe;
@@ -805,7 +805,7 @@ class MobActor {
 
     this.flash = Math.max(0, this.flash - dt * 4.5);
     this.rig.skin.setFlash(this.flash, this.flashColor);
-    this.rig.skin.setShield(state.shield > 0 ? 0.85 : 0);
+    this.rig.skin.setShield(state.shield > 0 ? 0.3 : 0);
     this.rig.skin.setRim(TEAM_COLORS.foe, 1.08, 0.36);
 
     if (!state.alive) {
