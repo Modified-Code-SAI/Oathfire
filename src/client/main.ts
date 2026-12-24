@@ -980,12 +980,12 @@ const start = async (): Promise<void> => {
   };
 
   const BOSS_ATTACK_LABEL: Readonly<Record<string, string>> = {
-    cleave: 'ASHEN CLEAVE',
-    craterSlam: 'CRATER SLAM',
-    cinderBarrage: 'CINDER BARRAGE',
-    solarBeam: 'SOLAR BEAM',
-    aegisShield: 'AEGIS WARD',
-    cataclysmNova: 'CATACLYSM NOVA',
+    cleave: 'CLEAVE · STEP',
+    craterSlam: 'SLAM · DODGE',
+    cinderBarrage: 'VOLLEY · STRAFE',
+    solarBeam: 'BEAM · COVER',
+    aegisShield: 'AEGIS · DETONATE',
+    cataclysmNova: 'NOVA · BREAK',
   };
   const BOSS_ATTACK_CUE: Readonly<Record<string, BossCueKind>> = {
     cleave: 'cleave',
@@ -3462,11 +3462,16 @@ const start = async (): Promise<void> => {
         if (ev.crit || ev.weakpoint) {
           burst(0xffd268, 0.14);
           if (ev.weakpoint) shake(0.08);
-          if (session.config.campaign || session.raidView()) {
+          const victim = sim.unit(ev.target);
+          const rv = session.raidView();
+          const isBossTarget = Boolean(victim?.raidProxy?.kind === 'boss') || !victim;
+          const cmpPwr = session.config.campaign?.power;
+          const isExecute = Boolean(
+            isBossTarget && rv?.boss.alive && rv.boss.maxHp > 0 && rv.boss.hp / rv.boss.maxHp <= 0.35 && cmpPwr && cmpPwr.executeBonus > 0,
+          );
+          impactHud.critHit(isExecute);
+          if (session.config.campaign || rv) {
             dopamineAudio.playCritPing(Boolean(ev.weakpoint));
-            const victim = sim.unit(ev.target);
-            const rv = session.raidView();
-            const isBossTarget = Boolean(victim?.raidProxy?.kind === 'boss') || !victim;
             const pos = isBossTarget && rv?.boss.alive ? rv.boss.pos : victim?.pos ?? null;
             if (pos) {
               wpProj.set(pos.x, pos.y + (isBossTarget ? 3.8 : 2.1), pos.z).project(gfx.camera);
@@ -3474,9 +3479,6 @@ const start = async (): Promise<void> => {
                 const sx = (wpProj.x * 0.5 + 0.5) * gfx.width;
                 const sy = (-wpProj.y * 0.5 + 0.5) * gfx.height;
                 const dmg = Math.round(ev.amount);
-                const cmpPwr = session.config.campaign?.power;
-                const isExecute =
-                  Boolean(isBossTarget && rv?.boss.alive && rv.boss.maxHp > 0 && rv.boss.hp / rv.boss.maxHp <= 0.35 && cmpPwr && cmpPwr.executeBonus > 0);
                 if (isExecute) {
                   view.pulseRelicAura(1.65);
                   dopamineAudio.playOrderProc('execute');
@@ -4903,7 +4905,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, impactHud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

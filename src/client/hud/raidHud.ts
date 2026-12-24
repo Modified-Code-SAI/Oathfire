@@ -298,6 +298,7 @@ export class RaidHud {
   private readonly bossHpPctEl: HTMLSpanElement;
   private readonly bossPhaseEl: HTMLSpanElement;
   private readonly bossCastEl: HTMLSpanElement;
+  private readonly bossAegisEl: HTMLSpanElement;
   private readonly bossGhostEl: HTMLDivElement;
   private readonly bossFillEl: HTMLDivElement;
   private readonly bossShieldEl: HTMLDivElement;
@@ -368,7 +369,7 @@ export class RaidHud {
     this.bossWrap.innerHTML =
       '<div class="raid-boss-head">' +
       `<span class="raid-boss-id">${renderMarkerSvg('boss', { className: 'raid-boss-marker' })}<span class="raid-boss-name">ASHEN SOVEREIGN</span></span>` +
-      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-pct">100%</span><span class="raid-boss-phase">I</span></span>' +
+      '<span class="raid-boss-right"><span class="raid-boss-cast"></span><span class="raid-boss-aegis"></span><span class="raid-boss-pct">100%</span><span class="raid-boss-phase">I</span></span>' +
       '</div>' +
       '<div class="raid-boss-frame"><div class="raid-boss-bar">' +
       '<div class="raid-boss-ghost"></div>' +
@@ -387,6 +388,7 @@ export class RaidHud {
     this.bossHpPctEl = this.bossWrap.querySelector('.raid-boss-pct') as HTMLSpanElement;
     this.bossPhaseEl = this.bossWrap.querySelector('.raid-boss-phase') as HTMLSpanElement;
     this.bossCastEl = this.bossWrap.querySelector('.raid-boss-cast') as HTMLSpanElement;
+    this.bossAegisEl = this.bossWrap.querySelector('.raid-boss-aegis') as HTMLSpanElement;
     this.bossGhostEl = this.bossWrap.querySelector('.raid-boss-ghost') as HTMLDivElement;
     this.bossFillEl = this.bossWrap.querySelector('.raid-boss-fill') as HTMLDivElement;
     this.bossShieldEl = this.bossWrap.querySelector('.raid-boss-shield') as HTMLDivElement;
@@ -473,6 +475,9 @@ export class RaidHud {
       this.bossHpPctEl.classList.toggle('execute', m.isExecuteZone);
       this.bossPhaseEl.textContent = m.phase === 1 ? 'PHASE I' : m.phase === 2 ? 'PHASE II' : 'PHASE III';
       this.bossCastEl.textContent = boss.castingLabel ? boss.castingLabel.toUpperCase() : '';
+      const hasShield = boss.shield > 0;
+      this.bossAegisEl.textContent = hasShield ? `AEGIS ${Math.round(boss.shield).toLocaleString()}` : '';
+      this.bossWrap.classList.toggle('aegis', hasShield);
       this.bossWrap.classList.toggle('invuln', Boolean(boss.invuln));
       this.bossWrap.classList.toggle('staggered', m.isStaggered);
       this.bossWrap.classList.toggle('execute', m.isExecuteZone);

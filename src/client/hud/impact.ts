@@ -108,6 +108,7 @@ export class ImpactHud {
   private readonly shatter: SVGSVGElement;
   private readonly shatterRing: SVGCircleElement;
   private readonly mendmark: SVGSVGElement;
+  private readonly critmark: SVGSVGElement;
   private readonly streakEl: HTMLElement;
   private readonly tickerEl: HTMLElement;
   private readonly banner: HTMLElement;
@@ -117,6 +118,8 @@ export class ImpactHud {
   private shatterAge = 9;
   private mendAge = 9;
   private mendSize = 1;
+  private critAge = 9;
+  private critExecute = false;
   private streakAge = 9;
   private bannerAge = 9;
   private nextElimId = 1;
@@ -139,6 +142,11 @@ export class ImpactHud {
         <path d="M0 -9V9M-9 0H9" stroke="${INK}" stroke-width="7.5" stroke-linecap="round"/>
         <path d="M0 -9V9M-9 0H9" stroke="#7dff8f" stroke-width="3.4" stroke-linecap="round"/>
       </svg>
+      <svg class="critmark" viewBox="-32 -32 64 64" aria-hidden="true">
+        <path class="crit-ink" d="M-19 -19L-9 -9M19 -19L9 -9M-19 19L-9 9M19 19L9 9" stroke="${INK}"/>
+        <path class="crit-blades" d="M-19 -19L-9 -9M19 -19L9 -9M-19 19L-9 9M19 19L9 9"/>
+        <path class="crit-exec-ring" d="M0 -24L4 -20L0 -16L-4 -20ZM24 0L20 4L16 0L20 -4ZM0 24L-4 20L0 16L4 20ZM-24 0L-20 -4L-16 0L-20 4Z"/>
+      </svg>
       <div class="elim-ticker"></div>
       <div class="streak outlined"></div>
       <div class="ult-banner"><span class="ult-flare"></span><b class="outlined"></b></div>`;
@@ -148,6 +156,7 @@ export class ImpactHud {
     this.shatter = layer.querySelector('.shatter')!;
     this.shatterRing = layer.querySelector('.shatter-ring')!;
     this.mendmark = layer.querySelector('.mendmark')!;
+    this.critmark = layer.querySelector('.critmark')!;
     this.tickerEl = layer.querySelector('.elim-ticker')!;
     this.streakEl = layer.querySelector('.streak')!;
     this.banner = layer.querySelector('.ult-banner')!;
@@ -213,6 +222,13 @@ export class ImpactHud {
     this.mendSize = 0.85 + Math.min(0.45, amount / 1200);
   }
 
+  /** Critical / weakpoint hit snap at the center crosshair; blazes crimson-gold on Sovereign Execute strikes. */
+  critHit(execute = false): void {
+    this.critAge = 0;
+    this.critExecute = execute;
+    this.critmark.classList.toggle('exec', execute);
+  }
+
   /** The player let their ultimate go: its name across the screen, in the hero's own colours. */
   ultimate(name: string, deep: string, light: string): void {
     this.bannerName.textContent = name;
@@ -222,7 +238,9 @@ export class ImpactHud {
   }
 
   reset(): void {
-    this.burstAge = this.shatterAge = this.streakAge = this.bannerAge = this.mendAge = 9;
+    this.burstAge = this.shatterAge = this.streakAge = this.bannerAge = this.mendAge = this.critAge = 9;
+    this.critExecute = false;
+    this.critmark.classList.remove('exec');
     for (const row of this.tickerRows) row.el.remove();
     this.tickerRows.length = 0;
     this.update(0);
@@ -259,6 +277,16 @@ export class ImpactHud {
       this.mendmark.style.opacity = `${m < 0.3 ? 1 : 1 - (m - 0.3) / 0.7}`;
       this.mendmark.style.transform = `scale(${(k * this.mendSize).toFixed(3)})`;
     } else this.mendmark.style.opacity = '0';
+
+    // Snappy diagonal X crit / execute hitmarker around the center crosshair.
+    this.critAge += step;
+    const dur = this.critExecute ? 0.3 : 0.22;
+    const c = this.critAge / dur;
+    if (c < 1) {
+      const k = 1.38 - easeOutCubic(Math.min(1, c * 1.45)) * 0.44;
+      this.critmark.style.opacity = `${c < 0.35 ? 1 : Math.max(0, 1 - (c - 0.35) / 0.65)}`;
+      this.critmark.style.transform = `scale(${(k * (this.critExecute ? 1.15 : 1)).toFixed(3)})`;
+    } else this.critmark.style.opacity = '0';
 
     // Centered elimination ticker: strictly dt-driven stack with overshoot pop and drift-out.
     for (let i = this.tickerRows.length - 1; i >= 0; i--) {

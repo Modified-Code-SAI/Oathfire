@@ -22,8 +22,9 @@
   left: 50%;
   top: 50px;
   transform: translateX(-50%);
-  width: min(480px, calc(100vw - 260px));
+  width: min(560px, calc(100vw - 260px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 5px;
 }
@@ -186,6 +187,7 @@
 .raid-boss {
   width: 100%;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   opacity: 1;
   transition: opacity 0.2s ease-out;
@@ -217,8 +219,8 @@
 }
 
 .raid-boss-name {
-  font: 700 14px/1.1 var(--display);
-  letter-spacing: 0.14em;
+  font: 700 13px/1.1 var(--display);
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: #fff6e0;
   text-shadow: -1px -1px 0 var(--ink, #140e0a), 1px -1px 0 var(--ink, #140e0a), -1px 1px 0 var(--ink, #140e0a), 1px 1px 0 var(--ink, #140e0a), 0 2px 6px rgba(0, 0, 0, 0.85);
@@ -230,9 +232,10 @@
 .raid-boss-right {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font: 700 11.5px/1 var(--display);
-  letter-spacing: 0.12em;
+  gap: 6px;
+  flex: none;
+  font: 700 11px/1 var(--display);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--gold-bright, #ffe6a3);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -243,12 +246,32 @@
   padding: 2px 7px;
   border-radius: 2px;
   color: #fff6e0;
-  background: linear-gradient(180deg, rgba(164, 42, 24, 0.92), rgba(74, 18, 12, 0.92));
-  box-shadow: 0 0 0 1px var(--foe, #ff5a44);
+  background: linear-gradient(180deg, rgba(164, 42, 24, 0.94), rgba(74, 18, 12, 0.94));
+  box-shadow: 0 0 0 1px var(--foe, #ff5a44), 0 0 10px rgba(255, 88, 48, 0.45);
 }
 
 .raid-boss-cast:empty {
   display: none;
+}
+
+.raid-boss-aegis {
+  padding: 2px 7px;
+  border-radius: 2px;
+  font: 800 10.5px/1 var(--body);
+  letter-spacing: 0.08em;
+  color: #e6f7ff;
+  background: linear-gradient(180deg, rgba(28, 92, 134, 0.94), rgba(14, 44, 68, 0.94));
+  box-shadow: 0 0 0 1px #88dbff, 0 0 10px rgba(120, 212, 255, 0.52);
+  font-variant-numeric: tabular-nums;
+}
+
+.raid-boss-aegis:empty {
+  display: none;
+}
+
+.raid-boss.aegis .raid-boss-frame {
+  background: linear-gradient(180deg, #dcf6ff, #6ec1ff 52%, #1d4e70);
+  filter: drop-shadow(0 0 10px rgba(120, 212, 255, 0.48));
 }
 
 .raid-boss-pct {
