@@ -49,8 +49,12 @@ describe('DopamineAudio procedural WebAudio synthesizer', () => {
     synth.playVictoryFanfare();
     synth.playStaggerBreak();
     synth.playDefeatToll();
+    synth.playOrderAttune();
+    synth.playRuneInscribe();
+    synth.playAscendRelic();
+    synth.playHeroMasteryClaim();
 
-    expect(start.mock.calls.length).toBeGreaterThan(45);
+    expect(start.mock.calls.length).toBeGreaterThan(60);
     expect(stop.mock.calls.length).toBe(start.mock.calls.length);
   });
 });

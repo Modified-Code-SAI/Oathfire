@@ -21,8 +21,10 @@ import {
   type RelicSetId,
   STAR_MILESTONES,
   type TalentId,
+  type TalentPresetId,
   type WeeklyVaultView,
   applyBuildLoadout,
+  applyTalentPreset,
   ascendRelicRarity,
   bestRelicInSlot,
   bossRushSummaryOf,
@@ -286,6 +288,12 @@ export class CampaignStore {
 
   respec(): void {
     this.commit(respecTalents(this.state));
+  }
+
+  applyTalentPreset(presetId: TalentPresetId): number {
+    const res = applyTalentPreset(this.state, presetId);
+    if (res.spent > 0) this.commit(res.save);
+    return res.spent;
   }
 
   saveLoadout(slotIndex: number, customName?: string): void {

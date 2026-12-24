@@ -26,10 +26,13 @@ import { type ComboRank, COMBO_RANKS, comboRankIndex, evaluateMissionStars } fro
 import {
   TALENT_IDS,
   type TalentId,
+  type TalentPresetId,
   awardCampaignXp,
+  buildTalentPresetRanks,
   canInvestTalent,
   computeCampaignPower,
   levelFromXp,
+  spentTalentPoints,
   totalTalentPointsForLevel,
 } from './progression';
 import {
@@ -541,6 +544,20 @@ export const respecTalents = (save: CampaignSave): CampaignSave => {
   const next = cleanCampaignSave(save);
   next.talents = {};
   return next;
+};
+
+/** Resets & invests all available Oath Points into a curated 1-click Archetype Preset build. */
+export const applyTalentPreset = (
+  save: CampaignSave,
+  presetId: TalentPresetId,
+): { save: CampaignSave; spent: number } => {
+  const next = cleanCampaignSave(save);
+  const lv = levelFromXp(next.xp).level;
+  const ranks = buildTalentPresetRanks(lv, presetId);
+  const spent = spentTalentPoints(ranks);
+  if (spent <= 0) return { save: next, spent: 0 };
+  next.talents = ranks;
+  return { save: next, spent };
 };
 
 export const equipRelic = (save: CampaignSave, uid: string): CampaignSave => {

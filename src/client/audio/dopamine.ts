@@ -293,6 +293,22 @@ export class DopamineAudio {
     });
   }
 
+  /** Crisp obsidian chisel-spark + resonant runic triad when etching a Hearth Rune Inscription onto a Relic. */
+  playRuneInscribe(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.23;
+    // Sharp metallic chisel etch transient
+    this.tone(ctx, 1680, 0, 0.09, v * 0.42, 'triangle', 920);
+    this.tone(ctx, 240, 0.01, 0.26, v * 0.72, 'sine', 165);
+    // Crystalline runic lock-in triad (E4 -> B4 -> F#5 -> B5)
+    [329.63, 493.88, 739.99, 987.77].forEach((hz, i) => {
+      this.tone(ctx, hz, 0.03 + i * 0.048, 0.48, v * 0.5, 'sine');
+      this.tone(ctx, hz * 1.5, 0.045 + i * 0.048, 0.3, v * 0.2, 'triangle');
+    });
+  }
+
   /** Crisp, throttled steel-crystal harmonic ping on Campaign/Raid Crit & Weakpoint hits. */
   playCritPing(weakpoint: boolean): void {
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();

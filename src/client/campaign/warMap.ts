@@ -28,6 +28,41 @@ const REALM_LABELS: ReadonlyArray<{ name: string; x: number; y: number }> = [
   { name: 'Ashen Crucible', x: 84, y: 88 },
 ];
 
+const BOSS_TACTICS: Readonly<Record<string, { threat: string; counter: string }>> = {
+  warlord: {
+    threat: 'Molten Cleave & Siege Leap',
+    counter: 'Oathstep the red cleave arc & focus Chest Core',
+  },
+  kilnHerald: {
+    threat: 'Solar Lance & Mortar Barrage',
+    counter: 'Break line-of-sight on lance wind-up & stagger',
+  },
+  inquisitor: {
+    threat: 'Choir Aegis & Radiant Nova',
+    counter: 'Trigger Oath Detonations to shatter corrupted Aegis',
+  },
+  forgemaster: {
+    threat: 'Anvil Shockwaves & Slag Pools',
+    counter: 'Leap clear of seismic rings & punish recovery',
+  },
+  blightstalker: {
+    threat: 'Alpha Pounce & Pack Flank',
+    counter: 'Time Oathstep on lunge telegraphs for Barrier burst',
+  },
+  revenant: {
+    threat: 'Briar Snare & Heartwood Pulse',
+    counter: 'Shatter exposed Heartwood Core during vine channel',
+  },
+  sentinel: {
+    threat: 'Orbital Rune-Sweeps & Ward Beam',
+    counter: 'Circle under orbital rings & fill Stagger bar',
+  },
+  sovereign: {
+    threat: '3-Phase Cataclysm, Eclipse Ring & Solar Sweep',
+    counter: 'Chain Detonations to crack Aegis & burn Stagger windows',
+  },
+};
+
 export interface WarMapCallbacks {
   onLaunchChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void;
   onOpenChests: () => void;
@@ -390,6 +425,12 @@ export const renderWarMapPage = (
             <div>
               <b>Boss: ${esc(selected.boss.name)}</b>
               <span>${esc(selected.boss.title)} &middot; ${selected.boss.phases} Phases</span>
+              ${(() => {
+                const tac = BOSS_TACTICS[selected.boss.archetype];
+                return tac
+                  ? `<div class="war-boss-tactic"><em>Intel:</em> ${esc(tac.threat)} &middot; <b>${esc(tac.counter)}</b></div>`
+                  : '';
+              })()}
             </div>
             <div class="war-rec-group">
               <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>

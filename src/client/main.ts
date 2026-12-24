@@ -458,6 +458,8 @@ const start = async (): Promise<void> => {
               dopamineAudio.playForgeHammer(3);
             } else if (kind === 'attune') {
               dopamineAudio.playOrderAttune();
+            } else if (kind === 'inscribe') {
+              dopamineAudio.playRuneInscribe();
             } else if (kind === 'talent') {
               dopamineAudio.playComboRankUp(4);
             } else if (kind === 'craft') {

@@ -16,12 +16,15 @@ import {
   RELIC_TEMPLATES,
   STAR_MILESTONES,
   TALENT_IDS,
+  TALENT_PRESETS,
   applyBuildLoadout,
+  applyTalentPreset,
   armorMitigation,
   ascendRelicCost,
   ascendRelicRarity,
   awardCampaignXp,
   bossRushSummaryOf,
+  buildTalentPresetRanks,
   campaignLayoutFor,
   canInvestTalent,
   claimHeroMasteryMilestone,
@@ -659,5 +662,22 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     const rtRune = cleanCampaignSave(JSON.parse(JSON.stringify(ascEtched.save)));
     expect(rtRune.inventory[0]!.inscription).toBe('sunfire');
     expect(Object.keys(RELIC_INSCRIPTIONS)).toHaveLength(6);
+
+    // 1-Click Oath Constellation Archetype Presets across low-level & Lv 50 saves
+    expect(TALENT_PRESETS).toHaveLength(3);
+    expect(buildTalentPresetRanks(1, 'pyreSlayer')).toEqual({});
+    const lv6Flame = buildTalentPresetRanks(6, 'pyreSlayer');
+    // Unlocks Flame Capstone Star fast at Lv 6 (5 points -> 1/1/1/1 down Flame + 2nd rank in Emberstrike)
+    expect(lv6Flame.sovereignSlayer).toBe(1);
+    expect(lv6Flame.emberstrike).toBe(2);
+    const lv50Save = defaultCampaignSave();
+    lv50Save.xp = totalXpForLevel(50);
+    const appliedBastion = applyTalentPreset(lv50Save, 'bastionImmortal');
+    expect(appliedBastion.spent).toBe(36);
+    expect(appliedBastion.save.talents.unbrokenVow).toBe(3);
+    expect(powerProfileOf(appliedBastion.save).cheatDeathHpRatio).toBeGreaterThan(0.5);
+    const appliedTempest = applyTalentPreset(appliedBastion.save, 'tempestWeaver');
+    expect(appliedTempest.spent).toBe(36);
+    expect(appliedTempest.save.talents.ultimateAscendancy).toBe(3);
   });
 });

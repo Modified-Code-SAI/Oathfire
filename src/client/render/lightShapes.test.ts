@@ -43,9 +43,9 @@ describe('shafts, shells and beams of light', () => {
   it('draw a shaft soft at its sides, bright at its foot, fading as it rises, with streaks that run up or fall', () => {
     const rising = shaftMaterial([1, 0.9, 0.6], 0.5);
     const shader = compiled(rising.material);
-    expect(shader.fragmentShader).toContain('pow( shaftFacing, 1.7 )');
+    expect(shader.fragmentShader).toContain('pow( max( 0.0, shaftFacing ), 1.7 )');
     expect(shader.fragmentShader).toContain('shaftFoot = exp( - shaftUp * 1.4 )');
-    expect(shader.fragmentShader).toContain('pow( 1.0 - vLightUv.y, 1.2 )');
+    expect(shader.fragmentShader).toContain('pow( max( 0.0, 1.0 - vLightUv.y ), 1.2 )');
     // One read of the noise a dot.
     expect(shader.fragmentShader.match(/texture2D\( billowMap/g)).toHaveLength(1);
     expect((shader.uniforms.billowMap as THREE.IUniform).value).toBe(billowMap());
@@ -58,7 +58,7 @@ describe('shafts, shells and beams of light', () => {
 
   it('draw a shell all but clear where it faces the eye and bright at its edges', () => {
     const shader = compiled(shellMaterial([1, 0.9, 0.6], 0.3));
-    expect(shader.fragmentShader).toContain('shellRim = pow( 1.0 - shellFacing, 2.4 )');
+    expect(shader.fragmentShader).toContain('shellRim = pow( max( 0.0, 1.0 - shellFacing ), 2.4 )');
     expect(shader.fragmentShader).toContain('( 0.18 + 1.6 * shellRim )');
     expect(shader.fragmentShader.match(/texture2D\( billowMap/g)).toHaveLength(1);
     expect(shader.vertexShader).toContain('vLightNormal = normalize( normalMatrix * normal );');
@@ -74,7 +74,7 @@ describe('shafts, shells and beams of light', () => {
     // Measured square to the way it runs, so a beam looked along from the hand that pours it does not vanish.
     expect(shader.vertexShader).toContain('vBeamAxis = normalize( ( modelViewMatrix * vec4( 0.0, 0.0, 1.0, 0.0 ) ).xyz );');
     expect(shader.fragmentShader).toContain('abs( dot( normalize( vLightNormal ), beamEye ) ) / beamSide');
-    expect(shader.fragmentShader).toContain('pow( beamFacing, 1.4 )');
+    expect(shader.fragmentShader).toContain('pow( max( 0.0, beamFacing ), 1.4 )');
     expect(shader.fragmentShader).toContain('mix( diffuseColor.rgb, beamHot, beamHeart * 0.85 )');
     expect(shader.fragmentShader).toContain('- lightTime * 1.6');
     // Thin near the eye, never gone.
@@ -126,7 +126,7 @@ describe('shots in flight and the blasts where they strike', () => {
     const shader = compiled(bolt);
     expect(bolt.opacity).toBe(0.5);
     expect(shader.fragmentShader).toContain('boltBody = smoothstep( 0.0, 0.85, boltFacing )');
-    expect(shader.fragmentShader).toContain('boltHeart = pow( boltFacing, 3.0 )');
+    expect(shader.fragmentShader).toContain('boltHeart = pow( max( 0.0, boltFacing ), 3.0 )');
     // What it covers is weighed into its colour, and never more than all of what is behind it.
     expect(shader.fragmentShader).toContain('diffuseColor = vec4( boltColor * boltCover * 1.5, min( boltCover * 0.75, 1.0 ) )');
     expect(shader.fragmentShader).toContain('* diffuseColor.a;');

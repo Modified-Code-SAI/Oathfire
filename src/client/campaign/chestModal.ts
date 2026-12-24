@@ -269,12 +269,14 @@ export class ReliquaryChestModal {
     });
     const downgrades = res.items.filter((item) => {
       const cur = eqMap[item.slot];
-      return Boolean(cur) && save.equipped[item.slot] !== item.uid && relicScoreOf(item) <= relicScoreOf(cur!);
+      return Boolean(cur) && !item.locked && save.equipped[item.slot] !== item.uid && relicScoreOf(item) <= relicScoreOf(cur!);
     });
     const isHaul = res.items.length > 3;
+    const isHighRarity = res.highestRarity === 'epic' || res.highestRarity === 'legendary' || res.highestRarity === 'mythic';
 
     this.el.innerHTML = `
-      <div class="chest-stage${isHaul ? ' haul' : ''}" style="border-color:${topSpec.color}">
+      <div class="chest-stage${isHaul ? ' haul' : ''}${isHighRarity ? ` rar-${res.highestRarity}` : ''}" style="--tier-glow:${topSpec.color};border-color:${topSpec.color}">
+        ${isHighRarity ? '<div class="chest-burst" aria-hidden="true"></div>' : ''}
         <p class="war-act" style="color:${topSpec.color}">${esc(topSpec.label.toUpperCase())} DISCOVERY &middot; ${esc(label)}</p>
         <div class="cmp-currencies" style="justify-content:center">
           <span class="cmp-pill">Ember Shards <b>+${res.bonusShards}</b></span>
@@ -312,11 +314,12 @@ export class ReliquaryChestModal {
                 return `<div class="relic-meta" style="color:${sdef.accent}">Order: ${esc(sdef.name)}<b>${tag}</b></div>`;
               })();
               const isLocked = Boolean(item.locked);
-              return `<div class="loot-card${isLocked ? ' locked' : ''}" style="--rar:${rSpec.color};animation-delay:${idx * 90}ms">
+              const isBossTrophy = item.templateId.startsWith('relic_');
+              return `<div class="loot-card${isLocked ? ' locked' : ''}${isBossTrophy ? ' boss-trophy' : ''}" style="--rar:${rSpec.color};animation-delay:${idx * 90}ms">
                 <div class="loot-head">
                   <div class="loot-emblem">${renderSlotEmblemSvg(item.slot, rSpec.color)}</div>
                   <div>
-                    <div class="loot-rar">${esc(rSpec.label)} &middot; ${esc(RELIC_SLOT_LABELS[item.slot])} ${deltaHtml}</div>
+                    <div class="loot-rar">${esc(rSpec.label)} &middot; ${esc(RELIC_SLOT_LABELS[item.slot])}${isBossTrophy ? ' <span class="boss-trophy-tag">&#9733; BOSS TROPHY</span>' : ''} ${deltaHtml}</div>
                     <h3 class="loot-title">${esc(item.name)}</h3>
                   </div>
                 </div>
@@ -351,6 +354,20 @@ export class ReliquaryChestModal {
         </div>
       </div>`;
 
+    const syncDowngradeBtn = (): void => {
+      const dBtn = this.el.querySelector<HTMLButtonElement>('[data-salvage-downgrades]');
+      if (!dBtn) return;
+      const liveSave = this.store.get();
+      const liveEq = Object.values(liveSave.equipped);
+      const remaining = downgrades.filter((it) => {
+        if (liveEq.includes(it.uid)) return false;
+        const found = liveSave.inventory.find((x) => x.uid === it.uid);
+        return Boolean(found) && !found!.locked;
+      }).length;
+      dBtn.disabled = remaining === 0;
+      dBtn.textContent = remaining > 0 ? `Salvage Downgrades (${remaining})` : 'No Unlocked Downgrades';
+    };
+
     this.el.querySelectorAll<HTMLButtonElement>('[data-loot-lock]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const uid = btn.dataset.lootLock!;
@@ -362,6 +379,7 @@ export class ReliquaryChestModal {
         btn.closest('.loot-card')?.classList.toggle('locked', locked);
         const sal = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`);
         if (sal) sal.disabled = locked;
+        syncDowngradeBtn();
       });
     });
 
@@ -418,6 +436,8 @@ export class ReliquaryChestModal {
       let count = 0;
       for (const item of downgrades) {
         if (Object.values(curEq).includes(item.uid)) continue;
+        const liveItem = this.store.get().inventory.find((x) => x.uid === item.uid);
+        if (!liveItem || liveItem.locked) continue;
         const r = this.store.salvage(item.uid);
         if (r.shards > 0 || r.ore > 0) {
           totalS += r.shards;

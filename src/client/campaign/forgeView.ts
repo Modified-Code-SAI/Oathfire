@@ -23,8 +23,10 @@ import {
   type RelicSetId,
   type RelicSlot,
   TALENT_LIST,
+  TALENT_PRESETS,
   type TalentId,
   type TalentPath,
+  type TalentPresetId,
   ascendRelicCost,
   canInvestTalent,
   claimableHeroMasteryOf,
@@ -49,7 +51,7 @@ import type { CampaignStore } from './store';
 
 export interface ForgeCallbacks {
   onOpenChests: () => void;
-  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'ascend' | 'equip' | 'salvage' | 'talent' | 'craft' | 'mastery') => void;
+  onForgeSound?: (kind: 'temper' | 'masterwork' | 'attune' | 'inscribe' | 'ascend' | 'equip' | 'salvage' | 'talent' | 'craft' | 'mastery') => void;
   onBossRush?: (chapterId: string) => void;
   onViewFinale?: () => void;
 }
@@ -495,7 +497,13 @@ export const renderForgePage = (
           <span class="cmp-pill power">Available Oath Points: <b>${availPts}</b> (Spent ${spentPts}/${totalPts})</span>
           <span class="relic-meta">Invest in lower tiers to ignite each Path&rsquo;s Capstone Star. Earn +1 Oath Point every Campaign Level.</span>
         </div>
-        <button type="button" class="mini-btn ghost" data-respec="true"${spentPts === 0 ? ' disabled' : ''}>Free Respec</button>
+        <div class="talent-presets" role="group" aria-label="1-Click Oath Archetype Builds">
+          <span class="tp-lbl">Quick Build</span>
+          ${TALENT_PRESETS.map(
+            (pr) => `<button type="button" class="mini-btn tp-btn" style="--tp-c:${pr.accent}" data-talent-preset="${pr.id}"${totalPts === 0 ? ' disabled' : ''} title="Auto-allocate all ${totalPts} Oath Points for ${esc(pr.name)}: ${esc(pr.tagline)}">${esc(pr.name)}</button>`,
+          ).join('')}
+          <button type="button" class="mini-btn ghost" data-respec="true"${spentPts === 0 ? ' disabled' : ''}>Free Respec</button>
+        </div>
       </div>
       ${summaryPills.length > 0 ? `<div class="talent-summary-strip" aria-label="Active Talent Bonuses">${summaryPills.join('')}</div>` : ''}
       <div class="talent-grid">
@@ -856,7 +864,7 @@ export const renderForgePage = (
       if (store.inscribeRune(uid, runeId)) {
         justTemperedUid = uid;
         inscribeOpenUid = null;
-        cb.onForgeSound?.('attune');
+        cb.onForgeSound?.('inscribe');
         renderForgePage(container, store, cb);
         justTemperedUid = null;
       }
@@ -937,6 +945,16 @@ export const renderForgePage = (
     btn.addEventListener('click', () => {
       if (store.invest(btn.dataset.talent as TalentId)) {
         cb.onForgeSound?.('talent');
+        renderForgePage(container, store, cb);
+      }
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-talent-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const presetId = btn.dataset.talentPreset as TalentPresetId;
+      if (store.applyTalentPreset(presetId) > 0) {
+        cb.onForgeSound?.('mastery');
         renderForgePage(container, store, cb);
       }
     });

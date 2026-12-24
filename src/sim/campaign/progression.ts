@@ -352,6 +352,104 @@ export const canInvestTalent = (
   return true;
 };
 
+export type TalentPresetId = 'pyreSlayer' | 'bastionImmortal' | 'tempestWeaver';
+
+export interface TalentPresetDef {
+  readonly id: TalentPresetId;
+  readonly name: string;
+  readonly accent: string;
+  readonly tagline: string;
+  readonly priority: readonly TalentId[];
+}
+
+/** Curated 1-click Oath Constellation archetype builds that smoothly spend all available Oath Points at any level. */
+export const TALENT_PRESETS: readonly TalentPresetDef[] = Object.freeze([
+  {
+    id: 'pyreSlayer',
+    name: 'Pyre Slayer',
+    accent: '#ff8c42',
+    tagline: 'Flame Burst, Boss Stagger & Execution',
+    priority: [
+      'emberstrike',
+      'sunderingEdge',
+      'chainIgnition',
+      'sovereignSlayer',
+      'galeCadence',
+      'keenEye',
+      'treasureHunter',
+      'ultimateAscendancy',
+      'temperedPlate',
+      'hearthMending',
+      'steadfastOathstep',
+      'unbrokenVow',
+    ],
+  },
+  {
+    id: 'bastionImmortal',
+    name: 'Bastion Immortal',
+    accent: '#f2c160',
+    tagline: 'Armor EHP, Leech & Phoenix Revive',
+    priority: [
+      'temperedPlate',
+      'hearthMending',
+      'steadfastOathstep',
+      'unbrokenVow',
+      'emberstrike',
+      'sunderingEdge',
+      'chainIgnition',
+      'sovereignSlayer',
+      'galeCadence',
+      'keenEye',
+      'treasureHunter',
+      'ultimateAscendancy',
+    ],
+  },
+  {
+    id: 'tempestWeaver',
+    name: 'Tempest Weaver',
+    accent: '#56c2ff',
+    tagline: 'Cooldown Haste, PRD Crit & Ult Surge',
+    priority: [
+      'galeCadence',
+      'keenEye',
+      'treasureHunter',
+      'ultimateAscendancy',
+      'emberstrike',
+      'sunderingEdge',
+      'chainIgnition',
+      'sovereignSlayer',
+      'temperedPlate',
+      'hearthMending',
+      'steadfastOathstep',
+      'unbrokenVow',
+    ],
+  },
+]);
+
+/**
+ * Deterministic 1-click allocator: unlocks the primary Path's Capstone fast (1 rank down the spine)
+ * before maxing high-priority stars to Rank 3, always respecting tier prerequisites and total points.
+ */
+export const buildTalentPresetRanks = (level: number, presetId: TalentPresetId): Partial<Record<TalentId, number>> => {
+  const preset = TALENT_PRESETS.find((p) => p.id === presetId);
+  if (!preset) return {};
+  const ranks: Partial<Record<TalentId, number>> = {};
+  const totalPts = totalTalentPointsForLevel(level);
+  if (totalPts <= 0) return ranks;
+
+  // Phase 1: Unlock the first 4 primary-path nodes (spine -> Capstone) with 1 rank each as soon as affordable.
+  for (const id of preset.priority.slice(0, 4)) {
+    if (canInvestTalent(level, ranks, id)) ranks[id] = (ranks[id] ?? 0) + 1;
+  }
+  // Phase 2: Max every node in priority order (unlocking prerequisite spines along the way).
+  for (const id of preset.priority) {
+    while (canInvestTalent(level, ranks, id)) {
+      ranks[id] = (ranks[id] ?? 0) + 1;
+    }
+  }
+  return ranks;
+};
+
 // ------------------------------------------------------------------ Orthogonal 4-Bucket Power Profile
 
 export interface CampaignPowerProfile {
