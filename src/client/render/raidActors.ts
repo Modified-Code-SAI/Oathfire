@@ -596,7 +596,7 @@ class BossActor {
       1 + 0.06 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.18;
     this.magmaRing.scale.setScalar(auraScale);
 
-    // Phase 3 Eclipse crown volumetric GLSL flames
+    // Phase 3 Eclipse crown volumetric GLSL flames (anchored to each Boss Archetype's exact height!)
     const showEclipse = state.alive && (state.phase === 3 || state.attack === 'cataclysmNova');
     this.eclipseCrownFlames.visible = showEclipse;
     if (showEclipse) {
@@ -604,7 +604,8 @@ class BossActor {
       this.eclipseFlameMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 8);
       (this.eclipseFlameMat.uniforms.uColor!.value as THREE.Color).setHex(bossStyle ? bossStyle.accentHex : 0xff4612);
       this.eclipseCrownFlames.rotation.y += dt * phaseStyle.crownSpeed;
-      this.eclipseCrownFlames.position.y = 4.15 - this.staggerBlend * 0.88 + 0.08 * Math.sin(this.clock * 3);
+      const crownBaseY = Math.max(3.55, this.rig.height - 0.14);
+      this.eclipseCrownFlames.position.y = crownBaseY - this.staggerBlend * 0.88 + 0.08 * Math.sin(this.clock * 3);
       const s = phaseStyle.crownScale + (state.attack === 'cataclysmNova' ? 0.3 : 0);
       this.eclipseCrownFlames.scale.setScalar(s);
     }

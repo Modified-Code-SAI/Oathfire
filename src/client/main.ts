@@ -4414,7 +4414,7 @@ const start = async (): Promise<void> => {
       title: m.title,
       clears: m.clears,
       fraction: m.fraction,
-      orderLabel: def && topSet ? `${def.name} ${topSet.count}/4` : null,
+      orderLabel: def && topSet ? `${def.name} ${Math.min(4, topSet.count)}/4` : null,
       orderAccent: def?.accent ?? null,
     };
   });

@@ -2423,6 +2423,51 @@
   color: #fff6df;
 }
 .wls-btn:hover { border-color: #ffcf6e; }
+.wls-order {
+  margin-left: auto;
+  padding: 0.2em 0.52em;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--wls-c, #f2b632) 18%, rgba(12, 9, 16, 0.9));
+  border: 1px solid color-mix(in srgb, var(--wls-c, #f2b632) 58%, transparent);
+  color: #fff6df;
+  font: 700 0.7em var(--body);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.war-rec-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.war-ready.dominant {
+  border-color: rgba(88, 214, 124, 0.6);
+  color: #9bf2b2;
+}
+.war-ready.dominant b { color: #d4ffe0; }
+.war-ready.ready {
+  border-color: rgba(242, 182, 50, 0.58);
+  color: #ffe294;
+}
+.war-ready.ready b { color: #fff6df; }
+.war-ready.challenging {
+  border-color: rgba(255, 148, 56, 0.65);
+  color: #ffbd78;
+}
+.war-ready.challenging b { color: #ffe6c4; }
+.war-ready.perilous {
+  border-color: rgba(255, 82, 104, 0.72);
+  background: rgba(96, 20, 32, 0.55);
+  color: #ff98a4;
+}
+.war-ready.perilous b { color: #ffd4d9; }
+.war-reticle {
+  animation: war-reticle-march 14s linear infinite;
+}
+@keyframes war-reticle-march {
+  to { stroke-dashoffset: -30; }
+}
 
 /* Vault Sort Bar, Relic Favorite Lock & Bestiary Story Chronicle Drawer */
 .vault-toolbar {

@@ -6,6 +6,7 @@ import {
   CAMPAIGN_CHAPTERS,
   CAMPAIGN_DIFFICULTIES,
   type CampaignDifficulty,
+  RELIC_SETS,
   STAR_MILESTONES,
   chapterById,
   mythicEscalationFor,
@@ -44,6 +45,44 @@ const fmtSec = (sec: number): string => {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+const recommendedPowerFor = (recLevel: number, diff: CampaignDifficulty, mythicKey: number): number => {
+  const diffMult = diff === 'mythic' ? 1.82 : diff === 'heroic' ? 1.38 : 1.0;
+  return Math.round((85 + recLevel * 22) * diffMult * (1 + Math.max(0, mythicKey) * 0.14));
+};
+
+const powerReadinessOf = (
+  playerPower: number,
+  recPower: number,
+): { label: string; cls: 'dominant' | 'ready' | 'challenging' | 'perilous'; tip: string } => {
+  const ratio = playerPower / Math.max(1, recPower);
+  if (ratio >= 1.15) {
+    return {
+      label: 'Dominant',
+      cls: 'dominant',
+      tip: `Your Power (${playerPower}) towers above this chapter's ${recPower} benchmark — prime for Heroic or Mythic+!`,
+    };
+  }
+  if (ratio >= 0.9) {
+    return {
+      label: 'Ready',
+      cls: 'ready',
+      tip: `Your Power (${playerPower}) matches this chapter's ${recPower} benchmark.`,
+    };
+  }
+  if (ratio >= 0.72) {
+    return {
+      label: 'Challenging',
+      cls: 'challenging',
+      tip: `Recommended Power ${recPower} (yours: ${playerPower}). Expect fierce boss phases — temper Relics at the Hearth Forge for an edge!`,
+    };
+  }
+  return {
+    label: 'Perilous',
+    cls: 'perilous',
+    tip: `Recommended Power ${recPower} (yours: ${playerPower}). Upgrade Relics or invest Oath Talents at the Hearth Forge first!`,
+  };
 };
 
 let warKeyState: { container: HTMLElement; store: CampaignStore; cb: WarMapCallbacks } | null = null;
@@ -137,6 +176,17 @@ export const renderWarMapPage = (
   });
 
   const pathCoords = CAMPAIGN_CHAPTERS.map((ch) => `${ch.mapPos[0]},${ch.mapPos[1]}`).join(' ');
+  let furthestUnlockedIdx = 0;
+  for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+    if (save.chapters[CAMPAIGN_CHAPTERS[i]!.id]?.unlocked) furthestUnlockedIdx = i;
+  }
+  const conqueredCoords = CAMPAIGN_CHAPTERS.slice(0, furthestUnlockedIdx + 1)
+    .map((ch) => `${ch.mapPos[0]},${ch.mapPos[1]}`)
+    .join(' ');
+  const recPower = recommendedPowerFor(selected.recommendedLevel, selectedDiff, mythicKey);
+  const readiness = powerReadinessOf(power.powerScore, recPower);
+  const topSet = power.activeSets.find((st) => st.fourPiece) ?? power.activeSets[0] ?? null;
+  const topSetDef = topSet ? RELIC_SETS[topSet.setId] : null;
 
   container.innerHTML = `
     <div class="cmp-head">
@@ -215,9 +265,16 @@ export const renderWarMapPage = (
               <polygon points="6.2,0 1.2,1.2 0,0 1.2,-1.2" fill="#a88848"/>
               <polygon points="-6.2,0 -1.2,1.2 0,0 -1.2,-1.2" fill="#a88848"/>
             </g>
-            <!-- Campaign March Road -->
-            <polyline points="${pathCoords}" fill="none" stroke="rgba(13,10,18,0.88)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-            <polyline points="${pathCoords}" fill="none" stroke="url(#warRoad)" stroke-width="0.78" stroke-dasharray="1.8 1.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Campaign March Road: Muted Frontier Ink + Glowing Conquered Golden Path + Active Reticle -->
+            <polyline points="${pathCoords}" fill="none" stroke="rgba(13,10,18,0.82)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <polyline points="${pathCoords}" fill="none" stroke="rgba(217,180,90,0.3)" stroke-width="0.68" stroke-dasharray="1.6 1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            ${
+              furthestUnlockedIdx > 0
+                ? `<polyline points="${conqueredCoords}" fill="none" stroke="rgba(255,184,66,0.34)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                   <polyline points="${conqueredCoords}" fill="none" stroke="url(#warRoad)" stroke-width="0.96" stroke-linecap="round" stroke-linejoin="round"/>`
+                : ''
+            }
+            <ellipse class="war-reticle" cx="${selected.mapPos[0]}" cy="${selected.mapPos[1]}" rx="4.1" ry="6.56" fill="none" stroke="#ffe07a" stroke-width="0.58" stroke-dasharray="1.8 1.2"/>
           </svg>
           ${REALM_LABELS.map((r) => `<span class="war-realm-tag" style="left:${r.x}%;top:${r.y}%">${esc(r.name)}</span>`).join('')}
           ${CAMPAIGN_CHAPTERS.map((ch) => {
@@ -282,7 +339,10 @@ export const renderWarMapPage = (
               <b>Boss: ${esc(selected.boss.name)}</b>
               <span>${esc(selected.boss.title)} &middot; ${selected.boss.phases} Phases</span>
             </div>
-            <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>
+            <div class="war-rec-group">
+              <span class="cmp-pill">Rec. Lv <b>${selected.recommendedLevel}</b></span>
+              <span class="cmp-pill war-ready ${readiness.cls}" title="${esc(readiness.tip)}">${esc(readiness.label)} <b>${recPower} PWR</b></span>
+            </div>
           </div>
 
           ${
@@ -359,16 +419,25 @@ export const renderWarMapPage = (
           }
 
           ${
-            save.loadouts.some((l) => l !== null)
+            save.loadouts.some((l) => l !== null) || topSetDef
               ? `<div class="war-loadout-strip" aria-label="Quick Build Loadout Switcher">
-                  <span class="wls-lbl">Build</span>
-                  ${save.loadouts
-                    .map((l, idx) =>
-                      l
-                        ? `<button type="button" class="wls-btn${save.activeLoadout === idx ? ' on' : ''}" data-war-loadout="${idx}" title="Equip Loadout ${['I', 'II', 'III'][idx]}: ${esc(l.name)} (PWR ${l.savedPower})">${['I', 'II', 'III'][idx]} &middot; ${esc(l.name)} <b>${l.savedPower}</b></button>`
-                        : '',
-                    )
-                    .join('')}
+                  ${
+                    save.loadouts.some((l) => l !== null)
+                      ? `<span class="wls-lbl">Build</span>
+                        ${save.loadouts
+                          .map((l, idx) =>
+                            l
+                              ? `<button type="button" class="wls-btn${save.activeLoadout === idx ? ' on' : ''}" data-war-loadout="${idx}" title="Equip Loadout ${['I', 'II', 'III'][idx]}: ${esc(l.name)} (PWR ${l.savedPower})">${['I', 'II', 'III'][idx]} &middot; ${esc(l.name)} <b>${l.savedPower}</b></button>`
+                              : '',
+                          )
+                          .join('')}`
+                      : ''
+                  }
+                  ${
+                    topSetDef && topSet
+                      ? `<span class="wls-order" style="--wls-c:${esc(topSetDef.accent)}" title="${esc(topSet.fourPiece ? topSetDef.fourPieceLabel : topSetDef.twoPieceLabel)}">&#9733; ${esc(topSetDef.name.split(' ')[0]!)} ${Math.min(4, topSet.count)}/4</span>`
+                      : ''
+                  }
                 </div>`
               : ''
           }
