@@ -654,8 +654,8 @@ describe('Stronghold', () => {
   });
 });
 
-describe('the run out of base', () => {
-  it('doubles a hero\'s speed from the start, and ends when an enemy is near', () => {
+describe('the run out of base (Swift Steed Mount)', () => {
+  it('mounts a hero at Swift Steed speed from the start, and dismounts when they deal or take damage', () => {
     const r = emberRun();
     // Up the middle of Vowbridge's street beyond the toll arch, which runs 4 m east of the street before it.
     const a = r.hero(0, 4, 46), b = r.hero(1, 4, -46);
@@ -665,17 +665,15 @@ describe('the run out of base', () => {
     r.m.run(1.5);
     stepHomeRun(r.m.sim, [], null);
     const fast = r.m.speed(a);
-    r.m.place(b, a.pos.x, a.pos.z - HOME_RUN.enemyNear + 4, FEET);
-    for (let i = 0; i < 8; i++) {
-      r.m.ticks(1);
-      stepHomeRun(r.m.sim, [], null);
-    }
+    r.m.sim.damage(a, 50, b, 'cinderBolt', a.pos);
+    const dmgEv = r.m.sim.events.slice(-2);
+    stepHomeRun(r.m.sim, dmgEv, null);
     expect(running(a)).toBe(false);
     r.m.run(1);
-    expect(fast / r.m.speed(a)).toBeCloseTo(HOME_RUN.speed, 0);
+    expect(fast / r.m.speed(a)).toBeCloseTo(HOME_RUN.speed, 1);
   });
 
-  it('is given again to a hero who comes back, and ends when they reach what is being fought over', () => {
+  it('is given again to a hero who comes back, and stays mounted until combat or manual dismount', () => {
     const r = emberRun();
     const a = r.hero(0), b = r.hero(1);
     r.m.sim.damage(a, 99999, b, 'test', a.pos);
@@ -690,11 +688,9 @@ describe('the run out of base', () => {
     }
     expect(back).toBe(true);
     expect(running(a)).toBe(true);
-    r.m.place(a, 0, HOME_RUN.objectiveNear - 2, FEET);
-    for (let i = 0; i < 8; i++) {
-      r.m.ticks(1);
-      stepHomeRun(r.m.sim, [], BRIDGE.objective!.point.pos);
-    }
+    r.m.sim.damage(b, 50, a, 'hurledAxe', b.pos);
+    const dmgEv = r.m.sim.events.slice(-2);
+    stepHomeRun(r.m.sim, dmgEv, BRIDGE.objective!.point.pos);
     expect(running(a)).toBe(false);
   });
 });

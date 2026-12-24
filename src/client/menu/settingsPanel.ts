@@ -49,80 +49,85 @@ export const padLayoutHtml = (kind: PadKind): string => {
 };
 
 /**
- * The groups of the Settings page, each a headed card, in three columns of about the same height: controls,
- * controller and sound; the keys; the picture, crosshair, comfort and colour. Each group can grow.
+ * Clean 4-tab Settings layout: Controls | Graphics | Audio | Interface & A11y.
+ * Concise 1-line hints replace verbose paragraphs for instant comprehension.
  */
 export const SETTINGS_MARKUP = `
-  <div class="settings">
+  <div class="s-tabs" role="tablist" aria-label="Settings categories">
+    <button type="button" class="s-tab on" data-stab-btn="controls" role="tab" aria-selected="true">Controls</button>
+    <button type="button" class="s-tab" data-stab-btn="graphics" role="tab" aria-selected="false">Graphics</button>
+    <button type="button" class="s-tab" data-stab-btn="audio" role="tab" aria-selected="false">Audio</button>
+    <button type="button" class="s-tab" data-stab-btn="interface" role="tab" aria-selected="false">Interface &amp; A11y</button>
+  </div>
+  <div class="settings" data-stab="controls">
     <div class="s-col">
-      <section class="s-group" data-group="controls">
-        <h3>Controls</h3>
-        ${slider('Mouse speed', 'sensitivity', 1, 100, 'How far the view turns for each move of the mouse.')}
-        ${slider('Field of view', 'fov', 80, 110, 'How far to the sides you see on a 16:9 screen, in degrees.')}
-        ${tick('Flip up / down', 'invertY', 'Pushing the mouse or the right stick forward looks down instead of up.')}
-        ${choice('View', 'view', VIEWS.map((view) => [view, VIEW_NAMES[view]] as const), 'Play from your hero\'s own eyes, or from over their shoulder with your hero in the picture. In a match the mouse wheel moves the view out and back in, and the Change view key, or a press of the right stick, goes straight from one to the other. Your shots go where the crosshair points in either view.')}
+      <section class="s-group" data-group="controls" data-stab="controls">
+        <h3>Mouse &amp; Camera</h3>
+        ${slider('Mouse speed', 'sensitivity', 1, 100, 'Camera turn speed for mouse movement.')}
+        ${slider('Field of view', 'fov', 80, 110, 'Horizontal view angle in degrees (16:9).')}
+        ${tick('Invert Y-axis', 'invertY', 'Reverses vertical look direction.')}
+        ${choice('Camera view', 'view', VIEWS.map((view) => [view, VIEW_NAMES[view]] as const), 'First-person or third-person over-the-shoulder (toggle with V or scroll).')}
       </section>
-      <section class="s-group s-pad" data-group="controller">
+      <section class="s-group s-pad" data-group="controller" data-stab="controls">
         <h3>Controller</h3>
-        ${slider('Look speed', 'padLook', 1, 100, 'How fast the right stick turns the view. Held all the way to one side, it speeds up to turn you round.')}
-        ${choice('Aim assist', 'aimAssist', [['off', 'Off'], ['gentle', 'Gentle'], ['strong', 'Strong']], 'With the crosshair on or near an enemy in plain sight, the view turns more slowly, and follows a little of their movement while you move or look. Only for a controller.')}
-        ${tick('Vibration', 'rumble', 'The controller shakes at blows, blasts and hits.')}
+        ${slider('Look speed', 'padLook', 1, 100, 'Right-stick camera turn speed.')}
+        ${choice('Aim assist', 'aimAssist', [['off', 'Off'], ['gentle', 'Gentle'], ['strong', 'Strong']], 'Controller aim slowdown near targets.')}
+        ${tick('Vibration', 'rumble', 'Controller rumble on hits and abilities.')}
         <div class="pad-layout"></div>
-        <p class="k-note">In the menus, move with the D-pad or the left stick, press with the bottom button, go back with the right one, and change page with the bumpers.</p>
       </section>
-      <section class="s-group" data-group="sound">
-        <h3>Sound</h3>
-        ${slider('Volume', 'volume', 0, 100, 'Everything the game plays: music, effects and voices.')}
-        ${slider('Music', 'music', 0, 100, 'How loud the music plays.')}
-        ${slider('Effects', 'effects', 0, 100, 'Everything but the music: blows, abilities, steps, voices and the menu.')}
-        ${slider('Voices', 'voices', 0, 100, 'Heroes calling out their ultimates, their words when they defeat someone or fall, and their cries of pain and effort. Part of the effects.')}
-        ${slider('Announcer', 'announcer', 0, 100, 'The voice over the match that calls its big moments: the start, the objective changing hands, the lead, the last minute, your runs of defeats and the result. Part of the effects. All the way down turns it off.')}
-        ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'What heroes and the announcer say, written at the bottom of the screen as they say it, with heroes\' names in their side\'s colour. Team calls are written in the calls list.')}
-        ${tick('Heartbeat', 'heartbeat', 'Your heart beats under the red at the edges of the screen when your health is low.')}
-        <div class="sound"><span>Sound check</span><button type="button" class="sound-test">Play a test chime</button><p class="sound-state"></p></div>
+      <section class="s-group" data-group="sound" data-stab="audio">
+        <h3>Audio Mix</h3>
+        ${slider('Master volume', 'volume', 0, 100, 'Overall game audio level.')}
+        ${slider('Music', 'music', 0, 100, 'Adaptive match and menu music volume.')}
+        ${slider('Sound effects', 'effects', 0, 100, 'Combat, abilities, footsteps, and UI cues.')}
+        ${slider('Champion voices', 'voices', 0, 100, 'Ultimate callouts and combat lines.')}
+        ${slider('Announcer', 'announcer', 0, 100, 'Match state and streak callouts (0 = off).')}
+        ${choice('Subtitles', 'subtitles', [['off', 'Off'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], 'On-screen captions for voices and announcer.')}
+        ${tick('Low-health heartbeat', 'heartbeat', 'Subtle pulse when health drops low.')}
+        <div class="sound"><span>Audio check</span><button type="button" class="sound-test">Test Chime</button><p class="sound-state"></p></div>
       </section>
     </div>
     <div class="s-col">
-      <section class="s-group s-keys" data-group="keys">
-        <h3>Keys</h3>
+      <section class="s-group s-keys" data-group="keys" data-stab="controls">
+        <h3>Keybindings</h3>
         ${ACTIONS.map(([action, name]) => `<div class="k-row"><span>${name}</span><button type="button" class="k-bind" data-action="${action}"></button></div>`).join('')}
-        <p class="k-note">Click an action, then press the key or mouse button you want for it. Esc always opens the menu.</p>
-        <button type="button" class="k-reset">Put the game's keys back</button>
+        <p class="k-note">Click an action, then press a key or mouse button. Esc cancels.</p>
+        <button type="button" class="k-reset">Reset Default Keys</button>
       </section>
-      <section class="s-group" data-group="notes">
-        ${tick('Send notes to help fix the game', 'sendNotes', 'When something breaks, and as each match ends, the game sends its server a short note of what went wrong or how smoothly it ran, with the browser, graphics card and picture quality. Never your name or account.')}
+      <section class="s-group" data-group="notes" data-stab="interface">
+        <h3>Diagnostics</h3>
+        ${tick('Share anonymous crash &amp; perf notes', 'sendNotes', 'Sends anonymous frame-rate and error reports.')}
       </section>
     </div>
     <div class="s-col">
-      <section class="s-group" data-group="picture">
-        <h3>Picture</h3>
-        ${choice('Picture quality', 'quality', [['lowest', 'Lowest (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra (showcase)']], 'Lowest draws the most frames a second, with a softer picture, for a computer that Low is still too much for. High balances crisp visuals and smooth 60 FPS; Ultra adds contact shadows, denser grass, extra spell lights and post-FX. Until you choose one yourself, the game steps down by itself if frames come slowly.')}
-        ${choice('Display width', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Whole screen']], 'On a screen wider than 16:9, keeps the menus, health, the buttons and the list of defeats near the middle, where the eye is.')}
-        ${choice('Display size', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'How big health, the buttons, the score and the messages are drawn in a match. On a small screen they grow only as far as there is room.')}
-        ${choice('Wide view', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'On a screen wider than 16:9, how far to the sides you see. Past 21:9 the edges of the picture stretch.')}
-        ${tick('Replays', 'replays', 'After you fall, see the moments before from the shoulder of whoever brought you down, and at the end of a match, its best play. Space skips one.')}
-        ${tick('Match openings', 'intro', 'Before a match against bots, the camera sweeps over the map and both teams line up at their gates. Any key skips it.')}
-        ${tick('Frame rate &amp; ping', 'showFps', 'How many frames a second the game is drawing, and in an online match how long a message takes to reach the server and back, written in a corner during a match.')}
+      <section class="s-group" data-group="picture" data-stab="graphics">
+        <h3>Graphics &amp; Performance</h3>
+        ${choice('Graphics quality', 'quality', [['lowest', 'Lowest (fastest)'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], 'Controls shadows, grass, particles, bloom, and Contact AO.')}
+        ${choice('Ultrawide FOV', 'wideView', WIDE_VIEWS.map((view) => [view.id, view.name] as const), 'Horizontal viewport limit on ultrawide monitors.')}
+        ${tick('Death &amp; end replays', 'replays', 'Watch killcams and match highlights (Space skips).')}
+        ${tick('Match intro sweep', 'intro', 'Brief arena flyover before bot matches.')}
+        ${tick('FPS &amp; ping counter', 'showFps', 'Shows frame rate and latency in the corner.')}
       </section>
-      <section class="s-group" data-group="crosshair">
-        <h3>Crosshair</h3>
+      <section class="s-group" data-group="crosshair" data-stab="interface">
+        <h3>Crosshair &amp; HUD Layout</h3>
         <div class="cross-view" aria-hidden="true"><div class="cross"><svg viewBox="0 0 80 80">${CROSS_MARKS}</svg></div></div>
-        ${choice('Shape', 'crosshair', Object.entries(CROSSHAIR_NAMES), 'The mark in the middle of the screen that you aim with. The picture above shows it as chosen.')}
-        ${choice('Colour', 'crossColor', Object.entries(CROSS_TONES).map(([id, [name]]) => [id, name] as const), 'Pick one that stands out against the maps and the effects you see most.')}
-        ${slider('Size', 'crossSize', 50, 150, 'How big the crosshair is drawn.')}
+        ${choice('Shape', 'crosshair', Object.entries(CROSSHAIR_NAMES), 'Center aiming reticle style.')}
+        ${choice('Color', 'crossColor', Object.entries(CROSS_TONES).map(([id, [name]]) => [id, name] as const), 'Reticle color for arena visibility.')}
+        ${slider('Size', 'crossSize', 50, 150, 'Crosshair scale percentage.')}
+        ${choice('HUD safe zone', 'hudWidth', [['16:9', 'Middle 16:9'], ['21:9', 'Middle 21:9'], ['full', 'Full width']], 'Keeps HUD elements centered on ultrawide screens.')}
+        ${choice('HUD scale', 'hudSize', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['larger', 'Larger']], 'Overall size of in-match HUD elements.')}
       </section>
-      <section class="s-group" data-group="ease">
-        <h3>Comfort and colour</h3>
-        ${slider('Screen shake', 'shake', 0, 100, 'How much the view shakes, kicks and sways at blows, blasts and stuns.')}
-        ${slider('Screen flashes', 'flashes', 0, 100, 'How brightly the edges of the screen light up at sudden flashes, such as a meteor landing. Glows that show a state you are in stay.')}
-        ${tick('Dynamic camera', 'dynamicCamera', 'Pulls and shifts the over-the-shoulder view during dashes, leaps, aiming and ultimates. Turn off to keep the camera framing steady.')}
-        ${tick('Fog / Darkness Relief', 'fogRelief', 'Caps atmospheric fog density and lifts ambient & dark-armor brightness so enemies stay razor-clear in Ember Eclipse and twilight realms.')}
-        ${tick('Reduced Motion / No Shockwaves', 'reducedMotion', 'Suppresses screen-space shockwave distortion pulses and dampens menu & HUD motion.')}
-        ${tick('Shape-Differentiated Markers', 'shapeMarkers', 'Pairs colour with distinct silhouettes (ally chevron, enemy diamond, boss/bounty crowned hex, hazard striped triangle) for colorblind clarity.')}
-        ${tick('Touch Aim Assist', 'touchAimAssist', 'Gently slows right-thumb drag-look over visible enemies when playing on a tablet or phone.')}
-        ${choice('Enemy colour', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'The colour enemies glow and are marked in. Friends are always blue.')}
-        <p class="s-note"><i class="chip friend"></i>Friends (Chevron) <i class="chip foe"></i>Enemies (Diamond)</p>
-        <p class="s-note">Yellow stands out better for red-green colour blindness. Red is clearest otherwise.</p>
+      <section class="s-group" data-group="ease" data-stab="interface">
+        <h3>Accessibility &amp; Comfort</h3>
+        ${slider('Screen shake', 'shake', 0, 100, 'Camera impulse strength on impacts.')}
+        ${slider('Screen flashes', 'flashes', 0, 100, 'Brightness of sudden impact flashes.')}
+        ${tick('Dynamic camera', 'dynamicCamera', 'Subtle camera framing shifts during dashes and ultimates.')}
+        ${tick('Fog / Darkness Relief', 'fogRelief', 'Caps fog and lifts dark armor readability.')}
+        ${tick('Reduced Motion', 'reducedMotion', 'Disables shockwaves and dampens UI motion.')}
+        ${tick('Shape-Differentiated Markers', 'shapeMarkers', 'Pairs team colors with distinct geometric shapes.')}
+        ${tick('Touch Aim Assist', 'touchAimAssist', 'Gentle aim assist for touchscreens.')}
+        ${choice('Enemy color', 'foeColor', Object.entries(FOE_TONES).map(([id, tone]) => [id, tone.label] as const), 'Highlight color for enemy champions.')}
+        <p class="s-note"><i class="chip friend"></i>Allies (Chevron) <i class="chip foe"></i>Enemies (Diamond)</p>
       </section>
     </div>
     <p class="s-tip" role="status" aria-live="polite"></p>
@@ -164,6 +169,19 @@ export const bindSettings = (root: ParentNode, settings: Settings, changed: (key
   }
   shows.push(bindKeys(root, settings, changed));
   bindTips(root);
+  const settingsBox = root.querySelector<HTMLElement>('.settings');
+  const tabBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-stab-btn]')];
+  for (const btn of tabBtns) {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.stabBtn ?? 'controls';
+      if (settingsBox) settingsBox.dataset.stab = tab;
+      for (const b of tabBtns) {
+        const active = b === btn;
+        b.classList.toggle('on', active);
+        b.setAttribute('aria-selected', String(active));
+      }
+    });
+  }
   return shows;
 };
 

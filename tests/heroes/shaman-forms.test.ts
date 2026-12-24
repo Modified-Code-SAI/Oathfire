@@ -155,9 +155,8 @@ describe('Bolt from the Blue', () => {
     m.hold(sha, { buttons: BTN.FIRE });
     m.ticks(1);
     m.place(foe, B.radius + 4, 0);
-    m.run(1.7);
+    m.run(B.interval * 2 + 0.05);
     m.release(sha);
-    // Called at 0, 0.8 and 1.6 seconds.
     expect(m.count('strikeCall')).toBe(3);
     m.run(B.delay + 0.1);
     expect(m.count('strikeLand')).toBe(3);
@@ -391,9 +390,9 @@ describe('Walking Storm', () => {
     expect(m.count('summon')).toBe(0);
     expect(sha.hero!.ult).toBeLessThan(0.1);
     expect(sha.hero!.ultLocked).toBe(true);
-    m.run(3.1);
+    m.run(2.6);
     // First strike after half a beat, then one each beat.
-    const strikes = Math.floor((3.1 - W.interval / 2) / W.interval) + 1;
+    const strikes = Math.floor((2.6 - W.interval / 2) / W.interval) + 1;
     expect(m.damageTo(foe, 'walkingStorm')).toBe(W.damage * strikes);
     expect(m.damageTo(later)).toBe(0);
     expect(m.of('arc').every((e) => e.unit === sha.id)).toBe(true);

@@ -48,8 +48,9 @@ describe('Lingering Cinder', () => {
     // Whoever stands in it burns until it has burnt out, and no longer.
     m.run(L.patchDuration + 0.6);
     const burned = m.damageTo(foe, 'lingeringCinder') - L.directDamage;
-    expect(burned).toBeGreaterThanOrEqual(L.burnDamage * 8);
-    expect(burned).toBeLessThanOrEqual(L.burnDamage * 11);
+    const pulses = Math.round(L.patchDuration / L.burnInterval);
+    expect(burned).toBeGreaterThanOrEqual(L.burnDamage * (pulses - 1));
+    expect(burned).toBeLessThanOrEqual(L.burnDamage * (pulses + 2));
     expect(m.count('zoneEnd')).toBe(1);
     m.clear();
     m.run(1);
@@ -63,8 +64,9 @@ describe('Lingering Cinder', () => {
     expect(m.of('zone').length).toBe(2);
     const burned = m.damageTo(foe, 'lingeringCinder') - L.directDamage * 2;
     // Two patches one after the other burn for a little longer than one, never twice as hard.
-    expect(burned).toBeGreaterThan(L.burnDamage * 10);
-    expect(burned).toBeLessThanOrEqual(L.burnDamage * 14);
+    const pulses = Math.round(L.patchDuration / L.burnInterval);
+    expect(burned).toBeGreaterThan(L.burnDamage * pulses);
+    expect(burned).toBeLessThanOrEqual(L.burnDamage * (pulses * 2));
   });
 
   it('lets go of whoever walks out of the fire', () => {
@@ -95,8 +97,7 @@ describe('Lingering Cinder', () => {
 
   it('keeps its own rhythm', () => {
     const { m, me } = duel({ primary: 2 }, 25);
-    m.run(1.3, [[me, { buttons: BTN.FIRE }]]);
-    // Bolts at 0, 0.6 and 1.2 seconds.
+    m.run(L.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBe(3);
   });
 });

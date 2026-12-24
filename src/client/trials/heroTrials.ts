@@ -82,8 +82,8 @@ export const TRIALS: Readonly<Record<HeroId, Trial>> = {
       { kind: 'defeat', label: 'Fell the lookout', slot: 'primary', group: 'deck', count: 1, text: 'Defeat the dummy on the platform.' },
       { kind: 'harm', label: 'Bear on two', slot: 'ult', group: 'cluster', count: 2, within: 0.5, ult: true, text: 'Your ultimate is ready. Become the Elderbear among the three in the west and catch two of them with one swipe.' },
     ],
-    gold: 30,
-    silver: 50,
+    gold: 35,
+    silver: 55,
   },
   cleric: {
     hero: 'cleric',

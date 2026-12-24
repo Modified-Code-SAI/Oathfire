@@ -79,8 +79,8 @@ describe('the top plays', () => {
   it('show who, what and how much, from the player\'s side', () => {
     const plays = topPlays([row({ name: 'Ragnor', you: true, defeats: 9, title: 'the Unbroken' }), row({ name: 'Sorcha', friend: false, hero: 'pyromancer', body: 'female', damage: 15400 })]);
     const html = playsHtml(plays);
-    expect(html).toContain('Top plays');
-    expect(html).toContain('Most defeats');
+    expect(html).toContain('Best in Class');
+    expect(html).toContain('Match MVP · Eliminations');
     expect(html).toContain('<b>Ragnor</b><em>the Unbroken</em>');
     expect(html).toContain('tp-card you');
     expect(html).toContain('tp-card foe');

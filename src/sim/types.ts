@@ -3,6 +3,7 @@
 
 import type { BoonId } from './boons';
 import type { Body, Build, HeroId } from './data';
+import type { ItemLevels } from './itemStore';
 import type { DummySpawn, FriendlyDummy, SpawnPoint } from './map';
 import type { Mover } from './physics';
 import type { DetonationKind, PrimerKind } from './synergy';
@@ -268,6 +269,14 @@ export interface Unit {
   lastControlTick: number;
   controlChain: number;
   lastDamagedTick: number;
+  /** Last tick this hero dealt damage or fired an offensive ability (drives Out-of-Combat regen). */
+  lastCombatTick?: number;
+  /** True while Out-of-Combat health regeneration is actively mending this hero. */
+  oocRegen?: boolean;
+  /** In-match Credits available to spend at the Spawn Item Store. */
+  credits?: number;
+  /** Purchased tactical items (Tier 1..3 per item id, up to 4 slots). */
+  items?: ItemLevels;
   /** Active elemental Primer sitting on this unit for Oath Detonations. */
   primer?: { kind: PrimerKind; source: number; until: number } | null;
   /** Authoritative Oath heat meter (`0..100`). */

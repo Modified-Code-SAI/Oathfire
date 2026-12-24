@@ -12,10 +12,10 @@ export const ticks = (seconds: number): number => Math.round(seconds * TICK_RATE
 export const MOVE = {
   gravity: 23,
   terminalFallSpeed: 45,
-  /** Reaches full speed in roughly a tenth of a second. */
+  /** Reaches full speed crisply for responsive 3Cs while tactical pacing comes from TTK, cooldowns & projectile speed. */
   groundAccel: 68,
   groundDecel: 56,
-  airAccel: 17,
+  airAccel: 15,
   jumpSpeed: 7.7,
   /** Grace period after walking off a ledge in which a jump still works. */
   coyoteTime: 0.1,
@@ -117,8 +117,8 @@ export const BODIES = {
 
 /** Rules for a match between two teams. */
 export const MATCH = {
-  /** Seconds a defeated hero waits before coming back. */
-  respawnTime: 6,
+  /** Seconds a defeated hero waits before coming back (gives teamfight wins clean breathing room). */
+  respawnTime: 8.5,
   /** Seconds a hero cannot be hurt just after coming back. */
   spawnProtection: 1.5,
   /** Where a fall is deadly, whoever hurt the hero within this many seconds before it has the defeat. */
@@ -344,15 +344,15 @@ export const WARRIOR = {
   hurledAxe: {
     name: 'Hurled Axe',
     blurb: 'Throw a heavy axe that arcs through the air. Strongest at mid range.',
-    interval: 0.7,
-    speed: 42,
+    interval: 0.9,
+    speed: 36,
     /** How hard the axe is pulled down. Gives the throw its arc. */
     gravity: 11,
     /** The throw leaves slightly above the crosshair, so it lands on it at mid range. */
     loftDegrees: 1.5,
     radius: 0.24,
     lifetime: 2.5,
-    damage: 520,
+    damage: 360,
   },
 
   /** Right mouse, held. A tower shield that stops everything coming from the front. */
@@ -378,24 +378,24 @@ export const WARRIOR = {
   rallyingRoar: {
     name: 'Rallying Roar',
     blurb: 'Roar. Nearby allies take less damage and nearby enemies are slowed.',
-    cooldown: 14,
+    cooldown: 16,
     radius: 10,
     /** Allies take this share of damage. */
-    allyDamageTaken: 0.7,
-    allyDuration: 4,
+    allyDamageTaken: 0.72,
+    allyDuration: 3.5,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.6,
-    enemyDuration: 2.5,
+    enemySpeed: 0.65,
+    enemyDuration: 2.2,
   },
 
   /** F. A charge that knocks back the first enemy in the way. */
   bullRush: {
     name: 'Bull Rush',
     blurb: 'Charge forward and knock back the first enemy you hit.',
-    cooldown: 9,
-    speed: 24,
+    cooldown: 12,
+    speed: 20,
     duration: 0.5,
-    damage: 400,
+    damage: 280,
     knockback: 11,
     knockUp: 5,
     /** How close to an enemy counts as hitting them. */
@@ -419,9 +419,9 @@ export const WARRIOR = {
     edgeRoom: 1.2,
     edgeClearance: 0.3,
     radius: 6.5,
-    centerDamage: 800,
-    edgeDamage: 350,
-    stunDuration: 1.3,
+    centerDamage: 560,
+    edgeDamage: 260,
+    stunDuration: 1.2,
   },
 
   // ---- other forms. Each is a different way to play its button, built to the same strength.
@@ -430,14 +430,14 @@ export const WARRIOR = {
   returningAxe: {
     name: 'Returning Axe',
     blurb: 'Throw the axe straight out. It cuts through everyone in its path, then flies back to your hand and cuts again.',
-    speed: 34,
+    speed: 28,
     radius: 0.3,
     /** How far it flies before it turns back. */
     reach: 17,
     /** Damage each time it passes through someone. */
-    damage: 460,
+    damage: 310,
     /** Seconds after the catch before the next throw. */
-    recover: 0.15,
+    recover: 0.2,
     /** An axe that has not come back after this long is given up, and a new one is in hand. */
     maxFlight: 2.2,
   },
@@ -446,8 +446,8 @@ export const WARRIOR = {
   plantedShield: {
     name: 'Planted Shield',
     blurb: 'Plant your shield in the ground as cover for the team, and fight on beside it.',
-    cooldown: 13,
-    duration: 7,
+    cooldown: 16,
+    duration: 4.5,
     hp: 2400,
     halfWidth: 1.7,
     halfHeight: 1.4,
@@ -459,24 +459,24 @@ export const WARRIOR = {
   dreadRoar: {
     name: 'Dread Roar',
     blurb: 'Roar. Nearby enemies are hurt, thrown back and slowed.',
-    cooldown: 12,
+    cooldown: 15,
     radius: 9,
-    damage: 250,
+    damage: 180,
     knockback: 13,
     knockUp: 5,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.6,
-    enemyDuration: 2.5,
+    enemySpeed: 0.65,
+    enemyDuration: 2.2,
   },
 
   /** F, second form. A charge that does not stop for anyone. */
   breakthrough: {
     name: 'Breakthrough',
     blurb: 'Charge through everyone in your way, knocking each of them aside.',
-    cooldown: 10,
-    speed: 22,
+    cooldown: 13,
+    speed: 19,
     duration: 0.55,
-    damage: 260,
+    damage: 190,
     /** How hard each enemy is thrown out of the way, to their own side of the charge. */
     knockSide: 8,
     knockUp: 5,
@@ -490,8 +490,8 @@ export const WARRIOR = {
     length: 20,
     halfWidth: 1.7,
     /** Seconds between the swing and the ground breaking. */
-    delay: 0.55,
-    damage: 750,
+    delay: 0.6,
+    damage: 520,
     stunDuration: 1.2,
     /** How far above or below the line someone can stand and still be caught. */
     heightReach: 2.2,
@@ -502,48 +502,48 @@ export const WARRIOR = {
   twinHatchets: {
     name: 'Twin Hatchets',
     blurb: 'Throw light hatchets one after the other, fast and flat. Each hits less hard than the axe.',
-    interval: 0.3,
-    speed: 52,
+    interval: 0.42,
+    speed: 44,
     gravity: 5,
     loftDegrees: 0.5,
     radius: 0.2,
     lifetime: 0.9,
-    damage: 215,
+    damage: 155,
   },
 
   /** Right mouse, third form. No shield: the warrior braces, and blows from every side land softer. */
   ironhide: {
     name: 'Ironhide',
     blurb: 'Brace. For a few seconds you take much less damage from every side, and your hands stay free.',
-    cooldown: 12,
-    duration: 3.5,
+    cooldown: 15,
+    duration: 3.2,
     /** The share of damage still taken while braced. */
-    damageTaken: 0.5,
+    damageTaken: 0.52,
   },
 
   /** Q, third form. A shout that sets the team moving. Nothing for enemies. */
   marchingRoar: {
     name: 'Marching Roar',
     blurb: 'Roar. You and nearby allies shake off slows and roots and move faster for a few seconds.',
-    cooldown: 14,
+    cooldown: 16,
     radius: 10,
     /** Allies move at this many times their speed. */
-    allySpeed: 1.3,
-    allyDuration: 4.5,
+    allySpeed: 1.25,
+    allyDuration: 3.5,
   },
 
   /** F, third form. A leap rather than a charge: over low walls and onto ledges. */
   vaultingRush: {
     name: 'Vaulting Rush',
     blurb: 'Leap forward and up, over low walls and onto ledges. Enemies where you land are hurt and slowed.',
-    cooldown: 10,
+    cooldown: 13,
     /** Speed forward and upward as the leap begins. */
     speed: 12.5,
     lift: 10.5,
     radius: 3.5,
-    damage: 250,
+    damage: 180,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.6,
+    enemySpeed: 0.65,
     enemyDuration: 2,
   },
 
@@ -552,7 +552,7 @@ export const WARRIOR = {
     name: 'Unbroken',
     blurb: 'For a few seconds nothing can slow, root, stun or throw you or nearby allies, and each gains a shield.',
     radius: 12,
-    duration: 6,
+    duration: 4.5,
     /** Extra health for each ally, and for the warrior himself. */
     allyShield: 900,
     ownShield: 1500,
@@ -590,7 +590,7 @@ export const TEMPLAR = {
      * at most six a second, about the pace a quick hand keeps up in a fight, so that clicking faster than that, or a
      * key that clicks for the player, calls no more hammers. At a tenth of a second it was nearly twice her damage.
      */
-    interval: 0.17,
+    interval: 0.34,
     /** How long a click made before the hammer is ready again is kept for it, in seconds. */
     clickKept: 0.15,
     /** How far off the crosshair can pick someone out, in metres. */
@@ -598,18 +598,18 @@ export const TEMPLAR = {
     /** How far off them the crosshair may be and still count as on them, in metres. */
     radius: 0.2,
     /** Seconds from the click to the blow. */
-    fallTime: 0.25,
-    /** At five clicks a second, about what she dealt when the hammer came every 0.38 seconds for 250. */
-    damage: 130,
+    fallTime: 0.32,
+    /** Steady tactical cadence (~3 casts/s) with readable telegraphed fall. */
+    damage: 145,
   },
 
   /** Right mouse. A wall of light that stops enemy shots and lets your own through. */
   lightwall: {
     name: 'Lightwall',
     blurb: 'Plant a wall of light. Enemy shots stop at it and your team can shoot through it.',
-    cooldown: 14,
-    duration: 6,
-    hp: 3200,
+    cooldown: 16,
+    duration: 4,
+    hp: 3000,
     halfWidth: 3.5,
     halfHeight: 2,
     /** How far in front of the templar the wall is planted. */
@@ -620,26 +620,26 @@ export const TEMPLAR = {
   sunward: {
     name: 'Sunward',
     blurb: 'Bless the ground around you. The circle burns enemies and slowly mends allies.',
-    cooldown: 13,
-    duration: 6,
+    cooldown: 15,
+    duration: 3.8,
     radius: 6,
     /** Seconds between pulses. */
     interval: 0.5,
-    burn: 85,
-    mend: 65,
+    burn: 55,
+    mend: 55,
   },
 
   /** F. A burst of holy light that throws back every enemy close in front of you. */
   radiantRebuff: {
     name: 'Radiant Rebuff',
     blurb: 'Throw back every enemy close in front of you with a burst of holy light.',
-    cooldown: 8,
+    cooldown: 11,
     reach: 7.5,
     /** The full width of the burst, in degrees. */
     arcDegrees: 100,
-    damage: 100,
+    damage: 80,
     /** How hard they are thrown: back, and up. */
-    knockback: 16,
+    knockback: 15,
     knockUp: 5,
   },
 
@@ -657,12 +657,12 @@ export const TEMPLAR = {
   noonstar: {
     name: 'Noonstar',
     blurb: 'Throw a slow, heavy star of light. It bursts where it lands and burns everyone close by.',
-    interval: 0.85,
-    speed: 34,
+    interval: 1.05,
+    speed: 28,
     radius: 0.36,
     lifetime: 2.2,
-    damage: 500,
-    burstDamage: 180,
+    damage: 340,
+    burstDamage: 125,
     burstRadius: 2.8,
     /** Burst damage at the very edge, as a share of full burst damage. */
     burstEdgeShare: 0.5,
@@ -672,37 +672,37 @@ export const TEMPLAR = {
   tollingMace: {
     name: 'Tolling Mace',
     blurb: 'Swing the mace in a wide arc. It hits everyone in front of you, and only up close.',
-    interval: 0.55,
+    interval: 0.72,
     reach: 3.6,
     arcDegrees: 110,
-    damage: 470,
+    damage: 330,
   },
 
   /** Right mouse, second form. No wall: a shield that goes with one ally. */
   daymantle: {
     name: 'Daymantle',
     blurb: 'Wrap the ally you aim at in a shield of light. With no ally in view, it wraps you.',
-    cooldown: 12,
+    cooldown: 14,
     range: 30,
     /** How far off the crosshair an ally can be and still be picked. */
     coneDegrees: 12,
-    shield: 1000,
-    selfShield: 800,
-    duration: 5,
+    shield: 950,
+    selfShield: 750,
+    duration: 3.8,
   },
 
   /** Right mouse, third form. A smaller wall that slides forward. */
   rollingDawn: {
     name: 'Rolling Dawn',
     blurb: 'Send a smaller wall of light sliding forward. Walk behind it as it goes.',
-    cooldown: 14,
-    duration: 5.5,
-    hp: 2200,
+    cooldown: 16,
+    duration: 4,
+    hp: 2100,
     halfWidth: 2.4,
     halfHeight: 2,
     placeDistance: 2.5,
     /** How fast it slides, a little slower than she walks. */
-    speed: 4.2,
+    speed: 4.0,
     /** It follows the ground up or down a step no higher than this. */
     stepHeight: 1.2,
   },
@@ -711,23 +711,23 @@ export const TEMPLAR = {
   pilgrimsHalo: {
     name: "Pilgrim's Halo",
     blurb: 'A smaller blessed circle that moves with you, burning enemies and mending allies as you walk.',
-    cooldown: 13,
-    duration: 6,
+    cooldown: 15,
+    duration: 3.8,
     radius: 4.2,
     interval: 0.5,
-    burn: 75,
-    mend: 55,
+    burn: 50,
+    mend: 48,
   },
 
   /** Q, third form. All burn and no mending. */
   scouringLight: {
     name: 'Scouring Light',
     blurb: 'Scour the ground around you. The circle burns enemies harder and slows them, and mends no one.',
-    cooldown: 13,
-    duration: 6,
+    cooldown: 15,
+    duration: 3.8,
     radius: 6,
     interval: 0.5,
-    burn: 125,
+    burn: 80,
     /** Enemies in the circle move at this share of their speed. */
     enemySpeed: 0.75,
   },
@@ -736,7 +736,7 @@ export const TEMPLAR = {
   steadfastLight: {
     name: 'Steadfast Light',
     blurb: 'Stand fast. For a moment nothing can hurt you, but you move slowly and cannot attack.',
-    cooldown: 11,
+    cooldown: 13,
     duration: 1.1,
     moveSpeed: 0.4,
   },
@@ -745,12 +745,12 @@ export const TEMPLAR = {
   gildedWake: {
     name: 'Gilded Wake',
     blurb: 'Dash a short way. You can be hurt mid-dash, but you and the allies near where you set off run faster for a few seconds.',
-    cooldown: 8,
-    speed: 28,
+    cooldown: 11,
+    speed: 23,
     duration: 0.28,
     radius: 8,
     /** Allies move at this many times their speed. */
-    allySpeed: 1.3,
+    allySpeed: 1.25,
     allyDuration: 3,
   },
 
@@ -758,18 +758,18 @@ export const TEMPLAR = {
   suncrowned: {
     name: 'Suncrowned',
     blurb: 'For a few seconds you gain a great shield, shrug off slows, roots, stuns and throws, and hit harder with left mouse.',
-    duration: 8,
-    shield: 1800,
+    duration: 6,
+    shield: 1600,
     /** Left mouse damage is multiplied by this while the crown lasts. */
-    damageBonus: 1.3,
+    damageBonus: 1.25,
   },
 
   /** E, third form. One huge wall. Shots stop at it, and no one inside is made safe. */
   curtainOfDay: {
     name: 'Curtain of Day',
     blurb: 'Raise one huge wall of light across the way. It is far wider, taller and tougher than a Lightwall.',
-    duration: 9,
-    hp: 6000,
+    duration: 5.5,
+    hp: 5500,
     halfWidth: 8,
     halfHeight: 3.5,
     placeDistance: 4,
@@ -786,7 +786,7 @@ export const PYROMANCER = {
   role: 'striker',
   tagline: 'Area damage and a quick escape.',
   difficulty: 'medium',
-  maxHp: 2000,
+  maxHp: 2100,
   moveSpeed: 6.4,
   ultDamageToFill: 9000,
   ultPassiveFillTime: 240,
@@ -803,12 +803,12 @@ export const PYROMANCER = {
   cinderBolt: {
     name: 'Cinder Bolt',
     blurb: 'A fire bolt that bursts where it lands.',
-    interval: 0.5,
-    speed: 62,
+    interval: 0.68,
+    speed: 44,
     radius: 0.16,
-    lifetime: 1.6,
-    directDamage: 400,
-    burstDamage: 150,
+    lifetime: 2.0,
+    directDamage: 270,
+    burstDamage: 100,
     burstRadius: 2.6,
     /** Burst damage at the very edge, as a share of full burst damage. */
     burstEdgeShare: 0.4,
@@ -825,39 +825,39 @@ export const PYROMANCER = {
     startRadius: 0.3,
     spread: 0.14,
     /** Seconds of flame in a full store of fuel. */
-    maxDuration: 3,
+    maxDuration: 3.2,
     /** Seconds between pulses of damage. Each pulse burns this much of the fuel. */
     interval: 0.1,
-    damage: 35,
+    damage: 28,
     moveSpeedWhileFiring: 0.85,
     /** When you stop pouring, fuel comes back by itself: after this pause, and this many seconds of flame for each second of rest. */
-    refillPause: 0.8,
-    refillRate: 0.75,
+    refillPause: 0.9,
+    refillRate: 0.65,
   },
 
   /** Q. Freeze enemies around you in place for a moment. */
   frostRing: {
     name: 'Frost Ring',
     blurb: 'Freeze the enemies around you in place for a moment.',
-    cooldown: 12,
+    cooldown: 15,
     radius: 6.5,
-    damage: 250,
-    rootDuration: 1.5,
+    damage: 180,
+    rootDuration: 1.4,
   },
 
   /** F. Teleport a short distance, and leave the ground burning along the way. */
   emberstep: {
     name: 'Emberstep',
     blurb: 'Teleport a short way in the direction you look, leaving a trail of fire that burns enemies who stand in it.',
-    cooldown: 8,
+    cooldown: 11,
     distance: 9,
-    /** The trail of fire left on the ground between the spot she left and the spot she reached: one patch every `trailStep` metres, each this wide, for this many seconds. */
-    trailStep: 1.2,
-    trailRadius: 1.1,
-    trailDuration: 3,
+    /** Spaced trail patches (capped cleanly to avoid arena clutter & raycast spikes). */
+    trailStep: 2.2,
+    trailRadius: 1.2,
+    trailDuration: 2.2,
     /** Seconds between burns for an enemy standing in it, and the damage of each. Standing in two patches burns no faster. */
     burnInterval: 0.25,
-    burnDamage: 30,
+    burnDamage: 22,
     /** The furthest below her path that there can be ground to set alight: a step taken high through the air leaves nothing. */
     dropReach: 3,
   },
@@ -868,9 +868,9 @@ export const PYROMANCER = {
     blurb: 'Mark a circle, then call a meteor down on it.',
     range: 45,
     radius: 6,
-    delay: 1.25,
-    centerDamage: 1800,
-    edgeDamage: 700,
+    delay: 1.45,
+    centerDamage: 1050,
+    edgeDamage: 550,
   },
 
   // ---- other forms. Each is a different way to play its button, built to the same strength.
@@ -879,15 +879,15 @@ export const PYROMANCER = {
   sparkFan: {
     name: 'Spark Fan',
     blurb: 'Three small fire bolts in a fan. Fierce up close, thin at range.',
-    interval: 0.55,
+    interval: 0.75,
     count: 3,
     /** Degrees between one bolt and the next. */
     spreadDegrees: 2.5,
-    speed: 58,
+    speed: 42,
     radius: 0.15,
-    lifetime: 0.7,
-    directDamage: 180,
-    burstDamage: 60,
+    lifetime: 0.9,
+    directDamage: 120,
+    burstDamage: 40,
     burstRadius: 1.6,
     burstEdgeShare: 0.4,
   },
@@ -896,10 +896,10 @@ export const PYROMANCER = {
   flameLance: {
     name: 'Scorchlance',
     blurb: 'Hold to charge, then let go to fire a beam that pierces every enemy in line.',
-    cooldown: 6,
-    chargeTime: 0.9,
-    minDamage: 250,
-    maxDamage: 900,
+    cooldown: 9,
+    chargeTime: 0.95,
+    minDamage: 180,
+    maxDamage: 560,
     range: 70,
     beamRadius: 0.35,
     moveSpeedWhileCharging: 0.6,
@@ -909,7 +909,7 @@ export const PYROMANCER = {
   thrownRing: {
     name: 'Thrown Ring',
     blurb: 'Lob the freeze to a spot ahead of you. It holds a smaller circle.',
-    cooldown: 12,
+    cooldown: 15,
     speed: 24,
     gravity: 16,
     /** The throw leaves this far above the crosshair. */
@@ -917,7 +917,7 @@ export const PYROMANCER = {
     radius: 0.3,
     lifetime: 3,
     ringRadius: 4.2,
-    damage: 200,
+    damage: 140,
     rootDuration: 1.2,
   },
 
@@ -925,13 +925,13 @@ export const PYROMANCER = {
   scorchedExit: {
     name: 'Scorched Exit',
     blurb: 'Teleport a short way. A moment later, fire bursts on the spot you left.',
-    cooldown: 9,
+    cooldown: 12,
     distance: 7.5,
     /** Seconds between the teleport and the burst. */
-    delay: 0.45,
+    delay: 0.5,
     radius: 4.5,
-    centerDamage: 380,
-    edgeDamage: 180,
+    centerDamage: 250,
+    edgeDamage: 120,
   },
 
   /** E, second form. Many small meteors over a wide circle, for a few seconds. */
@@ -940,31 +940,31 @@ export const PYROMANCER = {
     blurb: 'Mark a wide circle. Small meteors rain down on it for a few seconds.',
     range: 45,
     radius: 8.5,
-    /** How many meteors fall, and the seconds between one and the next. */
-    count: 20,
-    interval: 0.2,
+    /** How many meteors fall (prime, coprime to 7 in emberSpot), and the seconds between one and the next. */
+    count: 13,
+    interval: 0.25,
     /** Seconds each meteor takes to come down once its spot is marked. */
-    fallTime: 0.8,
+    fallTime: 0.85,
     emberRadius: 3,
-    centerDamage: 480,
-    edgeDamage: 240,
+    centerDamage: 400,
+    edgeDamage: 200,
   },
 
   /** Left mouse, third form. A slower bolt that sets the ground alight where it lands. */
   lingeringCinder: {
     name: 'Lingering Cinder',
     blurb: 'A slower fire bolt that leaves the ground burning where it lands.',
-    interval: 0.6,
-    speed: 40,
+    interval: 0.8,
+    speed: 34,
     radius: 0.18,
     lifetime: 2.2,
-    directDamage: 340,
+    directDamage: 240,
     /** The burning ground it leaves: how wide, and for how many seconds. */
-    patchRadius: 2.4,
-    patchDuration: 2.5,
+    patchRadius: 2.2,
+    patchDuration: 1.2,
     /** Seconds between burns for an enemy standing in it, and the damage of each. Standing in two patches burns no faster. */
     burnInterval: 0.25,
-    burnDamage: 60,
+    burnDamage: 40,
     /** The furthest below the bolt's landing that there can be ground to set alight. */
     dropReach: 4,
   },
@@ -973,10 +973,10 @@ export const PYROMANCER = {
   ricochetLance: {
     name: 'Ricochet Lance',
     blurb: 'Hold to charge, then let go. The beam glances off one wall and strikes the first enemy in its way.',
-    cooldown: 6,
-    chargeTime: 0.9,
-    minDamage: 300,
-    maxDamage: 1050,
+    cooldown: 9,
+    chargeTime: 0.95,
+    minDamage: 210,
+    maxDamage: 620,
     /** How far the beam reaches in all, both legs together. */
     range: 70,
     beamRadius: 0.35,
@@ -987,8 +987,8 @@ export const PYROMANCER = {
   rimewall: {
     name: 'Rimewall',
     blurb: 'Raise a wall of ice ahead of you that stops enemy shots. It freezes no one.',
-    cooldown: 13,
-    duration: 5,
+    cooldown: 16,
+    duration: 3.5,
     hp: 1500,
     halfWidth: 2.6,
     halfHeight: 1.5,
@@ -1000,7 +1000,7 @@ export const PYROMANCER = {
   doubleStep: {
     name: 'Double Step',
     blurb: 'Two shorter teleports. Press again within a moment of the first to take the second.',
-    cooldown: 9,
+    cooldown: 12,
     distance: 5.5,
     /** Seconds after the first step in which the second can still be taken. */
     window: 2.5,
@@ -1014,9 +1014,9 @@ export const PYROMANCER = {
     blurb: 'Mark a circle and vanish. You come down on it with the meteor, unharmed.',
     range: 30,
     radius: 5.5,
-    delay: 1.1,
-    centerDamage: 1400,
-    edgeDamage: 550,
+    delay: 1.3,
+    centerDamage: 820,
+    edgeDamage: 360,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
@@ -1028,7 +1028,7 @@ export const NECROMANCER = {
   role: 'striker',
   tagline: 'Fights with borrowed bones.',
   difficulty: 'medium',
-  maxHp: 2100,
+  maxHp: 2200,
   moveSpeed: 6.2,
   ultDamageToFill: 9000,
   ultPassiveFillTime: 240,
@@ -1045,18 +1045,18 @@ export const NECROMANCER = {
   marrowLance: {
     name: 'Marrow Lance',
     blurb: 'A shard of bone that passes through every enemy in its path.',
-    interval: 0.6,
-    speed: 85,
+    interval: 0.78,
+    speed: 52,
     radius: 0.18,
-    lifetime: 0.9,
-    damage: 420,
+    lifetime: 1.4,
+    damage: 290,
   },
 
   /** Right mouse, held. Drains a nearby enemy and heals you. */
   witheringGrasp: {
     name: 'Withering Grasp',
     blurb: 'Hold to drain the enemy you aim at. What they lose mends you.',
-    cooldown: 8,
+    cooldown: 11,
     /** How close the enemy must be for the drain to take hold. */
     range: 13,
     /** How far the crosshair may be from the enemy, in degrees. */
@@ -1066,7 +1066,7 @@ export const NECROMANCER = {
     maxDuration: 3,
     /** Seconds between pulses. */
     interval: 0.2,
-    damage: 75,
+    damage: 50,
     /** The share of the damage dealt that comes back as health. */
     healShare: 0.7,
     moveSpeedWhileDraining: 0.85,
@@ -1076,20 +1076,20 @@ export const NECROMANCER = {
   raiseThralls: {
     name: 'Raise Thralls',
     blurb: 'Raise two skeletons that chase the enemy you aim at.',
-    cooldown: 16,
+    cooldown: 18,
     count: 2,
-    duration: 10,
+    duration: 6.5,
     hp: 450,
     radius: 0.35,
     height: 1.6,
-    speed: 6.6,
+    speed: 6.0,
     /** How far a thrall looks for someone to chase. */
     sightRange: 30,
     /** How far the crosshair may be from the chosen enemy, in degrees. */
     coneDegrees: 20,
     attackReach: 0.9,
-    attackInterval: 0.8,
-    damage: 110,
+    attackInterval: 0.9,
+    damage: 75,
     /** Where the pair rises, measured from the necromancer. */
     spawnAhead: 1.6,
     spawnApart: 1.1,
@@ -1099,17 +1099,17 @@ export const NECROMANCER = {
   gravewalk: {
     name: 'Gravewalk',
     blurb: 'Turn to mist. You move fast and nothing can hit you, but you cannot attack.',
-    cooldown: 10,
+    cooldown: 13,
     duration: 1.5,
-    moveSpeed: 1.5,
+    moveSpeed: 1.45,
   },
 
   /** E. A giant skeleton that marches forward, overcoming obstacles and smashing nearby enemies. */
   ossuaryGiant: {
     name: 'Ossuary Giant',
     blurb: 'Summon a towering skeleton that marches forward, overcomes obstacles, and smashes enemies along its path.',
-    duration: 8,
-    hp: 3500,
+    duration: 6.5,
+    hp: 3200,
     radius: 0.9,
     height: 3.6,
     /** The shape that walks the map is slimmer than the shape shots can hit. */
@@ -1117,12 +1117,12 @@ export const NECROMANCER = {
     walkHeight: 2.4,
     speed: 3.6,
     spawnAhead: 2.5,
-    smashInterval: 0.9,
+    smashInterval: 1.0,
     /** How far in front of the giant each smash lands. */
     smashReach: 2.2,
     smashRadius: 4.5,
-    centerDamage: 550,
-    edgeDamage: 300,
+    centerDamage: 380,
+    edgeDamage: 210,
     /** Maximum obstacle height (metres) the giant can stride up and over when blocked. */
     climbReach: 1.8,
     /** Edge-to-edge distance within which the giant pauses to attack nearby enemies along its line. */
@@ -1139,53 +1139,53 @@ export const NECROMANCER = {
   knucklebones: {
     name: 'Knucklebones',
     blurb: 'Throw a handful of small bones in a close spread. Deadly up close, weak at range.',
-    interval: 0.75,
+    interval: 0.95,
     /** One flies dead on the crosshair, the rest in a ring around it. */
     count: 6,
     /** How far off the crosshair the ring flies. */
     spreadDegrees: 3.2,
-    speed: 60,
+    speed: 44,
     radius: 0.12,
-    lifetime: 0.3,
+    lifetime: 0.36,
     /** Each bone. */
-    damage: 130,
+    damage: 85,
   },
 
   /** Left mouse, third form. A slow flame that follows whoever it was loosed at. */
   corpseCandle: {
     name: 'Corpse-Candle',
     blurb: 'Loose a slow pale flame that follows the enemy you aimed at.',
-    interval: 0.8,
-    speed: 22,
+    interval: 0.95,
+    speed: 15,
     radius: 0.22,
-    lifetime: 2.6,
-    damage: 430,
+    lifetime: 3.0,
+    damage: 300,
     /** How far off an enemy can be, and how far from the crosshair, to be the one it follows. */
     range: 45,
     coneDegrees: 16,
     /** How sharply it can turn, in degrees a second. Quick feet or a corner can lose it. */
-    turnDegrees: 150,
+    turnDegrees: 140,
   },
 
   /** Right mouse, second form. No drain: a cage of ribs that holds. */
   ribcage: {
     name: 'Ribcage',
     blurb: 'Ribs burst from the ground around the enemy you aim at, hurting them and holding them in place.',
-    cooldown: 10,
+    cooldown: 13,
     range: 16,
     coneDegrees: 14,
-    damage: 250,
-    rootDuration: 1.6,
+    damage: 175,
+    rootDuration: 1.5,
   },
 
   /** Right mouse, third form. No drain: a curse that makes every blow land harder. */
   brittleHex: {
     name: 'Brittle Hex',
     blurb: 'Curse the enemy you aim at. For a few seconds everything that hits them hurts more.',
-    cooldown: 10,
+    cooldown: 13,
     range: 22,
     coneDegrees: 14,
-    duration: 5,
+    duration: 3.5,
     /** The cursed take this many times the damage. */
     damageTaken: 1.2,
   },
@@ -1194,20 +1194,20 @@ export const NECROMANCER = {
   charnelRush: {
     name: 'Charnel Rush',
     blurb: 'Raise three frail skeletons that sprint at the enemy you aim at and burst when they reach them.',
-    cooldown: 14,
+    cooldown: 16,
     count: 3,
-    duration: 5,
+    duration: 4,
     hp: 200,
     radius: 0.35,
     height: 1.6,
-    speed: 9.5,
+    speed: 8.5,
     sightRange: 30,
     coneDegrees: 20,
     /** How close one must get before it bursts. */
     burstReach: 0.9,
     burstRadius: 3,
-    centerDamage: 260,
-    edgeDamage: 130,
+    centerDamage: 175,
+    edgeDamage: 90,
     spawnAhead: 1.6,
     spawnApart: 1.1,
   },
@@ -1216,17 +1216,17 @@ export const NECROMANCER = {
   boneThane: {
     name: 'Bone Thane',
     blurb: 'Raise one tough skeleton that stays at your side and fights whoever comes near you.',
-    cooldown: 18,
-    duration: 12,
-    hp: 1400,
+    cooldown: 20,
+    duration: 7,
+    hp: 1300,
     radius: 0.45,
     height: 1.9,
-    speed: 7.2,
+    speed: 6.4,
     /** Enemies this close to the necromancer are the thane's business. */
     guardRange: 8,
     attackReach: 1.1,
-    attackInterval: 0.8,
-    damage: 200,
+    attackInterval: 0.9,
+    damage: 135,
     /** Where it stands when there is no one to fight: this far to the necromancer's right. */
     postDistance: 1.8,
     spawnAhead: 1.6,
@@ -1236,7 +1236,7 @@ export const NECROMANCER = {
   barrowSleep: {
     name: 'Barrow Sleep',
     blurb: 'Sink into the earth for two seconds. Nothing can hit you and you mend, but you cannot move or act.',
-    cooldown: 12,
+    cooldown: 15,
     duration: 2,
     /** Health on each pulse. */
     mend: 125,
@@ -1247,23 +1247,23 @@ export const NECROMANCER = {
   coldPassage: {
     name: 'Cold Passage',
     blurb: 'Rush a short way as mist. Enemies you pass through are hurt and slowed.',
-    cooldown: 9,
-    speed: 26,
+    cooldown: 12,
+    speed: 22,
     duration: 0.3,
-    damage: 150,
+    damage: 110,
     /** How close to an enemy counts as passing through them. */
     contactGap: 0.6,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.6,
+    enemySpeed: 0.65,
     enemyDuration: 2,
   },
 
   /** E, second form. No giant: a crowd. Each is an ordinary thrall. */
   bonetide: {
     name: 'Bonetide',
-    blurb: 'Raise six skeletons at once in a ring around you. They hunt down whoever is nearest.',
-    count: 6,
-    duration: 8,
+    blurb: 'Raise four skeletons at once in a ring around you. They hunt down whoever is nearest.',
+    count: 4,
+    duration: 6,
     /** How far from the necromancer the ring rises. */
     ring: 2.2,
   },
@@ -1273,12 +1273,12 @@ export const NECROMANCER = {
     name: 'Pale Acre',
     blurb: 'Blight a wide patch of ground where you aim. Enemies on it are hurt and slowed, and what they lose mends you.',
     range: 30,
-    radius: 8,
-    duration: 7,
+    radius: 7.5,
+    duration: 4.5,
     interval: 0.5,
-    damage: 110,
+    damage: 75,
     /** Enemies on it move at this share of their speed. */
-    enemySpeed: 0.7,
+    enemySpeed: 0.72,
     /** The share of the damage dealt that comes back as health. */
     healShare: 0.4,
   },
@@ -1294,7 +1294,7 @@ export const ROGUE = {
   role: 'prowler',
   tagline: 'Close in to strike hard; deadliest up close.',
   difficulty: 'hard',
-  maxHp: 1900,
+  maxHp: 2000,
   moveSpeed: 7,
   ultDamageToFill: 8500,
   ultPassiveFillTime: 240,
@@ -1314,60 +1314,60 @@ export const ROGUE = {
     /** Damage falls smoothly to `farShare` by this distance (metres). */
     farRange: 30,
     /** Damage multiplier at point-blank (<= nearRange). */
-    nearShare: 1.3,
+    nearShare: 1.15,
     /** Damage multiplier at long range (>= farRange). */
-    farShare: 0.45,
+    farShare: 0.55,
   },
 
   /** Left mouse. Fast knives that scale strongly with proximity. */
   throwingKnives: {
     name: 'Throwing Knives',
     blurb: 'Fast, accurate knives that deal bonus damage up close and weaken at range.',
-    interval: 0.22,
-    speed: 95,
+    interval: 0.34,
+    speed: 56,
     radius: 0.12,
-    lifetime: 0.8,
-    damage: 185,
+    lifetime: 1.1,
+    damage: 155,
     /** Reference distance where proximity scaling equals 1.0x, and long-range floor (mirrors distanceScale). */
     fullDamageRange: 14,
     farRange: 30,
-    farShare: 0.45,
+    farShare: 0.55,
   },
 
   /** Right mouse. A spread of poisoned blades. */
   venomFan: {
     name: 'Venom Fan',
     blurb: 'Throw a spread of poisoned blades that hit hardest up close.',
-    cooldown: 7,
+    cooldown: 10,
     blades: 5,
     /** Angle between neighbouring blades. */
     spreadDegrees: 7,
-    speed: 70,
+    speed: 48,
     radius: 0.14,
-    lifetime: 0.6,
-    damage: 110,
-    poisonDamage: 35,
+    lifetime: 0.85,
+    damage: 72,
+    poisonDamage: 25,
     poisonInterval: 0.5,
-    poisonDuration: 3,
+    poisonDuration: 2,
   },
 
   /** Q. Invisible for a few seconds. Attacking ends it. */
   nightshroud: {
     name: 'Nightshroud',
     blurb: 'Turn invisible for a few seconds and move faster. Attacking ends it.',
-    cooldown: 14,
-    duration: 5,
-    moveSpeed: 1.2,
+    cooldown: 16,
+    duration: 4,
+    moveSpeed: 1.18,
   },
 
   /** F. Teleport to the spot you aim at. Press again soon after to go back. */
   duskstep: {
     name: 'Duskstep',
     blurb: 'Teleport to the spot you aim at. Press again within a few seconds to snap back.',
-    cooldown: 11,
+    cooldown: 13,
     range: 15,
     /** Seconds in which a second press takes you back to where you started. */
-    returnWindow: 4,
+    returnWindow: 3.5,
   },
 
   /** E. Marks an enemy. Your next hit on them lands far harder, scaling with proximity. */
@@ -1376,8 +1376,8 @@ export const ROGUE = {
     blurb: 'Mark the enemy you aim at. Your next hit on them deals heavy bonus damage, stronger up close.',
     range: 45,
     coneDegrees: 9,
-    duration: 8,
-    bonusDamage: 1500,
+    duration: 6,
+    bonusDamage: 620,
     /** If the marked enemy falls, Nightshroud and Duskstep are ready again at once. */
     resetOnKill: true,
   },
@@ -1388,33 +1388,33 @@ export const ROGUE = {
   knifework: {
     name: 'Knifework',
     blurb: "Quick slashes at arm's length. They hit harder from behind.",
-    interval: 0.3,
+    interval: 0.45,
     reach: 2.6,
     arcDegrees: 90,
-    damage: 300,
+    damage: 220,
     /** A slash into someone's back deals this many times the damage. */
-    backShare: 1.4,
+    backShare: 1.35,
   },
 
   /** Left mouse, third form. Slower knives that hit hardest up close and leave a bleed. */
   barbedKnives: {
     name: 'Barbed Knives',
     blurb: 'Slower knives that hit hardest up close, weaken at range, and leave a bleed.',
-    interval: 0.4,
-    speed: 80,
+    interval: 0.54,
+    speed: 52,
     radius: 0.12,
-    lifetime: 0.9,
-    damage: 240,
-    bleedDamage: 40,
+    lifetime: 1.2,
+    damage: 180,
+    bleedDamage: 28,
     bleedInterval: 0.5,
-    bleedDuration: 2.5,
+    bleedDuration: 1.5,
   },
 
   /** Right mouse, second form. A lobbed flask and the cloud it leaves. */
   hemlockFlask: {
     name: 'Hemlock Flask',
     blurb: 'Lob a flask that breaks into a cloud of poison. Direct hits hurt more up close.',
-    cooldown: 9,
+    cooldown: 12,
     speed: 26,
     gravity: 16,
     /** The lob leaves this far above the crosshair. */
@@ -1422,10 +1422,10 @@ export const ROGUE = {
     radius: 0.2,
     lifetime: 3,
     /** To whoever the flask itself strikes. */
-    damage: 120,
+    damage: 85,
     cloudRadius: 4,
-    cloudDuration: 4,
-    poisonDamage: 70,
+    cloudDuration: 2.8,
+    poisonDamage: 48,
     poisonInterval: 0.5,
     /** A flask that breaks on a wall leaves its cloud on the ground this far below, or nowhere. */
     dropReach: 6,
@@ -1435,21 +1435,21 @@ export const ROGUE = {
   strewnCaltrops: {
     name: 'Strewn Caltrops',
     blurb: 'Scatter caltrops on the ground where you aim. Enemies crossing them are slowed and stung.',
-    cooldown: 10,
+    cooldown: 13,
     range: 12,
     radius: 3.5,
-    duration: 6,
+    duration: 3.5,
     interval: 0.5,
-    damage: 45,
+    damage: 32,
     /** Enemies on them move at this share of their speed. */
-    enemySpeed: 0.55,
+    enemySpeed: 0.6,
   },
 
   /** Q, second form. A shorter vanishing that frees and mends her. */
   slipAway: {
     name: 'Slip Away',
     blurb: 'Break free of slows and roots, vanish for a moment and mend a little. Attacking ends the vanishing.',
-    cooldown: 15,
+    cooldown: 17,
     duration: 2.5,
     /** Health on each pulse of the mending. */
     mend: 100,
@@ -1461,21 +1461,21 @@ export const ROGUE = {
   bloodUp: {
     name: 'Blood Up',
     blurb: 'For a few seconds you run faster and your left mouse attacks come faster. You stay in plain sight.',
-    cooldown: 14,
-    duration: 4,
-    moveSpeed: 1.3,
+    cooldown: 16,
+    duration: 3.5,
+    moveSpeed: 1.24,
     /** The wait between left mouse attacks is multiplied by this. */
-    fireShare: 0.75,
+    fireShare: 0.85,
   },
 
   /** F, second form. A dash that cuts, with no way back. */
   runThrough: {
     name: 'Run Through',
     blurb: 'Dash the way you face, cutting every enemy you pass through. There is no way back.',
-    cooldown: 9,
-    speed: 30,
+    cooldown: 12,
+    speed: 25,
     duration: 0.3,
-    damage: 300,
+    damage: 200,
     /** How close to an enemy counts as passing through them. */
     contactGap: 0.6,
   },
@@ -1484,7 +1484,7 @@ export const ROGUE = {
   partingGift: {
     name: 'Parting Gift',
     blurb: 'Leap backward and throw three poisoned blades at where you were looking.',
-    cooldown: 10,
+    cooldown: 13,
     /** Speed backward and upward as the leap begins. */
     back: 13,
     lift: 7,
@@ -1497,8 +1497,8 @@ export const ROGUE = {
     name: 'Hundred Knives',
     blurb: 'Throw knives in every direction at once. Every enemy near you that you can see is hit hard.',
     radius: 9,
-    centerDamage: 850,
-    edgeDamage: 650,
+    centerDamage: 540,
+    edgeDamage: 400,
   },
 
   /** E, third form. No mark: the whole party vanishes. */
@@ -1506,7 +1506,7 @@ export const ROGUE = {
     name: 'Moonless Hour',
     blurb: 'You and the allies near you vanish for a few seconds. Each stays hidden until they hurt someone.',
     radius: 10,
-    duration: 5,
+    duration: 4,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
@@ -1518,7 +1518,7 @@ export const DRUID = {
   role: 'prowler',
   tagline: 'Two bodies, one hunter.',
   difficulty: 'hard',
-  maxHp: 2300,
+  maxHp: 2350,
   moveSpeed: 6.6,
   ultDamageToFill: 8500,
   ultPassiveFillTime: 240,
@@ -1535,23 +1535,23 @@ export const DRUID = {
   thornVolley: {
     name: 'Hawthorn Darts',
     blurb: 'Three thorn darts at once. As a beast, your claws strike instead.',
-    interval: 0.42,
+    interval: 0.56,
     darts: 3,
     /** Angle between neighbouring darts. */
     spreadDegrees: 1.5,
-    speed: 80,
+    speed: 50,
     radius: 0.12,
-    lifetime: 1,
-    damage: 95,
+    lifetime: 1.3,
+    damage: 75,
   },
 
   /** Right mouse. A bark shield that also mends you. */
   brambleHide: {
     name: 'Bramble Hide',
     blurb: 'Grow a shield of bark that also mends you for a few seconds.',
-    cooldown: 12,
+    cooldown: 14,
     shield: 450,
-    duration: 4,
+    duration: 3.5,
     mend: 55,
     mendInterval: 0.5,
   },
@@ -1560,13 +1560,13 @@ export const DRUID = {
   snaringRoots: {
     name: 'Snaring Roots',
     blurb: 'Roots burst from the ground in a line ahead of you and hold enemies in place.',
-    cooldown: 13,
+    cooldown: 15,
     length: 16,
     halfWidth: 1.3,
     /** Seconds between the cast and the roots breaking the surface. */
-    delay: 0.4,
-    damage: 200,
-    rootDuration: 1.5,
+    delay: 0.45,
+    damage: 145,
+    rootDuration: 1.4,
     /** How far above or below the line an enemy can stand and still be caught. */
     heightReach: 3,
   },
@@ -1575,9 +1575,9 @@ export const DRUID = {
   direCat: {
     name: 'Dire Cat',
     blurb: 'Become a great cat and pounce forward. You run faster, jump higher, can jump a second time in the air, and fight with claws.',
-    cooldown: 9,
-    duration: 6,
-    moveSpeed: 1.42,
+    cooldown: 12,
+    duration: 6.5,
+    moveSpeed: 1.4,
     jump: 1.35,
     /** Jumps the cat can make while already in the air: press jump again before landing. */
     airJumps: 1,
@@ -1585,25 +1585,25 @@ export const DRUID = {
     pounceUp: 6.5,
     clawReach: 2.8,
     clawArcDegrees: 80,
-    clawDamage: 250,
-    clawInterval: 0.36,
+    clawDamage: 185,
+    clawInterval: 0.46,
   },
 
   /** E. Become a huge bear with a deep extra health bar and sweeping swipes. */
   elderbear: {
     name: 'Elderbear',
     blurb: 'Become a huge bear with a deep second health bar and swipes that hit everything in front of you.',
-    duration: 10,
+    duration: 7,
     /** Extra health for as long as the bear lasts. */
-    bonusHealth: 2500,
+    bonusHealth: 2000,
     moveSpeed: 0.95,
     /** The bear is a bigger target. */
     radius: 0.7,
     height: 2.3,
     swipeReach: 3.6,
     swipeArcDegrees: 140,
-    swipeDamage: 400,
-    swipeInterval: 0.6,
+    swipeDamage: 280,
+    swipeInterval: 0.72,
   },
 
   // ---- other forms. Each is a different way to play its button, built to the same strength.
@@ -1612,30 +1612,30 @@ export const DRUID = {
   whipvine: {
     name: 'Whipvine',
     blurb: 'Lash a thorned vine across everyone in front of you, a few steps out. As a beast, your claws strike instead.',
-    interval: 0.6,
+    interval: 0.78,
     reach: 6,
     arcDegrees: 50,
-    damage: 430,
+    damage: 300,
   },
 
   /** Left mouse on two legs, third form. One thorn at a time, straight and hard. */
   longthorn: {
     name: 'Longthorn',
     blurb: 'One long thorn at a time: slower to throw, harder hitting and dead straight. As a beast, your claws strike instead.',
-    interval: 0.9,
-    speed: 110,
+    interval: 1.05,
+    speed: 66,
     radius: 0.1,
-    lifetime: 1,
-    damage: 560,
+    lifetime: 1.4,
+    damage: 380,
   },
 
   /** Right mouse, second form. Less shield and no mending: the thorns go outward. */
   bristle: {
     name: 'Bristle',
     blurb: 'Thorns burst from your hide. Enemies close by are hurt and thrown back, and you gain a small shield.',
-    cooldown: 12,
+    cooldown: 14,
     radius: 4.5,
-    damage: 220,
+    damage: 160,
     knockback: 9,
     knockUp: 4,
     shield: 250,
@@ -1646,7 +1646,7 @@ export const DRUID = {
   rootfast: {
     name: 'Rootfast',
     blurb: 'Hold to root yourself. You cannot move or attack, but you take far less damage, cannot be thrown, and mend quickly.',
-    cooldown: 12,
+    cooldown: 14,
     maxDuration: 3,
     /** The share of damage still taken while rooted. */
     damageTaken: 0.5,
@@ -1658,26 +1658,26 @@ export const DRUID = {
   briarPatch: {
     name: 'Briar Patch',
     blurb: 'Grow a patch of briars on the ground where you aim. Enemies in it are slowed and scratched.',
-    cooldown: 13,
+    cooldown: 15,
     range: 18,
     radius: 4.5,
-    duration: 6,
+    duration: 3.5,
     interval: 0.5,
-    damage: 55,
+    damage: 38,
     /** Enemies in it move at this share of their speed. */
-    enemySpeed: 0.6,
+    enemySpeed: 0.65,
   },
 
   /** Q, third form. One enemy, brought to him. */
   reelingVine: {
     name: 'Reeling Vine',
     blurb: 'Catch the enemy you aim at with a vine and haul them to you.',
-    cooldown: 15,
+    cooldown: 17,
     range: 18,
     coneDegrees: 10,
-    damage: 150,
+    damage: 110,
     /** How fast they are hauled, and the shortest and longest the haul can take. */
-    pullSpeed: 22,
+    pullSpeed: 20,
     minTime: 0.35,
     maxTime: 0.8,
     /** They come down this far in front of him. */
@@ -1692,18 +1692,18 @@ export const DRUID = {
   stalkingCat: {
     name: 'Stalking Cat',
     blurb: 'Become a great cat that cannot be seen for a few seconds. Your first claw strike from hiding hits twice as hard.',
-    cooldown: 10,
+    cooldown: 13,
     duration: 6,
-    stealthDuration: 4,
+    stealthDuration: 3.5,
     /** The first claw strike from hiding deals this many times the damage. */
-    firstStrike: 2,
+    firstStrike: 1.75,
   },
 
   /** F, third form. A cat that comes in with a long aimed leap. */
   boundingCat: {
     name: 'Bounding Cat',
     blurb: 'Become a great cat with a long leap to where you aim. Your claws rake everyone around where you land.',
-    cooldown: 10,
+    cooldown: 13,
     duration: 6,
     range: 18,
     /** Seconds in the air for the shortest and the longest leap. */
@@ -1716,22 +1716,22 @@ export const DRUID = {
     edgeRoom: 1.2,
     edgeClearance: 0.3,
     radius: 3.5,
-    damage: 300,
+    damage: 210,
   },
 
   /** E, second form. A bear that shelters the allies around it. */
   denkeeper: {
     name: 'Denkeeper',
     blurb: 'Become a huge bear that guards its own. Allies near you take less damage for as long as the bear lasts.',
-    duration: 10,
-    bonusHealth: 2000,
+    duration: 7,
+    bonusHealth: 1600,
     moveSpeed: 0.95,
     radius: 0.7,
     height: 2.3,
     swipeReach: 3.6,
     swipeArcDegrees: 140,
-    swipeDamage: 400,
-    swipeInterval: 0.6,
+    swipeDamage: 280,
+    swipeInterval: 0.72,
     guardRadius: 8,
     /** Allies near the bear take this share of damage. */
     allyDamageTaken: 0.75,
@@ -1741,15 +1741,15 @@ export const DRUID = {
   redmaw: {
     name: 'Redmaw',
     blurb: 'Become a faster, fiercer bear for a shorter time. It has less extra health, and its swipes throw enemies back.',
-    duration: 7,
-    bonusHealth: 1200,
-    moveSpeed: 1.2,
+    duration: 5.5,
+    bonusHealth: 1100,
+    moveSpeed: 1.15,
     radius: 0.7,
     height: 2.3,
     swipeReach: 3.6,
     swipeArcDegrees: 140,
-    swipeDamage: 440,
-    swipeInterval: 0.6,
+    swipeDamage: 310,
+    swipeInterval: 0.72,
     knockback: 10,
     knockUp: 4,
   },
@@ -1765,7 +1765,7 @@ export const CLERIC = {
   role: 'mender',
   tagline: 'The reason your team is still standing.',
   difficulty: 'easy',
-  maxHp: 2200,
+  maxHp: 2250,
   moveSpeed: 6.3,
   ultDamageToFill: 7000,
   ultHealToFill: 9000,
@@ -1783,47 +1783,47 @@ export const CLERIC = {
   rebuke: {
     name: 'Rebuke',
     blurb: 'Bolts of light.',
-    interval: 0.42,
-    speed: 78,
+    interval: 0.56,
+    speed: 50,
     radius: 0.18,
-    lifetime: 1.3,
-    damage: 230,
+    lifetime: 1.6,
+    damage: 180,
   },
 
   /** Right mouse, held. Heals the ally you aim at, again and again. */
   mendingLight: {
     name: 'Mending Light',
     blurb: 'Heal the ally you aim at, or yourself if you aim at nobody. Hold to keep healing.',
-    cooldown: 1.5,
+    cooldown: 2.0,
     range: 30,
     /** How far the crosshair may be from the ally, in degrees. */
     coneDegrees: 13,
-    heal: 620,
+    heal: 540,
   },
 
   /** Q. A circle of light that heals every ally inside. */
   vigil: {
     name: 'Vigil',
     blurb: 'Place a circle of light where you aim. It heals every ally inside.',
-    cooldown: 14,
+    cooldown: 16,
     range: 20,
     radius: 5.5,
-    duration: 5,
+    duration: 3.5,
     interval: 0.5,
-    heal: 90,
+    heal: 80,
   },
 
   /** F. A shield of holy light, for the ally she aims at and for herself. */
   shieldingVow: {
     name: 'Shielding Vow',
     blurb: 'Shield the ally you aim at with holy light, and yourself as well. With no ally in your aim, it is yours alone.',
-    cooldown: 9,
+    cooldown: 12,
     range: 30,
     /** How far off the crosshair an ally may be and still be the one it goes to. */
     coneDegrees: 15,
     /** The shield, the same for the ally and for herself. */
     shield: 400,
-    shieldDuration: 4,
+    shieldDuration: 3.2,
   },
 
   /** E. Heals and cleanses every ally in sight. */
@@ -1849,19 +1849,19 @@ export const CLERIC = {
     range: 28,
     beamRadius: 0.25,
     /** Each pulse. */
-    damage: 75,
+    damage: 45,
   },
 
   /** Left mouse, third form. Bolts that hit less hard and mend an ally when they land. */
   tithingLight: {
     name: 'Tithing Light',
     blurb: 'Weaker bolts. Each one that hits mends the most hurt ally near you, or you.',
-    interval: 0.42,
-    speed: 78,
+    interval: 0.56,
+    speed: 50,
     radius: 0.18,
-    lifetime: 1.3,
-    damage: 180,
-    mend: 95,
+    lifetime: 1.6,
+    damage: 140,
+    mend: 85,
     /** How near to her an ally must be to be the one mended. */
     mendRange: 14,
   },
@@ -1870,10 +1870,10 @@ export const CLERIC = {
   passingGrace: {
     name: 'Passing Grace',
     blurb: 'Heal the ally you aim at. The light passes on to two more allies close by, weaker each time. Hold to keep healing.',
-    cooldown: 1.5,
+    cooldown: 2.0,
     range: 30,
     coneDegrees: 13,
-    heal: 460,
+    heal: 400,
     /** How many more allies it passes on to, how far each pass can reach, and what share of the last heal each gives. */
     hops: 2,
     hopRange: 10,
@@ -1884,48 +1884,48 @@ export const CLERIC = {
   keptFlame: {
     name: 'Kept Flame',
     blurb: 'Set a flame on the ally you aim at that mends them steadily for several seconds.',
-    cooldown: 3,
+    cooldown: 4,
     range: 30,
     coneDegrees: 13,
-    mend: 150,
+    mend: 120,
     mendInterval: 0.5,
-    duration: 5,
+    duration: 5.5,
   },
 
   /** Q, second form. A smaller circle that goes with one ally. */
   carriedVigil: {
     name: 'Carried Vigil',
     blurb: 'A smaller circle of light that moves with the ally you aim at, or with you, healing every ally inside.',
-    cooldown: 14,
+    cooldown: 16,
     range: 30,
     coneDegrees: 13,
     radius: 4,
-    duration: 5,
+    duration: 3.5,
     interval: 0.5,
-    heal: 80,
+    heal: 70,
   },
 
   /** Q, third form. No healing: a circle that holds enemies. */
   arrestingLight: {
     name: 'Arresting Light',
     blurb: 'Mark a circle where you aim. A moment later, light holds every enemy in it in place.',
-    cooldown: 14,
+    cooldown: 16,
     range: 20,
     radius: 4,
     /** Seconds between the mark and the light taking hold. */
-    delay: 0.6,
-    damage: 120,
-    rootDuration: 1.4,
+    delay: 0.65,
+    damage: 90,
+    rootDuration: 1.3,
   },
 
   /** F, second form. Fly to an ally and shield you both, for less. */
   wingedVow: {
     name: 'Winged Vow',
     blurb: 'Fly to the ally you aim at and shield you both. With no ally in view, dash forward instead.',
-    cooldown: 9,
+    cooldown: 12,
     range: 28,
     coneDegrees: 25,
-    speed: 30,
+    speed: 26,
     /** The flight ends this close to the ally. */
     arriveDistance: 2.2,
     maxTime: 1.1,
@@ -1933,11 +1933,11 @@ export const CLERIC = {
     flightLift: 0.8,
     allyShield: 450,
     selfShield: 200,
-    shieldDuration: 4,
+    shieldDuration: 3.2,
     /** The ally is shielded if the flight ended within this distance of them. */
     shieldReach: 5,
     /** The dash used when no ally is in view. */
-    hopSpeed: 28,
+    hopSpeed: 24,
     hopTime: 0.25,
   },
 
@@ -1945,11 +1945,11 @@ export const CLERIC = {
   loneWing: {
     name: 'Lone Wing',
     blurb: 'Fly a short way in the direction you look, ally or no ally, and land with a small shield.',
-    cooldown: 9,
-    speed: 26,
+    cooldown: 12,
+    speed: 23,
     duration: 0.55,
     selfShield: 200,
-    shieldDuration: 4,
+    shieldDuration: 3.2,
   },
 
   /** E, second form. Nothing for allies: every enemy in sight is struck. */
@@ -1957,10 +1957,10 @@ export const CLERIC = {
     name: 'Dirge of Dusk',
     blurb: 'Strike every enemy you can see and slow them for a few seconds.',
     range: 40,
-    damage: 850,
+    damage: 520,
     /** Enemies move at this share of their speed. */
-    enemySpeed: 0.6,
-    enemyDuration: 3,
+    enemySpeed: 0.65,
+    enemyDuration: 2.5,
   },
 
   /** E, third form. Everything on one ally. */
@@ -1969,12 +1969,12 @@ export const CLERIC = {
     blurb: 'Bless the ally you aim at, or yourself. For a few seconds they mend fast, take less damage and move faster.',
     range: 35,
     coneDegrees: 13,
-    duration: 8,
-    mend: 220,
+    duration: 6,
+    mend: 200,
     mendInterval: 0.5,
     /** The anointed take this share of damage. */
-    damageTaken: 0.7,
-    moveSpeed: 1.25,
+    damageTaken: 0.72,
+    moveSpeed: 1.22,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 
@@ -2004,11 +2004,11 @@ export const SHAMAN = {
   skyfork: {
     name: 'Skyfork',
     blurb: 'A bolt of lightning that forks to enemies near the one it hits.',
-    interval: 0.55,
-    speed: 90,
+    interval: 0.72,
+    speed: 54,
     radius: 0.18,
-    lifetime: 1,
-    damage: 290,
+    lifetime: 1.4,
+    damage: 215,
     /** How many more enemies the bolt forks to. */
     forks: 2,
     forkRange: 7,
@@ -2019,33 +2019,33 @@ export const SHAMAN = {
   /** Right mouse. A totem that heals allies near it. */
   wellspringTotem: {
     name: 'Wellspring Totem',
-    blurb: 'Plant a totem where you aim. It heals allies near it, and heals you half as much again. You hold three.',
-    cooldown: 13,
+    blurb: 'Plant a totem where you aim. It heals allies near it, and heals you half as much again. You hold two.',
+    cooldown: 15,
     /** How many he holds. They come back one at a time, each after the full cooldown. */
-    charges: 3,
+    charges: 2,
     /** His own totem heals him this many times what it heals anyone else. */
     ownShare: 1.5,
     range: 16,
-    duration: 8,
+    duration: 6,
     hp: 700,
     radius: 0.35,
     height: 1.5,
-    auraRadius: 8,
+    auraRadius: 6.5,
     interval: 0.5,
-    heal: 140,
+    heal: 130,
   },
 
   /** Q. A totem that makes allies near it take less damage. */
   graniteTotem: {
     name: 'Granite Totem',
     blurb: 'Plant a totem where you aim. Allies near it take less damage.',
-    cooldown: 16,
+    cooldown: 18,
     range: 16,
-    duration: 7,
+    duration: 5.5,
     hp: 900,
     radius: 0.35,
     height: 1.5,
-    auraRadius: 8,
+    auraRadius: 6.5,
     /** Allies near the totem take this share of damage. */
     damageTaken: 0.75,
     interval: 0.25,
@@ -2057,7 +2057,7 @@ export const SHAMAN = {
   galeleap: {
     name: 'Galeleap',
     blurb: 'Ride a gust into a great leap in the direction you are moving.',
-    cooldown: 9,
+    cooldown: 12,
     up: 13,
     forward: 11,
   },
@@ -2067,16 +2067,16 @@ export const SHAMAN = {
     name: 'Thunderhead',
     blurb: 'Plant a great storm totem where you aim. Lightning strikes enemies near it and allies near it run faster.',
     range: 22,
-    duration: 8,
+    duration: 6,
     hp: 2200,
     radius: 0.5,
     height: 2.4,
-    auraRadius: 11,
+    auraRadius: 10,
     interval: 0.75,
-    damage: 240,
+    damage: 170,
     /** Allies near the totem move at this multiple of their speed. */
-    allySpeed: 1.25,
-    allySpeedLinger: 1,
+    allySpeed: 1.22,
+    allySpeedLinger: 0.8,
   },
 
   // ---- other forms. Each is a different way to play its button, built to the same strength.
@@ -2086,50 +2086,50 @@ export const SHAMAN = {
     name: 'Stormleash',
     blurb: 'Hold to leash lightning to the enemy in front of you. It holds on until they get away.',
     /** Seconds between pulses. */
-    interval: 0.2,
+    interval: 0.28,
     /** How close an enemy must be for the leash to take hold, and how far from the crosshair, in degrees. */
     range: 13,
     coneDegrees: 14,
     /** The leash lets go beyond this distance. */
     breakRange: 16,
     /** Each pulse. */
-    damage: 105,
+    damage: 80,
   },
 
   /** Left mouse, third form. Lightning from above, a moment after it is called. */
   boltFromTheBlue: {
     name: 'Bolt from the Blue',
     blurb: 'Call lightning down where you aim. It lands a moment later and hits everyone close to that spot.',
-    interval: 0.8,
+    interval: 0.95,
     range: 32,
     radius: 2.7,
     /** Seconds between the call and the bolt landing. */
-    delay: 0.5,
-    damage: 470,
+    delay: 0.55,
+    damage: 330,
   },
 
   /** Right mouse, second form. No totem: one heal, at once, around him. */
   suddenRain: {
     name: 'Sudden Rain',
     blurb: 'No totem. Rain falls at once on you and every ally near you, and heals you all.',
-    cooldown: 11,
+    cooldown: 13,
     radius: 9,
-    heal: 850,
+    heal: 720,
   },
 
   /** Right mouse, third form. Two small totems, side by side. */
   twinSprings: {
     name: 'Twin Springs',
     blurb: 'Plant two small totems side by side where you aim. Each heals allies near it, for less.',
-    cooldown: 13,
+    cooldown: 15,
     range: 16,
-    duration: 8,
+    duration: 5,
     hp: 400,
     radius: 0.3,
     height: 1.1,
     auraRadius: 5.5,
     interval: 0.5,
-    heal: 80,
+    heal: 75,
     /** How far apart the two stand. */
     apart: 6,
   },
@@ -2138,13 +2138,13 @@ export const SHAMAN = {
   mireTotem: {
     name: 'Mire Totem',
     blurb: 'Plant a totem where you aim. Enemies near it are slowed.',
-    cooldown: 16,
+    cooldown: 18,
     range: 16,
-    duration: 7,
+    duration: 5.5,
     hp: 900,
     radius: 0.35,
     height: 1.5,
-    auraRadius: 8,
+    auraRadius: 6.5,
     /** Enemies near the totem move at this share of their speed. */
     enemySpeed: 0.65,
     interval: 0.25,
@@ -2156,9 +2156,9 @@ export const SHAMAN = {
   shudderstoneTotem: {
     name: 'Shudderstone Totem',
     blurb: 'Plant a totem where you aim. Every two seconds it shudders, hurting enemies near it and throwing them back.',
-    cooldown: 16,
+    cooldown: 18,
     range: 16,
-    duration: 7,
+    duration: 5.5,
     hp: 900,
     radius: 0.35,
     height: 1.5,
@@ -2166,7 +2166,7 @@ export const SHAMAN = {
     interval: 2,
     /** Seconds from planting to the first shudder. */
     firstPulse: 0.5,
-    damage: 190,
+    damage: 135,
     knockback: 11,
     knockUp: 4,
   },
@@ -2175,10 +2175,10 @@ export const SHAMAN = {
   squall: {
     name: 'Squall',
     blurb: 'No leap. A gust throws back every enemy close in front of you.',
-    cooldown: 9,
+    cooldown: 12,
     reach: 9,
     arcDegrees: 70,
-    damage: 150,
+    damage: 115,
     knockback: 14,
     knockUp: 5,
   },
@@ -2187,9 +2187,9 @@ export const SHAMAN = {
   cloudstride: {
     name: 'Cloudstride',
     blurb: 'No leap. For a few seconds you run faster and every jump carries you much higher.',
-    cooldown: 10,
-    duration: 4,
-    moveSpeed: 1.35,
+    cooldown: 13,
+    duration: 3.2,
+    moveSpeed: 1.3,
     /** His jumps leave the ground at this multiple of their speed. */
     jump: 1.7,
   },
@@ -2198,12 +2198,12 @@ export const SHAMAN = {
   walkingStorm: {
     name: 'Walking Storm',
     blurb: 'No totem. The storm rides on you: lightning strikes enemies near you, and you and allies near you run faster.',
-    duration: 8,
+    duration: 6,
     auraRadius: 8,
     interval: 0.75,
-    damage: 220,
-    allySpeed: 1.25,
-    allySpeedLinger: 1,
+    damage: 155,
+    allySpeed: 1.22,
+    allySpeedLinger: 0.8,
   },
 
   /** E, third form. A great water totem: strong healing, and it washes off slows and poison. */
@@ -2211,13 +2211,13 @@ export const SHAMAN = {
     name: 'Deepwell Totem',
     blurb: 'Plant a great water totem where you aim. It heals allies near it and washes slows and poison off them.',
     range: 22,
-    duration: 8,
+    duration: 6,
     hp: 2200,
     radius: 0.5,
     height: 2.4,
-    auraRadius: 11,
+    auraRadius: 10,
     interval: 0.5,
-    heal: 240,
+    heal: 220,
   },
 } as const satisfies HeroNumbers & Record<string, unknown>;
 

@@ -30,9 +30,8 @@ describe('Knifework', () => {
     const far = m.add('warrior', 1, 0, -6);
     m.run(0.3);
     m.clear();
-    m.run(1, [[me, { buttons: BTN.FIRE }]]);
+    m.run(K.interval * 3 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBe(0);
-    // Slashes at 0, 0.3, 0.6 and 0.9 seconds.
     expect(m.of('melee').map((e) => e.ability)).toEqual(['knifework', 'knifework', 'knifework', 'knifework']);
     expect(m.damageTo(foe, 'knifework')).toBe(K.damage * 4);
     expect(m.damageTo(far)).toBe(0);
@@ -70,8 +69,7 @@ describe('Barbed Knives', () => {
 
   it('are thrown less often than her knives, and the bleed does not stack', () => {
     const { m, me, foe } = duel({ primary: 2 }, 8);
-    m.run(1, [[me, { buttons: BTN.FIRE }]]);
-    // Thrown at 0, 0.4 and 0.8 seconds.
+    m.run(B.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBe(3);
     expect(foe.effects.filter((e) => e.kind === 'dot' && e.ability === 'bleed').length).toBe(1);
     expect(B.interval).toBeGreaterThan(R.throwingKnives.interval);

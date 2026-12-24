@@ -11,7 +11,7 @@ import type { HeroFx } from './views';
 import type { Zones } from './zones';
 
 /** Seconds a body burned by Kilnbreath goes on smouldering after the flame leaves it. Only a look: it does no harm. */
-const SMOULDER = 1.1;
+const SMOULDER = 0.35;
 
 /** The smoke off a burned body: darker than a flame's own, the soot of it. */
 const SMOULDER_SMOKE: RGB = [0.16, 0.14, 0.13];
@@ -31,6 +31,9 @@ export class PyromancerFx implements HeroFx {
   readonly riders = new Set<number>();
   /** The flame of each pyromancer pouring a Kilnbreath, by caster. */
   readonly flames = new Map<number, Flame>();
+  private readonly flameFrom = new THREE.Vector3();
+  private readonly flameTo = new THREE.Vector3();
+  private readonly flameWay = new THREE.Vector3();
 
   constructor(
     private readonly b: Brush,
@@ -247,9 +250,9 @@ export class PyromancerFx implements HeroFx {
       const mine = unit === me;
       const eye = sim.eye(unit), dir = sim.aim(unit);
       const reach = sim.shotReach(unit.team, eye, dir, K.range).distance;
-      const from = this.b.muzzle(sim, caster, new THREE.Vector3());
-      const to = this.b.cut(from, new THREE.Vector3(eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach));
-      const way = new THREE.Vector3().copy(to).sub(from);
+      const from = this.b.muzzle(sim, caster, this.flameFrom);
+      const to = this.b.cut(from, this.flameTo.set(eye.x + dir.x * reach, eye.y + dir.y * reach, eye.z + dir.z * reach));
+      const way = this.flameWay.copy(to).sub(from);
       const length = Math.max(0.01, way.length());
       way.divideScalar(length);
       const open = Math.min(1, flame.age / 0.14);
@@ -260,10 +263,8 @@ export class PyromancerFx implements HeroFx {
       const sheath = (flame.core.material as THREE.ShaderMaterial).uniforms;
       sheath.jetTime!.value = time;
       sheath.jetStrength!.value = ((mine ? 0.1 : 0.2) + Math.sin(time * 37) * 0.04) * 2.4;
-      // Flames, at an even rate however long the frame was. They are painted, not only lit, so that the jet
-      // keeps its shape and its colour against a bright day: pale at the mouth, orange in the body, dark red
-      // where it gives out. They leave fast and slow as they go, so the stream bends when the hand turns.
-      flame.owed += dt * 250;
+      // Flames at a clean, visually rich rate without flooding the particle pool on Ultra.
+      flame.owed += dt * 110;
       const DRAG = 0.5;
       while (flame.owed >= 1) {
         flame.owed -= 1;
@@ -314,7 +315,7 @@ export class PyromancerFx implements HeroFx {
         fx.mist.spawn({ pos: this.b.v2.copy(to).addScaledVector(way, -0.6), vel: fx.randomDir(this.b.v1).multiplyScalar(1.2).setY(fx.rand(1.5, 3)), life: fx.rand(0.6, 1), size: [0.6, 1.8], color: SMOKE, colorEnd: SMOKE_END, alpha: 0.3, drag: 1 });
       }
       // Where it meets something solid it splashes and curls back in sparks and flames.
-      if (reach < K.range - 0.3 && Math.random() < dt * 60) {
+      if (reach < K.range - 0.3 && Math.random() < dt * 28) {
         fx.fire.spawn({ pos: to, vel: fx.randomDir(this.b.v1).multiplyScalar(fx.rand(2, 6)).setY(fx.rand(1, 5)), life: fx.rand(0.25, 0.5), size: [0.5, 0.08], color: FIRE.paintMid, colorEnd: FIRE.paintCool, gravity: -2, drag: 1.5, alpha: 0.9 });
         if (Math.random() < 0.5) {
           fx.streaks.spawn({ pos: to, vel: fx.randomDir(this.b.v1).multiplyScalar(fx.rand(4, 9)).setY(fx.rand(1.5, 6)), life: fx.rand(0.18, 0.38), width: 0.05, stretch: 0.07, color: FIRE.hot, colorEnd: FIRE.cool, gravity: 7, drag: 1.8 });

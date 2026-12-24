@@ -186,16 +186,17 @@ export class ImpactHud {
     if (victimName) this.eliminate(victimName, { streak });
   }
 
-  /** Adds a dt-driven centered elimination/assist ticker line under the crosshair. */
-  eliminate(name: string, opts: { assist?: boolean; share?: number; ult?: boolean; streak?: number } = {}): void {
+  /** Adds a dt-driven centered elimination/assist ticker line under the crosshair (with optional Credit reward badge). */
+  eliminate(name: string, opts: { assist?: boolean; share?: number; ult?: boolean; streak?: number; credits?: number } = {}): void {
     const kind: ElimKind = opts.assist ? 'assist' : opts.ult ? 'ult' : 'defeat';
     const share = opts.share && opts.share > 0 ? Math.min(100, Math.round(opts.share)) : 0;
     const entry: ElimEntry = { id: this.nextElimId++, name, kind, share, age: 0, life: TICKER_LIFE };
     const el = document.createElement('div');
     el.className = `elim-line ${kind}`;
-    const verb = kind === 'assist' ? 'Assist' : kind === 'ult' ? 'Ultimate Defeat' : 'Eliminated';
+    const verb = kind === 'assist' ? 'Assist' : kind === 'ult' ? 'Ultimate Elimination' : 'Eliminated';
     const badge = share > 0 ? `<em class="elim-share">${share}</em>` : '';
-    el.innerHTML = `<i class="elim-mark" aria-hidden="true"></i><b>${verb}</b><span>${esc(name)}</span>${badge}`;
+    const crBadge = opts.credits && opts.credits > 0 ? `<em class="elim-cr" style="color:#ffe7a8;font-weight:700;margin-left:6px">+${Math.round(opts.credits)} CR</em>` : '';
+    el.innerHTML = `<i class="elim-mark" aria-hidden="true"></i><b>${verb}</b><span>${esc(name)}</span>${badge}${crBadge}`;
     this.tickerEl.prepend(el);
     this.tickerRows.unshift({ entry, el });
     while (this.tickerRows.length > TICKER_MAX) {

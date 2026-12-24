@@ -24,7 +24,7 @@ describe('Hawthorn Darts', () => {
 
   it('throws three darts at a time, at its set rhythm', () => {
     const { m, dru, foe } = duel(10);
-    m.run(1, [[dru, { buttons: BTN.FIRE }]]);
+    m.run(V.interval * 2 + 0.05, [[dru, { buttons: BTN.FIRE }]]);
     m.run(0.3);
     expect(m.count('fire')).toBe(V.darts * 3);
     expect(m.damageTo(foe, 'thornVolley')).toBe(V.damage * V.darts * 3);

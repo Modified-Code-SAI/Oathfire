@@ -153,7 +153,7 @@ describe('defeat and respawn', () => {
     const a = m.add('pyromancer', 0, 0, 8);
     const b = m.add('pyromancer', 1, 0, -2);
     m.ready();
-    b.hp = 300;
+    b.hp = BOLT.directDamage - 20;
     m.look(a, b);
     m.tap(a, BTN.FIRE);
     m.run(0.4);
@@ -501,9 +501,9 @@ describe('barriers', () => {
     const a = m.add('pyromancer', 0, 0, 10);
     const b = m.add('pyromancer', 1, 0, -4);
     m.ready();
-    m.sim.addBarrier(b, 'lightwall', v3(0, 2, 2), 0, WALL.halfWidth, WALL.halfHeight, 700, 0);
+    m.sim.addBarrier(b, 'lightwall', v3(0, 2, 2), 0, WALL.halfWidth, WALL.halfHeight, BOLT.directDamage * 2 - 50, 0);
     m.look(a, b);
-    m.run(1.05, [[a, { buttons: BTN.FIRE }]]);
+    m.run(BOLT.interval * 2 + 0.15, [[a, { buttons: BTN.FIRE }]]);
     m.run(0.5);
     expect(m.sim.barriers.length).toBe(0);
     expect(m.of('barrierEnd')[0]!.reason).toBe('broken');

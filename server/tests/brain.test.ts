@@ -256,7 +256,7 @@ describe('a bot in the moment', () => {
       expect(m.damageTo(foe), where).toBe(0);
       // The foe opens up: heard at once, turned on, fought.
       m.hold(foe, { buttons: BTN.FIRE });
-      run(1.5);
+      run(2.2);
       expect(m.damageTo(foe), 'once they shoot').toBeGreaterThan(0);
     }
   });
@@ -362,8 +362,9 @@ describe('a bot in the moment', () => {
   it('does not keep a meteor for ever: a lone enemy gets it in the end', () => {
     const { m, add, run } = bench();
     const me = add('pyromancer', 1, 0, -6);
-    add('warrior', 0, 0, 14, false);
+    const foe = add('warrior', 0, 0, 14, false);
     m.ready();
+    foe.hp = foe.maxHp * 3;
     m.charge(me);
     run(22);
     expect(m.of('meteorCall').length).toBeGreaterThanOrEqual(1);
@@ -436,6 +437,7 @@ describe('a bot in the moment', () => {
       expect(m.of('fire').length).toBeGreaterThan(0);
       if (!inView) m.place(second, 3, -10);
       m.sim.damage(first, first.maxHp * 2, me, 'test', first.pos);
+      me.hero!.fireTimer = 0;
       m.clear();
       for (let t = 1; t <= 120; t++) {
         run(1 / 60);

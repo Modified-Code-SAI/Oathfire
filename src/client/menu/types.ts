@@ -68,6 +68,10 @@ export interface MenuCallbacks {
   onRenderPage?(page: MenuPage, container: HTMLElement): void;
   /** Opens the Hearth Forge page directly on a specific sub-tab (e.g. 'forge' or 'chronicle'). */
   onOpenForge?(subTab?: 'forge' | 'talents' | 'chronicle'): void;
+  /** Opens the in-spawn Tactical Item Store overlay directly from the pause menu. */
+  onOpenStore?(): void;
+  /** Opens the in-spawn Quick Champion Swap overlay directly from the pause menu. */
+  onOpenSwap?(): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */

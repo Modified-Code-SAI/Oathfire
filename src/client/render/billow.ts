@@ -103,7 +103,7 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   // The lumps eat into the edge, so the puff is drawn a little larger to keep the body it had as a dot.
-  gl_PointSize = clamp(size * ${BILLOW_GROW[look].toFixed(2)} * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 420.0);
+  gl_PointSize = clamp(size * ${BILLOW_GROW[look].toFixed(2)} * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 180.0);
   // Fade puffs smoothly as the camera backs into them so oversized point sprites never block the lens as squares.
   vTint = vec4(tint.rgb, tint.a * smoothstep(0.22, 0.85, -mv.z));
   vSeed = seed;

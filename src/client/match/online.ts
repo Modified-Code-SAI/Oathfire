@@ -5,6 +5,7 @@
 // in the same shape the screen reads from a match played here in the browser (`Sitting`).
 
 import { type BoonId, isBoonId } from '../../sim/boons';
+import type { ItemId } from '../../sim/itemStore';
 import type { CardInfo } from '../../sim/card';
 import type { Body, HeroId } from '../../sim/data';
 import { EMBER_SHRINE, type HazardSnapshot } from '../../sim/hazards';
@@ -272,6 +273,11 @@ export class OnlineSession implements Sitting {
   /** Asks to play another hero, version or set of forms, or on the other team, without leaving the room. */
   pick(ask: PickAsk): void {
     this.net.pick(ask);
+  }
+
+  /** Asks the authoritative match server to buy/upgrade an Item Store item in spawn. */
+  buyItem(item: ItemId): void {
+    this.net.sendBuyItem(item);
   }
 
   /** The server's answers to picks since this was last asked, oldest first. */

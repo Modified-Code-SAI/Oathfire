@@ -482,7 +482,7 @@ describe('the moment of the match', () => {
       const seat = session.creditTo(id);
       return seat ? { seat: seat.index, team: seat.team, unit: seat.unit.id, mine: seat === session.me } : undefined;
     };
-    for (let i = 0; i < 90 * TICK_RATE && !session.over; i++) {
+    for (let i = 0; i < 150 * TICK_RATE && !session.over; i++) {
       const events = session.step(NO_INPUT);
       tape.take(session.sim, events, session.objective, session);
       const better = judge.see(events, session.sim.tick, creditOf, (id) => session.seatOf(id) !== undefined).at(-1);

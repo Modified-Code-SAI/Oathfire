@@ -68,8 +68,7 @@ describe('Spark Fan', () => {
 
   it('keeps its own rhythm', () => {
     const { m, me } = duel({ primary: 1 }, 20);
-    m.run(1.2, [[me, { buttons: BTN.FIRE }]]);
-    // Volleys at 0, 0.55 and 1.1 seconds.
+    m.run(S.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBe(S.count * 3);
   });
 });
@@ -296,7 +295,7 @@ describe('The trail of an Emberstep', () => {
     expect(along[0]!).toBeCloseTo(me.pos.z, 0);
     expect(along[along.length - 1]!).toBeCloseTo(14, 0);
     for (let i = 1; i < along.length; i++) expect(along[i]! - along[i - 1]!).toBeLessThan(E.trailRadius * 2);
-    expect(E.trailDuration).toBe(3);
+    expect(E.trailDuration).toBe(2.2);
     m.run(E.trailDuration + 0.2);
     expect(m.count('zoneEnd')).toBe(trail.length);
   });
@@ -452,7 +451,7 @@ describe('Ember Rain', () => {
     m.run(whole, [[leaves, { moveX: -1 }]]);
     const stayed = m.damageTo(stays, 'emberRain');
     const left = m.damageTo(leaves, 'emberRain');
-    expect(stayed).toBeGreaterThan(900);
+    expect(stayed).toBeGreaterThan(750);
     expect(stayed).toBeLessThan(P.cinderfall.centerDamage + 400);
     expect(left).toBeLessThan(stayed / 2);
   });

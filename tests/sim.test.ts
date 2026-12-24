@@ -181,17 +181,18 @@ describe('Cinder Bolt', () => {
   it('fires at its set rhythm while held', () => {
     const rig = makeRig();
     rig.lookAt(v3(0, 30, -10));
-    rig.run(2.05, { buttons: BTN.FIRE });
+    rig.run(PYROMANCER.cinderBolt.interval * 4 + 0.05, { buttons: BTN.FIRE });
     expect(rig.events.filter((e) => e.type === 'fire').length).toBe(5);
   });
 
-  it('defeats a standard dummy in five direct hits, and the dummy comes back', () => {
+  it('defeats a standard dummy in direct hits, and the dummy comes back', () => {
     const rig = makeRig();
     const target = dummyAt(rig.sim, 4, 9);
+    const shots = Math.ceil(DUMMY.standardHp / PYROMANCER.cinderBolt.directDamage);
     rig.lookAt(rig.sim.center(target));
-    rig.run(2.4, { buttons: BTN.FIRE });
+    rig.run(PYROMANCER.cinderBolt.interval * shots + 0.5, { buttons: BTN.FIRE });
     expect(target.alive).toBe(false);
-    expect(rig.events.filter((e) => e.type === 'damage' && e.target === target.id).length).toBe(5);
+    expect(rig.events.filter((e) => e.type === 'damage' && e.target === target.id).length).toBe(shots);
     rig.run(DUMMY.respawnTime + 0.5);
     expect(target.alive).toBe(true);
     expect(target.hp).toBe(DUMMY.standardHp);

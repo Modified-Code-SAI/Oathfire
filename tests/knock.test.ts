@@ -85,7 +85,7 @@ describe('a hero thrown by a knock', () => {
     const still = throwOf({});
     expect(still).toBeGreaterThan(5);
     expect(throwOf({ moveX: 1 })).toBeGreaterThan(still - 0.6);
-    expect(T.radiantRebuff.knockback).toBe(16);
+    expect(T.radiantRebuff.knockback).toBe(15);
   });
 });
 

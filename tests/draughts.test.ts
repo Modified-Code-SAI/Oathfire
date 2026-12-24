@@ -49,6 +49,9 @@ describe('a healing draught', () => {
     m.clear();
     m.ticks(seconds(DRAUGHT.back) - 10);
     expect(m.healingTo(hero, DRAUGHT_ABILITY)).toBe(0);
+    // Keep hero wounded right before the draught reappears (Paladins OOC regen heals idle heroes after 5s).
+    hero.hp = Math.round(hero.maxHp * 0.3);
+    hero.lastDamagedTick = m.sim.tick;
     m.ticks(12);
     expect(m.healingTo(hero, DRAUGHT_ABILITY)).toBe(healed);
   });

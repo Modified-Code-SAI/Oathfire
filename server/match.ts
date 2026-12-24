@@ -19,7 +19,8 @@ import { EmoteLimiter } from '../src/sim/emotes';
 import { ChatLimiter, cleanChat } from '../src/sim/chat';
 import { type CardInfo, sameCard } from '../src/sim/card';
 import { cleanTitle } from '../src/sim/mastery';
-import { startHomeRun } from '../src/sim/modes';
+import { startHomeRun, stepHomeRun } from '../src/sim/modes';
+import type { ItemId } from '../src/sim/itemStore';
 import { BOT_LEVELS, type BotLevelId, DEFAULT_MAP, MAPS, NEXT_GAMES, type RoomGame, SEATS_PER_TEAM, TEAM_COUNT, isBotLevel, isObjective, isRaidGame, nextInTurn, roomChoice } from '../src/sim/net/arena';
 import { NEWS, type NewsEvent, OBJECTIVE_LIST, ObjectiveSender, RAID_NEWS, type RaidNewsEvent } from '../src/sim/net/objective';
 import {
@@ -508,7 +509,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     }
     this.fitBots();
     // Everyone runs out of their gate at the start, as they will each time they come back.
-    if (this.rules) startHomeRun(this.sim);
+    if (this.rules || (!this.raid && this.game !== 'freeplay')) startHomeRun(this.sim);
   }
 
   /** Bot objective adapter feeding `chooseRaidTarget` (`src/sim/bots/raidBrain.ts`) to Raid ally/PvPvE bots. */
@@ -1299,6 +1300,13 @@ export class Match extends MatchCore<Seat, ServerSim> {
 
   // ------------------------------------------------------------------- step
 
+  /** Authoritatively handles a Spawn Item Store purchase from a seated player. */
+  buyItem(player: Player, itemId: ItemId): boolean {
+    player = player.current;
+    if (player.closed || !this.players.has(player)) return false;
+    return this.buyItemFor(player.seat, itemId, this.game === 'freeplay').ok;
+  }
+
   /**
    * Authoritatively handles a `BoonPick` message from a seated Raid player during `boonDraft`.
    * Applies the chosen Oath Boon to the player's hero and lets bot seats auto-draft once all
@@ -1442,7 +1450,10 @@ export class Match extends MatchCore<Seat, ServerSim> {
       if (this.nextAt !== null && tick >= this.nextAt) this.restOver();
       return;
     }
-    const changed = this.countFight(this.tally(events, tick), this.target, tick >= this.endsAt);
+    const falls = this.tally(events, tick);
+    stepHomeRun(this.sim, events.map((e) => e.ev as SimEvent), null);
+    this.stepEconomy(falls, (s) => !s.empty && !s.player && !s.away);
+    const changed = this.countFight(falls, this.target, tick >= this.endsAt);
     if (this.winner !== null) this.rest(tick);
     if (changed) this.announceStanding();
   }
@@ -1519,7 +1530,8 @@ export class Match extends MatchCore<Seat, ServerSim> {
     let changed = false;
     /** The team of each hero who fell this tick. */
     const lost: number[] = [];
-    for (const { fallen } of this.tally(events, tick)) {
+    const falls = this.tally(events, tick);
+    for (const { fallen } of falls) {
       lost.push(fallen.team);
       changed = true;
     }
@@ -1531,6 +1543,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
       for (const { ev } of events) this.happened.push(ev as SimEvent);
       return this.happened;
     });
+    this.stepEconomy(falls, (s) => !s.empty && !s.player && !s.away);
     for (const n of news) events.push({ cause: 0, back: 0, ev: { type: NEWS, news: n } satisfies NewsEvent });
     if (this.score[0] !== first || this.score[1] !== second) changed = true;
     if (this.winner !== null) {
@@ -1575,7 +1588,7 @@ export class Match extends MatchCore<Seat, ServerSim> {
     this.winner = null;
     this.nextAt = null;
     this.endsAt = this.sim.tick + (this.rules ? this.rules.view.matchClock : this.raid ? this.raid.getView().clockTicks : this.clockTicks);
-    if (this.rules) startHomeRun(this.sim);
+    if (this.rules || (!this.raid && this.game !== 'freeplay')) startHomeRun(this.sim);
     this.announceRoster(null);
     this.announceStanding();
   }

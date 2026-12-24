@@ -42,9 +42,9 @@ import { bindSettings, padLayoutHtml } from './settingsPanel';
 import { TipDeck } from './tips';
 import { type TrialResult, trialResultHtml, trialsPage } from '../trials/view';
 import { ladderFrom, newLadder } from '../ladder/ladder';
-import { ladderCareer, ladderPanel, ladderWhat } from '../ladder/view';
-import { type GauntletSave, gauntletFrom, gauntletText, giveUpRun } from '../../sim/gauntlet';
-import { bindGauntlet, gauntletCareer, gauntletPanel, gauntletWhat } from '../gauntlet/view';
+import { ladderWhat } from '../ladder/view';
+import { type GauntletSave, gauntletText, giveUpRun } from '../../sim/gauntlet';
+import { bindGauntlet, gauntletWhat } from '../gauntlet/view';
 import { matchedFrom, matchedStart, nearestSetting } from '../match/matched';
 import { matchedLine, matchedWhat } from '../matched/view';
 import { bindHints } from './hints';
@@ -96,8 +96,8 @@ export interface HeroCampaignSummary {
   claimableRank: number | null;
 }
 
-/** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
-const PAGES: readonly MenuPage[] = ['campaign', 'forge', 'play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
+/** The 4 core Paladins-aligned hubs under the tabs, in order, for controller bumpers. */
+const PAGES: readonly MenuPage[] = ['play', 'heroes', 'career', 'settings'];
 
 export class Menu {
   readonly el: HTMLDivElement;
@@ -145,10 +145,10 @@ export class Menu {
   private readonly levelsRow: HTMLElement;
   /** Zero-interruption menu-only Codex drawer. */
   readonly codex: CodexView;
-  private readonly codexBadgeEl: HTMLElement;
-  private readonly codexDotEl: HTMLElement;
-  private readonly cmpBadgeEl: HTMLElement;
-  private readonly forgeBadgeEl: HTMLElement;
+  private readonly codexBadgeEl: HTMLElement | null;
+  private readonly codexDotEl: HTMLElement | null;
+  private readonly cmpBadgeEl: HTMLElement | null;
+  private readonly forgeBadgeEl: HTMLElement | null;
   private codexRaidStats: CodexProgress = {};
   /** In a match against bots: casual or ranked, and the ranked ladder's panel. */
   private readonly rankRow: HTMLElement;
@@ -206,8 +206,6 @@ export class Menu {
   private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
   private readonly heroCmpStrip: HTMLElement;
-  private heroCampaignProvider: ((heroId: HeroId) => HeroCampaignSummary) | null = null;
-  private careerCampaignProvider: (() => string) | null = null;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
 
@@ -295,10 +293,10 @@ export class Menu {
     this.mapsRow = q('.maps-block');
     this.raidRow = q('.raid-block');
     this.levelsRow = q('.levels-block');
-    this.codexBadgeEl = q('.m-codex-badge:not(.m-cmp-badge):not(.m-forge-badge)');
-    this.codexDotEl = q('.blade-codex-dot');
-    this.cmpBadgeEl = q('.m-cmp-badge');
-    this.forgeBadgeEl = q('.m-forge-badge');
+    this.codexBadgeEl = this.el.querySelector('.m-codex-badge:not(.m-cmp-badge):not(.m-forge-badge)');
+    this.codexDotEl = this.el.querySelector('.blade-codex-dot');
+    this.cmpBadgeEl = this.el.querySelector('.m-cmp-badge');
+    this.forgeBadgeEl = this.el.querySelector('.m-forge-badge');
     this.codex = new CodexView(this.el, {
       progress: this.buildCodexProgress(),
       onBadgeChange: (count) => this.showCodexBadge(count),
@@ -464,11 +462,16 @@ export class Menu {
     };
     this.quickButton.addEventListener('click', () => {
       if (!this.ready_) return;
-      if (this.showGuideBanner()) playGuided();
-      else this.callbacks.onPlay();
+      // Direct Training Range launch from Title Screen (Single Player practice).
+      this.settings.mode = 'practice';
+      this.settings.ranked = false;
+      this.settings.gauntletOn = false;
+      this.showChoice();
+      this.callbacks.onChoice();
+      this.callbacks.onPlay();
     });
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
-    q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
+    q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('career'));
     this.heroCmpStrip.addEventListener('click', (event) => {
       const btn = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-hcmp-go]');
       if (!btn) return;
@@ -479,6 +482,13 @@ export class Menu {
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
+    this.el.querySelector<HTMLButtonElement>('.p-swap')?.addEventListener('click', () => {
+      if (this.callbacks.onOpenSwap) this.callbacks.onOpenSwap();
+      else this.go('heroes');
+    });
+    this.el.querySelector<HTMLButtonElement>('.p-store')?.addEventListener('click', () => {
+      this.callbacks.onOpenStore?.();
+    });
     this.pauseLeave.addEventListener('click', () => this.leavePressed());
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('.p-btn[data-go]')) button.addEventListener('click', () => this.go(button.dataset.go as MenuPage));
     q<HTMLButtonElement>('.sound-test').addEventListener('click', () => this.callbacks.onSoundTest());
@@ -615,6 +625,32 @@ export class Menu {
         this.callbacks.onChoice();
       });
     }
+    for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-track]')) {
+      button.addEventListener('click', () => {
+        const s = this.settings;
+        const track = button.dataset.track;
+        s.ranked = false;
+        s.gauntletOn = false;
+        if (track === 'mp-quick') {
+          s.mode = 'online';
+          s.roomKind = 'quick';
+          this.roomBox.value = '';
+          if (HOSTED.includes(s.game) || isRaidGame(s.game)) s.game = 'emberRun';
+        } else if (track === 'mp-custom') {
+          s.mode = 'online';
+          s.roomKind = 'private';
+        } else if (track === 'sp-bots') {
+          s.mode = 'skirmish';
+          if (isRaidGame(s.game) || ONLINE_ONLY.includes(s.game)) s.game = 'emberRun';
+        } else if (track === 'sp-training') {
+          s.mode = 'practice';
+        }
+        if (s.map === DEFAULT_RAID_MAP) s.map = 'vowbridge';
+        this.showChoice();
+        this.callbacks.onChoice();
+        if (track === 'mp-custom') this.roomBox.focus();
+      });
+    }
     for (const button of this.el.querySelectorAll<HTMLButtonElement>('[data-mode], [data-game], [data-map], [data-hero], [data-body], [data-difficulty]')) {
       button.addEventListener('click', () => {
         const s = this.settings;
@@ -650,8 +686,10 @@ export class Menu {
       this.callbacks.onSettings(this.settings, 'matchBots');
     });
     this.settingShows.push(...bindSettings(this.el, settings, (key) => this.callbacks.onSettings(this.settings, key)));
+    // Bind season controls inside Profile hub as well as legacy challenges slot.
+    bindSeason(this.q('.m-page[data-page="career"]'));
     bindSeason(this.q('.m-page[data-page="challenges"]'));
-    // The player's card at the top of the Career page: its name is the one played under online.
+    // The player's card at the top of the Profile page: its name is the one played under online.
     bindCardEditor(this.q('.m-page[data-page="career"]'), { settings: this.settings, builds: this.builds }, (key) => this.callbacks.onSettings(this.settings, key));
 
     // The title gives way to the menu at a click or a key, which also lets the browser start the sound.
@@ -773,12 +811,12 @@ export class Menu {
     this.preview.setActive(view === 'pages' && this.page === 'heroes');
   }
 
-  /** The title gives way to the Campaign War Table (or Play page). */
+  /** The title gives way straight to the streamlined Paladins Play hub. */
   private begin(): void {
     if (this.view !== 'title' || !this.ready_) return;
     this.callbacks.onUi?.('press');
     this.callbacks.onUiSound?.('click');
-    this.go('campaign');
+    this.go('play');
   }
 
   /** Re-renders the active dynamic page (Campaign War Table or Hearth Forge) in place. */
@@ -795,13 +833,20 @@ export class Menu {
     this.page = page;
     this.showChallenges();
     if (page === 'career') {
-      const cmpHtml = this.careerCampaignProvider?.() ?? '';
+      const board = this.challenges.board();
+      const season = seasonFrom(this.settings.season);
+      const profileTop =
+        cardSection({ settings: this.settings, builds: this.builds }) +
+        `<h3 class="profile-section-head"><span>Active Objectives &amp; Season Track</span></h3>` +
+        seasonSection(season, new Date()) +
+        challengesPage(board) +
+        `<h3 class="profile-section-head"><span>Match Career</span></h3>`;
       this.q('.m-page[data-page="career"]').innerHTML = careerPage(
         this.builds,
         this.settings.body,
         (game, map) => whereText(game as Game, map),
         Date.now(),
-        cardSection({ settings: this.settings, builds: this.builds }) + cmpHtml + ladderCareer(this.ladder) + gauntletCareer(gauntletFrom(this.settings.gauntlet)),
+        profileTop,
       );
     }
     if (page === 'trials') this.showTrials();
@@ -893,8 +938,8 @@ export class Menu {
     // Inside an online room it would only take the room's place on the page.
     const inRoom = this.settings.mode === 'online' && this.inRoom !== '';
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner || inRoom);
-    this.quickButton.textContent = effectiveBanner ? 'Play Guided Match' : 'Quick Match';
-    this.quickButton.classList.toggle('guided', effectiveBanner);
+    this.quickButton.textContent = 'Training';
+    this.quickButton.classList.remove('guided');
   }
 
   /**
@@ -971,68 +1016,33 @@ export class Menu {
   }
 
   private showCodexBadge(count: number): void {
-    this.codexBadgeEl.textContent = count > 0 ? String(count) : '';
-    this.codexDotEl.classList.toggle('hidden', count <= 0);
+    if (this.codexBadgeEl) this.codexBadgeEl.textContent = count > 0 ? String(count) : '';
+    if (this.codexDotEl) this.codexDotEl.classList.toggle('hidden', count <= 0);
   }
 
-  /** Updates the golden action badges on the Campaign and Forge nav tabs. */
+  /** Updates the golden action badges on the Campaign and Forge nav tabs (retired from top nav in Paladins overhaul). */
   setCampaignBadges(campaignCount: number, forgeCount: number): void {
-    this.cmpBadgeEl.textContent = campaignCount > 0 ? String(campaignCount) : '';
-    this.forgeBadgeEl.textContent = forgeCount > 0 ? String(forgeCount) : '';
+    if (this.cmpBadgeEl) this.cmpBadgeEl.textContent = campaignCount > 0 ? String(campaignCount) : '';
+    if (this.forgeBadgeEl) this.forgeBadgeEl.textContent = forgeCount > 0 ? String(forgeCount) : '';
   }
 
-  /** Updates the Title Screen's dynamic Campaign CTA label and live journey progress ribbon. */
-  setTitleCampaign(startLabel: string, journeyParts: readonly string[] | null): void {
-    const isVeteran = journeyParts !== null && journeyParts.length > 0;
-    if (this.campaignVeteran !== isVeteran) {
-      this.campaignVeteran = isVeteran;
-      this.showGuide();
-    }
-    if (this.ready_) this.startButton.textContent = startLabel;
-    if (!isVeteran) {
-      this.titleJourney.innerHTML = '';
-      this.titleJourney.classList.add('hidden');
-      return;
-    }
-    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    this.titleJourney.innerHTML = journeyParts.map((p) => `<span>${esc(p)}</span>`).join('<i>&middot;</i>');
-    this.titleJourney.classList.remove('hidden');
+  /** Keeps Title Screen streamlined on the Paladins 5v5 Arena identity (does not overwrite Play CTA with Campaign RPG copy). */
+  setTitleCampaign(_startLabel: string, _journeyParts: readonly string[] | null): void {
+    this.titleJourney.innerHTML = '';
+    this.titleJourney.classList.add('hidden');
   }
 
-  /** Connects Campaign Hero Mastery & Active Sacred Relic Order readout to the Heroes showcase page. */
-  setHeroCampaignProvider(fn: (heroId: HeroId) => HeroCampaignSummary): void {
-    this.heroCampaignProvider = fn;
+  /** Connects Campaign Hero Mastery & Active Sacred Relic Order readout (retired from Champions showcase in Paladins focus). */
+  setHeroCampaignProvider(_fn: (heroId: HeroId) => HeroCampaignSummary): void {
     this.refreshHeroCampaign();
   }
 
-  /** Connects a rendered Chronicles Campaign Saga Summary section to the Career page. */
-  setCareerCampaignProvider(fn: () => string): void {
-    this.careerCampaignProvider = fn;
-  }
+  /** Connects a rendered Chronicles Campaign Saga Summary section (retired from Profile in Paladins focus). */
+  setCareerCampaignProvider(_fn: () => string): void {}
 
-  /** Re-renders the selected Hero's live Campaign Mastery & Sacred Order banner on the Heroes page. */
+  /** Keeps Champions page focused on the single unified Mastery bar (Campaign RPG strip retired). */
   refreshHeroCampaign(): void {
-    const fn = this.heroCampaignProvider;
-    if (!fn) {
-      this.heroCmpStrip.classList.add('hidden');
-      return;
-    }
-    const info = fn(this.settings.hero);
-    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const pct = Math.round(Math.max(0, Math.min(1, info.fraction)) * 100);
-    const orderHtml = info.orderLabel
-      ? `<span class="h-cmp-order" style="--hc-c:${esc(info.orderAccent ?? '#f2b632')}">&#9733; ${esc(info.orderLabel)}</span>`
-      : '';
-    const bonusHtml = info.bonusLabel ? `<em class="h-cmp-bonus">${esc(info.bonusLabel)}</em>` : '';
-    const matchHtml = info.recommendedMatched
-      ? `<span class="h-cmp-match">&#10003; Active</span>`
-      : `<span class="h-cmp-hint">Best Synergy</span>`;
-    const claimHtml =
-      info.claimableRank !== null
-        ? `<button type="button" class="h-cmp-claim" data-hcmp-go="chronicle">&#9733; Claim Rk ${info.claimableRank} Trophy</button>`
-        : '';
-    this.heroCmpStrip.innerHTML = `<div class="h-cmp-row"><span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span>${bonusHtml}<em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}</div><div class="h-cmp-foot"><span class="h-cmp-rec">Signature Order: <i class="h-cmp-dot" style="background:${esc(info.recommendedOrderAccent)}"></i><b>${esc(info.recommendedOrderName)}</b> ${matchHtml}</span><span class="h-cmp-actions">${claimHtml}<button type="button" class="h-cmp-cta" data-hcmp-go="forge">Hearth Forge &#8250;</button></span></div>`;
-    this.heroCmpStrip.classList.remove('hidden');
+    this.heroCmpStrip.classList.add('hidden');
   }
 
   /** Takes the menu away: play goes on. */
@@ -1436,6 +1446,15 @@ export class Menu {
       for (const button of this.el.querySelectorAll<HTMLElement>(sel)) button.classList.toggle('on', on(button));
     };
     mark('[data-mode]', (b) => b.dataset.mode === mode);
+    const activeTrack =
+      mode === 'practice'
+        ? 'sp-training'
+        : mode === 'online'
+          ? this.settings.roomKind === 'private' || this.room !== ''
+            ? 'mp-custom'
+            : 'mp-quick'
+          : 'sp-bots';
+    mark('[data-track]', (b) => b.dataset.track === activeTrack);
     mark('[data-game]', (b) => b.dataset.game === game);
     mark('[data-map]', (b) => b.dataset.map === map);
     // In a room of friends, the player's own, the bot settings are the room's: a press changes them for everyone.
@@ -1456,10 +1475,15 @@ export class Menu {
     const picking = mode === 'online' && this.room !== '' && this.room === this.inRoom && this.roomPlace?.picks === true;
     const choose = (mode === 'skirmish' && !ranked && !gauntlet) || (mode === 'online' && this.room === '') || picking;
     this.gamesRow.classList.toggle('hidden', !choose);
-    // Free play is offered online, where a private room can be opened for friends. A duel is offered everywhere.
+    // Hide Private-only modes unless in Custom Room online, keeping core 4 Paladins modes clean.
+    const isCustomRoom = mode === 'online' && this.settings.roomKind === 'private';
     let shown = 0;
     for (const button of this.gamesRow.querySelectorAll<HTMLElement>('[data-game]')) {
-      const hide = (mode !== 'online' && ONLINE_ONLY.includes(button.dataset.game as Game)) || (picking && !NEXT_GAMES.includes(button.dataset.game as Game));
+      const g = button.dataset.game as Game;
+      const hide =
+        (!isCustomRoom && (g === 'freeplay' || g === 'duel')) ||
+        (mode !== 'online' && ONLINE_ONLY.includes(g)) ||
+        (picking && !NEXT_GAMES.includes(g));
       button.classList.toggle('hidden', hide);
       if (!hide) shown++;
     }
@@ -1485,13 +1509,12 @@ export class Menu {
     // Online, the bot settings are for a room about to be opened with bots (Quick play's too), and in a room of friends.
     const opening = mode === 'online' && this.room === '' && (this.quick || this.roomBots);
     this.levelsRow.classList.toggle('hidden', !((mode === 'skirmish' && !ranked && !gauntlet) || opening || roomLevel !== null));
-    this.levelsRow.querySelector('.l-head')!.textContent = mode === 'online' ? 'Bot skill' : 'Bots';
-    this.rankRow.classList.toggle('hidden', mode !== 'skirmish');
-    mark('[data-ranked]', (b) => b.dataset.ranked === (gauntlet ? 'gauntlet' : ranked ? 'on' : 'off'));
-    this.gauntletRow.classList.toggle('hidden', !gauntlet);
-    if (gauntlet) this.gauntletRow.innerHTML = gauntletPanel(this.gauntlet, { hero: this.settings.hero, body: this.settings.body });
-    this.ladderRow.classList.toggle('hidden', !ranked);
-    if (ranked) this.ladderRow.innerHTML = ladderPanel(this.ladder, { game: (id) => GAME_CARDS[id as Game]?.name ?? id, map: (id) => MAP_CARDS.find((m) => m.id === id)?.name ?? id });
+    this.levelsRow.querySelector('.l-head')!.textContent = mode === 'online' ? 'Bot Skill' : 'Bot Skill';
+    // Keep retired RPG/Gauntlet/Ranked panels cleanly hidden on the streamlined Paladins Play hub.
+    this.rankRow.classList.add('hidden');
+    this.gauntletRow.classList.add('hidden');
+    this.ladderRow.classList.add('hidden');
+    this.raidRow.classList.add('hidden');
     this.onlineRow.classList.toggle('hidden', mode !== 'online');
     this.practiceRow.classList.toggle('hidden', mode !== 'practice');
     this.showGuide();
@@ -1668,11 +1691,12 @@ export class Menu {
    * the box to begin with, from a link a friend sent.
    */
   offerOnline(room = ''): void {
-    const card = this.el.querySelector<HTMLButtonElement>('[data-mode="online"]')!;
-    card.disabled = false;
-    card.classList.remove('soon');
-    card.querySelector('i')?.remove();
-    card.querySelector('span')!.textContent = 'With real players, bots in the empty seats. Or host friends: a duel, free play, no bots.';
+    for (const card of this.el.querySelectorAll<HTMLButtonElement>('[data-track="mp-quick"], [data-track="mp-custom"]')) {
+      card.disabled = false;
+      card.classList.remove('soon');
+    }
+    const status = this.el.querySelector<HTMLElement>('.mp-status');
+    if (status) status.textContent = 'Live';
     this.roomBox.value = tidyRoom(room);
     this.showChoice();
   }
@@ -1878,8 +1902,9 @@ export class Menu {
   setReady(startLabel?: string): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = startLabel || 'Click or press any key';
+    this.startButton.textContent = startLabel || 'Play';
     this.quickButton.disabled = false;
+    this.quickButton.textContent = 'Training';
     this.quickButton.classList.remove('hidden');
     this.el.classList.add('ready');
     this.loadStep('', 1);

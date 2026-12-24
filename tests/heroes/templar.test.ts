@@ -37,34 +37,35 @@ describe('Sunhammer', () => {
     m.clear();
     for (let i = 0; i < 3; i++) {
       m.tap(tem, BTN.FIRE);
-      m.run(0.2);
+      m.run(H.interval + 0.03);
     }
     m.run(0.4);
     expect(calls(m).length).toBe(3);
     expect(m.damageTo(foe, 'sunhammer')).toBe(H.damage * 3);
   });
 
-  it('keeps two clicks a sixth of a second apart, holding a click made too soon until the hammer is ready', () => {
-    expect(H.interval).toBe(0.17);
+  it('keeps two clicks spaced by its interval, holding a click made too soon until the hammer is ready', () => {
+    expect(H.interval).toBe(0.34);
     const { m, tem } = duel(10);
     m.tap(tem, BTN.FIRE);
-    m.run(0.03);
+    m.run(H.interval - H.clickKept + 0.03);
     m.tap(tem, BTN.FIRE);
     m.run(0.03);
     expect(calls(m).length).toBe(1);
-    m.run(0.13);
+    m.run(H.clickKept);
     expect(calls(m).length).toBe(2);
   });
 
-  it('calls no more than six hammers a second, however fast the clicks come', () => {
+  it('caps hammer rate to its tactical interval, however fast the clicks come', () => {
     const { m, tem } = duel(10);
     // Thirty clicks a second for three seconds: each click is held one tick and let go for one.
     for (let i = 0; i < 90; i++) {
       m.tap(tem, BTN.FIRE);
       m.run(1 / 60);
     }
-    expect(calls(m).length).toBeGreaterThanOrEqual(17);
-    expect(calls(m).length).toBeLessThanOrEqual(19);
+    const maxCalls = Math.floor(3 / H.interval) + 1;
+    expect(calls(m).length).toBeGreaterThanOrEqual(maxCalls - 1);
+    expect(calls(m).length).toBeLessThanOrEqual(maxCalls + 1);
   });
 
   it('lands a moment after the click, not at once', () => {

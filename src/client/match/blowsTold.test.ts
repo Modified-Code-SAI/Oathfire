@@ -25,7 +25,7 @@ const setUp = (over: Partial<BlowsHost> = {}) => {
   const hud = new Proxy({}, { get: (_t, name: string) => note(`hud.${name}`) });
   const host: BlowsHost = {
     hud: hud as BlowsHost['hud'],
-    impactHud: { mend: note('impactHud.mend'), tally: note('impactHud.tally') },
+    impactHud: { mend: note('impactHud.mend'), tally: note('impactHud.tally'), eliminate: note('impactHud.eliminate') },
     fx: { strawBurst: note('fx.strawBurst'), heroFall: note('fx.heroFall') },
     replays: { fallen: note('replays.fallen'), stop: note('replays.stop') } as unknown as BlowsHost['replays'],
     guided: { hitFoe: note('guided.hitFoe') },
@@ -74,7 +74,7 @@ describe('what the player is told of blows', () => {
     me.assists = 1;
     told.watchAssists();
     told.watchAssists();
-    expect(said).toEqual(['hud.assist ["Cy"]']);
+    expect(said).toEqual(['impactHud.eliminate ["Cy",{"assist":true,"credits":150}]']);
     told.reset();
     me.assists = 2;
     told.watchAssists();
@@ -132,9 +132,9 @@ describe('what the player is told of blows', () => {
     told.handle({ type: 'death', unit: 3, killer: 1, pos: { x: 0, y: 0, z: 0 } } as unknown as SimEvent, false);
     expect(said.some((s) => s.includes('"cinderfall",true,{"ult":true}'))).toBe(true);
 
-    // Assist forwards to impactHud.eliminate with { assist: true }.
+    // Assist forwards to impactHud.eliminate with { assist: true, credits: 150 }.
     me.assists = 1;
     told.watchAssists();
-    expect(extra).toContain('impactHud.eliminate ["Cy",{"assist":true}]');
+    expect(extra).toContain('impactHud.eliminate ["Cy",{"assist":true,"credits":150}]');
   });
 });

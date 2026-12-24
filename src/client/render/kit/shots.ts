@@ -128,18 +128,53 @@ const isSolidMapHit = (sim: WorldView, pos: { x: number; y: number; z: number },
 
 export class Shots {
   private readonly shots = new Map<number, Shot>();
+  private readonly liveScratch = new Map<number, Projectile>();
   readonly lodged: Lodged[] = [];
   private readonly boneSpearGeo = createBoneSpearGeo();
   private readonly thornGeo = createThornGeo();
   private readonly prismGeo = createPrismBoltGeo();
   private readonly flaskGeo = createFlaskGeo();
+  private readonly hemlockBottleMat: THREE.MeshStandardMaterial;
+  private readonly hemlockStopperMat: THREE.MeshStandardMaterial;
+  private readonly longthornMat: THREE.MeshStandardMaterial;
+  private readonly thornMat: THREE.MeshStandardMaterial;
 
   constructor(
     private readonly b: Brush,
     private readonly warrior: WarriorFx,
     private readonly necromancer: NecromancerFx,
     private readonly shaman: ShamanFx,
-  ) {}
+  ) {
+    this.hemlockBottleMat = new THREE.MeshStandardMaterial({
+      color: 0x2d6e22,
+      emissive: new THREE.Color(...VENOM.paintMid),
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.88,
+      flatShading: true,
+    });
+    this.hemlockBottleMat.userData.shared = true;
+    this.hemlockStopperMat = new THREE.MeshStandardMaterial({ color: 0x8a6d48, roughness: 0.9, flatShading: true });
+    this.hemlockStopperMat.userData.shared = true;
+    this.longthornMat = new THREE.MeshStandardMaterial({
+      color: 0x4f3a1e,
+      emissive: new THREE.Color(...BY_SHOT.longthorn.paintMid),
+      emissiveIntensity: 0.65,
+      roughness: 0.7,
+      flatShading: true,
+    });
+    this.longthornMat.userData.shared = true;
+    this.thornMat = new THREE.MeshStandardMaterial({
+      color: 0x563f22,
+      emissive: new THREE.Color(...BY_SHOT.thorn.paintMid),
+      emissiveIntensity: 0.5,
+      roughness: 0.75,
+      flatShading: true,
+    });
+    this.thornMat.userData.shared = true;
+  }
 
   /** A continuous camera-facing line of lightning + fork to be kept alive and moved about: see `arcLaid`. */
   private arcBorn(palette: Palette, pieces = 10): LiveArc {
@@ -291,22 +326,9 @@ export class Shots {
         bolt(0.16, 0.2, 1.85);
         break;
       case 'hemlockFlask': {
-        // Sculpted 3D translucent emerald potion flask with glowing toxic core and cork stopper.
-        const bottleMat = new THREE.MeshStandardMaterial({
-          color: 0x2d6e22,
-          emissive: new THREE.Color(...VENOM.paintMid),
-          emissiveIntensity: 0.85,
-          roughness: 0.2,
-          metalness: 0.1,
-          transparent: true,
-          opacity: 0.88,
-          flatShading: true,
-        });
-        const bottle = new THREE.Mesh(this.flaskGeo, bottleMat);
-        const stopper = new THREE.Mesh(
-          fx.boltGeo,
-          new THREE.MeshStandardMaterial({ color: 0x8a6d48, roughness: 0.9, flatShading: true }),
-        );
+        // Sculpted 3D translucent emerald potion flask with glowing toxic core and cork stopper (pooled PBR mats).
+        const bottle = new THREE.Mesh(this.flaskGeo, this.hemlockBottleMat);
+        const stopper = new THREE.Mesh(fx.boltGeo, this.hemlockStopperMat);
         stopper.scale.set(0.06, 0.06, 0.05);
         stopper.rotation.x = Math.PI / 2;
         stopper.position.y = 0.27;
@@ -316,7 +338,7 @@ export class Shots {
         break;
       }
       case 'longthorn': {
-        const spear = new THREE.Mesh(this.thornGeo, new THREE.MeshStandardMaterial({ color: 0x4f3a1e, emissive: new THREE.Color(...palette.paintMid), emissiveIntensity: 0.65, roughness: 0.7, flatShading: true }));
+        const spear = new THREE.Mesh(this.thornGeo, this.longthornMat);
         spear.scale.set(1.0, 1.0, 1.5);
         group.add(spear, fx.sprite(palette.hot, 0.7));
         break;
@@ -337,7 +359,7 @@ export class Shots {
         break;
       }
       case 'thorn': {
-        const dart = new THREE.Mesh(this.thornGeo, new THREE.MeshStandardMaterial({ color: 0x563f22, emissive: new THREE.Color(...palette.paintMid), emissiveIntensity: 0.5, roughness: 0.75, flatShading: true }));
+        const dart = new THREE.Mesh(this.thornGeo, this.thornMat);
         dart.scale.set(0.75, 0.75, 0.9);
         group.add(dart, fx.sprite(palette.mid, 0.5));
         break;
@@ -671,7 +693,8 @@ export class Shots {
   updateShots(sim: WorldView, alpha: number, dt: number): void {
     const { fx } = this.b;
     if (this.shots.size > 0) {
-      const live = new Map<number, Projectile>();
+      const live = this.liveScratch;
+      live.clear();
       for (const p of sim.projectiles) live.set(p.id, p);
       for (const [id, shot] of this.shots) {
         const p = live.get(id);

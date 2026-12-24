@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { CLIMB, HERO_DATA, type HeroId, LIFT, NECROMANCER, SHAMAN, formOf, formsOf } from '../../sim/data';
+import { running } from '../../sim/modes/homeRun';
 import { EMOTES, type EmoteId } from '../../sim/emotes';
 import type { SimEvent, SummonKind, Unit } from '../../sim/types';
 import { emoteMove } from '../emotes/emotes';
@@ -305,6 +306,75 @@ const q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion();
 const SKYWARD = new THREE.Vector3(0, 1, 0);
 
 /** A hero other than the player's own. */
+export interface SeatIdentity {
+  readonly seat: Seat;
+  readonly hero: HeroId;
+  readonly bodyKind: Body;
+  readonly unitId: number;
+  readonly primaryForm: string;
+}
+
+/**
+ * Pure seat-identity check used by `Actors.sync()` so in-place `MatchCore.rehero()` swaps
+ * (same `Seat` object reference, new `hero`, `body`, `unit.id`, or primary weapon form)
+ * always dispose and rebuild the 3D hero model, weapons, and Druid beast forms.
+ */
+export const seatMatchesActor = (seat: Seat, actor: SeatIdentity): boolean =>
+  actor.seat === seat &&
+  actor.hero === seat.hero &&
+  actor.bodyKind === seat.body &&
+  actor.unitId === seat.unit.id &&
+  actor.primaryForm === (seat.unit.hero ? formOf(seat.hero, 'primary', seat.unit.hero.build) : '');
+
+/** Builds a refined procedural Arcane Swift-Steed aura (concentric rune halos + subtle gilded speed-arc around boots). */
+const createMountVisual = (friend: boolean): { group: THREE.Group; ring: THREE.Mesh; mats: THREE.Material[]; geos: THREE.BufferGeometry[] } => {
+  const group = new THREE.Group();
+  const primaryHex = friend ? 0x3ad6c4 : 0xf0564a;
+  const trimHex = friend ? 0xe8b84b : 0xff9b7a;
+  const bodyMat = new THREE.MeshBasicMaterial({
+    color: primaryHex,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const trimMat = new THREE.MeshBasicMaterial({
+    color: trimHex,
+    transparent: true,
+    opacity: 0.52,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+
+  // Outer gilded arcane speed ring hovering cleanly over the ground beneath the champion's stride.
+  const ringGeo = new THREE.RingGeometry(0.58, 0.68, 36);
+  ringGeo.rotateX(-Math.PI / 2);
+  const ring = new THREE.Mesh(ringGeo, trimMat);
+  ring.position.set(0, 0.05, 0);
+
+  // Inner subtle arcane teal cadence ring.
+  const innerGeo = new THREE.RingGeometry(0.40, 0.47, 28);
+  innerGeo.rotateX(-Math.PI / 2);
+  const inner = new THREE.Mesh(innerGeo, bodyMat);
+  inner.position.set(0, 0.06, 0);
+
+  // Twin slender horizontal slipstream arcs hugging left/right flanks cleanly at ankle height.
+  const arcGeo = new THREE.TorusGeometry(0.62, 0.018, 6, 20, Math.PI * 0.55);
+  arcGeo.rotateX(Math.PI / 2);
+  const arcL = new THREE.Mesh(arcGeo, bodyMat);
+  arcL.position.set(0, 0.24, 0);
+  arcL.rotation.z = Math.PI * 0.22;
+  const arcR = new THREE.Mesh(arcGeo, trimMat);
+  arcR.position.set(0, 0.16, 0);
+  arcR.rotation.z = -Math.PI * 0.78;
+
+  group.add(ring, inner, arcL, arcR);
+  group.visible = false;
+  return { group, ring, mats: [bodyMat, trimMat], geos: [ringGeo, innerGeo, arcGeo] };
+};
+
 class HeroActor {
   readonly group = new THREE.Group();
   private body: Biped | null = null;
@@ -400,6 +470,13 @@ class HeroActor {
   /** Seconds since the body last made an ability's move. */
   private castAge = Infinity;
   readonly ready: Promise<void>;
+  readonly hero: HeroId;
+  readonly bodyKind: Body;
+  readonly unitId: number;
+  readonly primaryForm: string;
+  private mountVis: { group: THREE.Group; ring: THREE.Mesh; mats: THREE.Material[]; geos: THREE.BufferGeometry[] } | null = null;
+  private mountBlend = 0;
+  private mountPhase = 0;
 
   constructor(
     readonly seat: Seat,
@@ -411,8 +488,16 @@ class HeroActor {
      */
     private readonly own = false,
   ) {
+    this.hero = seat.hero;
+    this.bodyKind = seat.body;
+    this.unitId = seat.unit.id;
+    this.primaryForm = seat.unit.hero ? formOf(seat.hero, 'primary', seat.unit.hero.build) : '';
     this.yaw = this.feetYaw = seat.unit.yaw;
     this.ready = this.load(light).catch((error: unknown) => console.warn(`Oathfire: ${seat.name} did not load.`, error));
+  }
+
+  matchesSeat(seat: Seat): boolean {
+    return seatMatchesActor(seat, this);
   }
 
   private async load(light: boolean): Promise<void> {
@@ -965,7 +1050,31 @@ class HeroActor {
     const legsAhead = -u.vel.x * hipSin - u.vel.z * hipCos, legsAcross = u.vel.x * hipCos - u.vel.z * hipSin;
     // Barrow Sleep: he goes down into the ground where he stands, and comes back up out of it.
     this.buried += ((u.alive && h.stance === 'barrow' ? 1 : 0) - this.buried) * Math.min(1, dt * 9);
-    this.group.position.set(x, y - sink - this.buried * u.height * 0.94, z);
+    // Paladins-style Swift Steed Mount: procedural astral steed appears under the hero when riding out of spawn.
+    const mounted = u.alive && this.downFor < 0 && !beast && running(u);
+    this.mountBlend += ((mounted ? 1 : 0) - this.mountBlend) * Math.min(1, dt * 12);
+    if (this.mountBlend < 0.01) this.mountBlend = 0;
+    let mountLift = 0;
+    if (this.mountBlend > 0) {
+      if (!this.mountVis) {
+        this.mountVis = createMountVisual(this.friend);
+        this.group.add(this.mountVis.group);
+      }
+      this.mountPhase += dt * (4.5 + speed * 0.65);
+      const bob = Math.sin(this.mountPhase * 2) * 0.06 * Math.min(1, speed / 4);
+      mountLift = 0.52 * this.mountBlend + bob * this.mountBlend;
+      this.mountVis.group.visible = true;
+      this.mountVis.group.scale.setScalar(0.55 + 0.45 * this.mountBlend);
+      this.mountVis.group.position.set(0, -mountLift + bob * 0.5, 0);
+      this.mountVis.ring.rotation.z = this.mountPhase * 0.6;
+      const bodyMat = this.mountVis.mats[0] as THREE.MeshBasicMaterial;
+      const trimMat = this.mountVis.mats[1] as THREE.MeshBasicMaterial;
+      bodyMat.opacity = 0.42 * this.mountBlend;
+      trimMat.opacity = 0.78 * this.mountBlend;
+    } else if (this.mountVis) {
+      this.mountVis.group.visible = false;
+    }
+    this.group.position.set(x, y - sink - this.buried * u.height * 0.94 + mountLift, z);
     // A beast runs the way it goes, as an animal does, and turns its head to where the druid looks. Going
     // backward, it backs up facing that way.
     this.backing = false;
@@ -1003,11 +1112,15 @@ class HeroActor {
     if (this.shieldGlow < 0.005) this.shieldGlow = 0;
     // Gone under the river, a friend is not outlined through the water.
     const outlined = this.underwater < 0 ? 1 : Math.max(0, 1 - this.underwater / SPLASH.outlineGoes);
-    for (const walker of [body, ...this.beasts.values()]) {
-      walker.skin.setOpacity(drawn);
-      walker.skin.setFlash(this.flash, this.flashColor);
-      walker.skin.setShield(this.shieldGlow);
-      walker.skin.keepOutline(outlined);
+    body.skin.setOpacity(drawn);
+    body.skin.setFlash(this.flash, this.flashColor);
+    body.skin.setShield(this.shieldGlow);
+    body.skin.keepOutline(outlined);
+    for (const beastWalker of this.beasts.values()) {
+      beastWalker.skin.setOpacity(drawn);
+      beastWalker.skin.setFlash(this.flash, this.flashColor);
+      beastWalker.skin.setShield(this.shieldGlow);
+      beastWalker.skin.keepOutline(outlined);
     }
     this.fadeItems(this.seen);
     // What the hands let go of as the hero fell: it flies, lands and lies, then sinks away with the body.
@@ -1246,7 +1359,6 @@ class HeroActor {
       if (mat.transparent !== transparent || mat.depthWrite !== depthWrite) {
         mat.transparent = transparent;
         mat.depthWrite = depthWrite;
-        mat.needsUpdate = true;
       }
     }
   }
@@ -1266,6 +1378,12 @@ class HeroActor {
     }
     this.setAuraMat?.dispose();
     this.setAuraMat = null;
+    if (this.mountVis) {
+      this.mountVis.group.removeFromParent();
+      for (const geo of this.mountVis.geos) geo.dispose();
+      for (const mat of this.mountVis.mats) mat.dispose();
+      this.mountVis = null;
+    }
   }
 }
 
@@ -1471,7 +1589,7 @@ export class Actors {
     const mine = session.me;
     const kept = new Set<HeroActor>();
     const made: Promise<void>[] = [];
-    if (this.own && this.own.seat !== mine) {
+    if (this.own && !this.own.matchesSeat(mine)) {
       this.own.dispose();
       this.own = null;
     }
@@ -1483,7 +1601,7 @@ export class Actors {
     }
     for (const seat of session.seats) {
       if (seat === mine) continue;
-      let actor = [...this.heroes.values()].find((a) => a.seat === seat);
+      let actor = [...this.heroes.values()].find((a) => a.matchesSeat(seat));
       if (!actor) {
         actor = new HeroActor(seat, seat.team === mine.team, this.light);
         scene.add(actor.group);

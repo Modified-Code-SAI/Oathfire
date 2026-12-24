@@ -49,7 +49,7 @@ describe('Skyfork', () => {
     const hidden = m.add('pyromancer', 1, COVER_X + 2, 0);
     m.ready();
     m.look(sha, foe);
-    m.run(1.2, [[sha, { buttons: BTN.FIRE }]]);
+    m.run(F.interval * 2 + 0.05, [[sha, { buttons: BTN.FIRE }]]);
     m.run(0.3);
     expect(m.count('fire')).toBe(3);
     expect(m.damageTo(foe, 'skyfork')).toBe(F.damage * 3);
@@ -67,7 +67,7 @@ describe('Wellspring Totem', () => {
     const farFriend = m.add('druid', 0, 0, -12);
     const foe = m.add('pyromancer', 1, 20, -20);
     m.ready();
-    m.sim.damage(friend, 2500, foe, 'test', friend.pos);
+    m.sim.damage(friend, 4000, foe, 'test', friend.pos);
     m.sim.damage(farFriend, 1500, foe, 'test', farFriend.pos);
     m.run(2);
     m.clear();
@@ -87,26 +87,27 @@ describe('Wellspring Totem', () => {
     expect(m.of('summonEnd')[0]!.reason).toBe('expired');
   });
 
-  it('holds three, which come back one at a time, each after the full wait', () => {
+  it('holds its charges, which come back one at a time, each after the full wait', () => {
     const m = new Match();
     const sha = m.add('shaman', 0, 0, 20);
     m.ready();
     m.look(sha, v3(0, 0, 10));
-    expect(sha.hero!.charges.alt).toBe(3);
-    for (let i = 0; i < 3; i++) {
+    expect(sha.hero!.charges.alt).toBe(W.charges);
+    for (let i = 0; i < W.charges; i++) {
       expect(sha.hero!.cooldown.alt).toBe(0);
       m.tap(sha, BTN.ALT);
       m.run(0.5);
     }
-    expect(m.summons('wellspringTotem').length).toBe(3);
+    expect(m.summons('wellspringTotem').length).toBe(W.charges);
     expect(sha.hero!.charges.alt).toBe(0);
     expect(sha.hero!.cooldown.alt).toBeGreaterThan(0);
-    // A fourth press has nothing to plant.
+    // An extra press has nothing to plant.
     m.tap(sha, BTN.ALT);
     m.run(0.5);
-    expect(m.of('summon').length).toBe(3);
+    expect(m.of('summon').length).toBe(W.charges);
     // The first comes back a full wait after the first was planted, and the next a full wait after that.
-    m.run(W.cooldown - 2 - 0.2);
+    const spent = W.charges * 0.5 + 0.5;
+    m.run(W.cooldown - spent - 0.2);
     expect(sha.hero!.charges.alt).toBe(0);
     m.run(0.4);
     expect(sha.hero!.charges.alt).toBe(1);
@@ -114,18 +115,16 @@ describe('Wellspring Totem', () => {
     m.run(W.cooldown - 0.6);
     expect(sha.hero!.charges.alt).toBe(1);
     m.run(0.6);
-    expect(sha.hero!.charges.alt).toBe(2);
-    m.run(W.cooldown);
-    expect(sha.hero!.charges.alt).toBe(3);
+    expect(sha.hero!.charges.alt).toBe(W.charges);
     expect(sha.hero!.recharge.alt).toBe(0);
-    // With all three in hand nothing is counting down, so the next one spent takes the full wait again.
+    // With all charges in hand nothing is counting down, so the next one spent takes the full wait again.
     m.run(5);
     m.tap(sha, BTN.ALT);
-    expect(sha.hero!.charges.alt).toBe(2);
+    expect(sha.hero!.charges.alt).toBe(W.charges - 1);
     m.run(W.cooldown - 0.5);
-    expect(sha.hero!.charges.alt).toBe(2);
+    expect(sha.hero!.charges.alt).toBe(W.charges - 1);
     m.run(0.6);
-    expect(sha.hero!.charges.alt).toBe(3);
+    expect(sha.hero!.charges.alt).toBe(W.charges);
   });
 
   it('heals the shaman who planted it half as much again as anyone else', () => {

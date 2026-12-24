@@ -9,6 +9,7 @@ import type { InputCmd } from '../types';
 import type { BotLevelId, RoomGame } from './arena';
 import type { CallId } from '../calls';
 import type { EmoteId } from '../emotes';
+import type { ItemId } from '../itemStore';
 import type { CardInfo } from '../card';
 import type { RaidEvent } from '../raid/types';
 import { ByteReader, type ByteWriter } from './wire';
@@ -228,7 +229,13 @@ export interface BoonPick {
   boon: string;
 }
 
-export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk | LevelAsk | SayAsk | BoonPick;
+/** From a seated player in spawn: purchase or upgrade an Item Store tactical item. */
+export interface BuyItemAsk {
+  t: 'buyItem';
+  item: ItemId;
+}
+
+export type ClientText = Hello | Pick | Bye | CallAsk | EmoteAsk | NextAsk | LevelAsk | SayAsk | BoonPick | BuyItemAsk;
 
 /** One of the ten places in a match. */
 export interface SeatInfo {

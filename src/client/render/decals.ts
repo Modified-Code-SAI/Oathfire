@@ -23,22 +23,22 @@ const KIND_INDEX: Readonly<Record<DecalKind, number>> = {
 };
 
 const DEFAULT_LIFE: Readonly<Record<DecalKind, number>> = {
-  scorch: 14,
-  frost: 10,
-  lightning: 9,
-  blight: 11,
-  consecrate: 10,
-  gouge: 12,
+  scorch: 4.5,
+  frost: 3.5,
+  lightning: 3.0,
+  blight: 3.8,
+  consecrate: 3.8,
+  gouge: 4.0,
 };
 
-/** Cooling/glow fade durations in seconds [min, max]; scorch embers glow and cool over 8–12 s. */
+/** Cooling/glow fade durations in seconds [min, max]; trimmed to prevent arena visual clutter. */
 const EMBER_RANGE: Readonly<Record<DecalKind, readonly [number, number]>> = {
-  scorch: [8, 12],
-  frost: [3.5, 5],
-  lightning: [1.8, 2.8],
-  blight: [4.5, 6.5],
-  consecrate: [5.5, 7.5],
-  gouge: [1.2, 2.0],
+  scorch: [2.2, 3.6],
+  frost: [1.5, 2.4],
+  lightning: [1.0, 1.8],
+  blight: [1.8, 2.8],
+  consecrate: [2.0, 3.0],
+  gouge: [0.8, 1.4],
 };
 
 /** Pre-allocated slot ceiling covering lowest (0) through ultra (64) without GPU buffer reallocation. */

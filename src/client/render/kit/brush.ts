@@ -622,7 +622,7 @@ export class Brush {
       if (icy) piece.rotation.set(-Math.sin(a) * 0.45, fx.rand(0, 6), Math.cos(a) * 0.45);
       else if (ribs) piece.rotation.set(0, -a, 0);
       else if (!bars) piece.rotation.set(0, -a + Math.PI, 0);
-      piece.castShadow = !bars;
+      piece.castShadow = false;
       pieces.push(piece);
     }
     // For Arresting Light, add a glowing radiant binding ring circling the captive's waist.

@@ -28,6 +28,9 @@ import { isServerDecided } from '../../sim/net/events';
 import { OWN_ID_SPAN, nextIdOf, ownIdBase, setNextId, stepOnly } from '../../sim/net/internals';
 import { OBJECTIVE_LIST, readObjective } from '../../sim/net/objective';
 import { KEPT_ON_RESTORE, matchesSent } from '../../sim/net/policy';
+
+/** Top-level keys ignored when checking prediction agreement (server-authoritative economy ticks never force movement rollbacks). */
+const IGNORED_ON_AGREE: ReadonlySet<string> = new Set([...KEPT_ON_RESTORE, 'credits']);
 import { GAP_MAX } from '../../sim/net/protocol';
 import {
   type Plain,
@@ -332,6 +335,7 @@ export class Predictor {
     this.base = ownIdBase(this.me.id);
     setNextId(this.sim, this.base + word.ids);
     restoreState(this.me as unknown as Plain, server, KEPT_ON_RESTORE);
+    this.sim.refreshUnitItems(this.me);
     this.me.prevPos = { ...this.me.pos };
     this.sim.tick = word.tick;
     this.confirmed = word.tick;
@@ -732,6 +736,8 @@ export class Predictor {
 
     const frame = this.frames.get(tick);
     if (frame && !missed && this.agrees(frame, word)) {
+      // Sync server-authoritative economy credits cleanly without triggering a movement rollback.
+      if (typeof word.hero.credits === 'number') this.me.credits = word.hero.credits;
       this.standGround(word, false);
       return late.length > 0 ? { ...NOTHING, late } : NOTHING;
     }
@@ -739,6 +745,7 @@ export class Predictor {
     const before = { ...this.me.pos };
     const wasAlive = this.me.alive;
     restoreState(me, word.hero, KEPT_ON_RESTORE);
+    this.sim.refreshUnitItems(this.me);
     if (frame) restoreCounters(this.sim, frame.counters);
     this.sim.tick = tick;
     setNextId(this.sim, this.base + word.ids);
@@ -798,7 +805,7 @@ export class Predictor {
 
   /** True if the server's word matches what was predicted for the same tick. */
   private agrees(frame: Frame, word: ServerWord): boolean {
-    if (!statesEqual(frame.state, word.hero, TOLERANCE, KEPT_ON_RESTORE)) return false;
+    if (!statesEqual(frame.state, word.hero, TOLERANCE, IGNORED_ON_AGREE)) return false;
     if (frame.ids !== word.ids) return false;
     for (const name of this.namesWith(word)) {
       const mine = frame.lists[name];

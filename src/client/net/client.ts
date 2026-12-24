@@ -3,6 +3,7 @@
 // it to the screen.
 
 import { type BoonId, isBoonId } from '../../sim/boons';
+import { type ItemId, isItemId } from '../../sim/itemStore';
 import { BODY, type Body, DT, TICK_RATE } from '../../sim/data';
 import type { MapDef } from '../../sim/map';
 import type { ObjectiveEvent, RaidEvent } from '../../sim/modes';
@@ -16,6 +17,7 @@ import type { CardInfo } from '../../sim/card';
 import {
   type BoonOffer,
   type BoonPick,
+  type BuyItemAsk,
   type CallAsk,
   type CallHeard,
   type EmoteAsk,
@@ -761,6 +763,15 @@ export class NetClient {
     const json = JSON.stringify(text);
     this.bytesOut += json.length;
     this.boonOfferState = null;
+    this.link.send(json);
+  }
+
+  /** Requests an Item Store purchase from the authoritative match server (`BuyItemAsk`). */
+  sendBuyItem(item: ItemId): void {
+    if (this.closed || !this.ready || !isItemId(item)) return;
+    const text: BuyItemAsk = { t: 'buyItem', item };
+    const json = JSON.stringify(text);
+    this.bytesOut += json.length;
     this.link.send(json);
   }
 

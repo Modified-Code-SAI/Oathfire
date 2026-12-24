@@ -47,8 +47,7 @@ describe('Noonstar', () => {
 
   it('is thrown, where her hammer is called down, and less often', () => {
     const { m, me } = duel({ primary: 1 }, 10);
-    m.run(1.8, [[me, { buttons: BTN.FIRE }]]);
-    // Thrown at 0, 0.85 and 1.7 seconds.
+    m.run(N.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.count('fire')).toBe(3);
     expect(m.count('strikeCall')).toBe(0);
     expect(N.interval).toBeGreaterThan(T.sunhammer.interval * 2);
@@ -78,8 +77,7 @@ describe('Tolling Mace', () => {
 
   it('swings at its own rhythm', () => {
     const { m, me, foe } = duel({ primary: 2 }, 2.5);
-    m.run(1.2, [[me, { buttons: BTN.FIRE }]]);
-    // Swings at 0, 0.55 and 1.1 seconds.
+    m.run(M.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     expect(m.damageTo(foe, 'tollingMace')).toBe(M.damage * 3);
   });
 });

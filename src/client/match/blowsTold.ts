@@ -83,8 +83,7 @@ export class BlowsTold {
   watchAssists(): void {
     const { session } = this.now;
     if (session.me.assists > this.assistsTold && this.lastFoeDown) {
-      this.host.hud.assist(this.lastFoeDown);
-      this.host.impactHud.eliminate?.(this.lastFoeDown, { assist: true });
+      this.host.impactHud.eliminate?.(this.lastFoeDown, { assist: true, credits: 150 });
     }
     this.assistsTold = session.me.assists;
   }
@@ -247,7 +246,10 @@ export class BlowsTold {
       if (fallen.team !== team) this.lastFoeDown = fallen.name;
       if (ult) hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me, { ult: true });
       else hud.feed(by && by !== fallen ? named(by) : null, named(fallen), felled ?? null, by === session.me || fallen === session.me);
-      if (by === session.me && fallen !== session.me) hud.kill(fallen.name);
+      if (by === session.me && fallen !== session.me) {
+        hud.kill(fallen.name);
+        this.host.impactHud.eliminate?.(fallen.name, { ult, credits: 300 });
+      }
       if (fallen === session.me) {
         hud.setFallen(this.host.backIn());
         const harm = recapOf(this.blowsTaken, sim.tick / TICK_RATE).flatMap((r) => {

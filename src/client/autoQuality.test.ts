@@ -36,9 +36,9 @@ describe('the picture qualities', () => {
 
   it('leave Low, Medium and High drawing as they always have, and define Ultra showcase profile', () => {
     expect(QUALITY.low).toEqual({ pixelRatioCap: 1, msaa: 0, shadowMap: 1024, bloom: false, grass: 0.4, spellLights: 0, decals: 0, particles: 0.65, ultraPost: false });
-    expect(QUALITY.medium).toEqual({ pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7, spellLights: 2, decals: 16, particles: 0.85, ultraPost: false });
-    expect(QUALITY.high).toEqual({ pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1, spellLights: 4, decals: 32, particles: 1.0, ultraPost: false });
-    expect(QUALITY.ultra).toEqual({ pixelRatioCap: 2.0, msaa: 4, shadowMap: 4096, bloom: true, grass: 1.25, spellLights: 8, decals: 64, particles: 1.4, ultraPost: true });
+    expect(QUALITY.medium).toEqual({ pixelRatioCap: 1.25, msaa: 2, shadowMap: 2048, bloom: true, grass: 0.7, spellLights: 2, decals: 12, particles: 0.85, ultraPost: false });
+    expect(QUALITY.high).toEqual({ pixelRatioCap: 1.75, msaa: 4, shadowMap: 4096, bloom: true, grass: 1, spellLights: 4, decals: 18, particles: 1.0, ultraPost: false });
+    expect(QUALITY.ultra).toEqual({ pixelRatioCap: 2.0, msaa: 4, shadowMap: 4096, bloom: true, grass: 1.25, spellLights: 4, decals: 24, particles: 1.25, ultraPost: true });
   });
 
   it('draw half the dots of Low on Lowest, and no fewer than half', () => {

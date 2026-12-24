@@ -240,7 +240,7 @@ const castEmberstep = (sim: Sim, u: Unit): void => {
   // whatever floor lies under her path.
   const legs = path.slice(1).map((to, i) => Math.hypot(to.x - path[i]!.x, to.y - path[i]!.y, to.z - path[i]!.z));
   const gone = legs.reduce((a, b) => a + b, 0);
-  const patches = Math.max(1, Math.round(gone / E.trailStep));
+  const patches = Math.min(5, Math.max(1, Math.round(gone / E.trailStep)));
   for (let i = 0, leg = 0, before = 0; i <= patches; i++) {
     const at = (gone * i) / patches;
     while (leg < legs.length - 1 && before + legs[leg]! < at) before += legs[leg++]!;
@@ -493,7 +493,19 @@ export const pyromancer: HeroLogic = {
       if (hitBarrier) return;
       const lifted = addScaled(at, normal, 0.15);
       const floor = sim.collision.raycast(lifted, v3(0, -1, 0), L.dropReach);
-      if (floor) sim.addZone(owner, 'cinderPatch', v3(lifted.x, lifted.y - floor.distance, lifted.z), L.patchRadius, L.patchDuration, L.burnInterval);
+      if (floor) {
+        // Cap active cinder patches per Pyromancer to 2 to prevent ground visual clutter.
+        const owned = sim.zones.filter((z) => z.owner === owner.id && z.kind === 'cinderPatch');
+        while (owned.length >= 2) {
+          const oldest = owned.shift()!;
+          const idx = sim.zones.indexOf(oldest);
+          if (idx >= 0) {
+            sim.zones.splice(idx, 1);
+            sim.events.push({ type: 'zoneEnd', zone: oldest.id, kind: oldest.kind });
+          }
+        }
+        sim.addZone(owner, 'cinderPatch', v3(lifted.x, lifted.y - floor.distance, lifted.z), L.patchRadius, L.patchDuration, L.burnInterval);
+      }
       return;
     }
 

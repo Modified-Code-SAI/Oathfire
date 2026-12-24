@@ -217,28 +217,29 @@ describe('3D hero stage inertia, ability flourishes and light hygiene', () => {
   });
 });
 
-describe('Left-Blade quick navigation, Raid cards, Codex trigger, and accessibility settings', () => {
-  it('registers raid, raidPvPvE, and crucible cards cleanly with in-engine crucible photography', () => {
-    expect(GAME_CARDS.raid.name).toBe('Siege of the Ashen Crown');
+describe('High-Fantasy Realm 4-Hub navigation, Play tracks, legacy Raid cards, and accessibility settings', () => {
+  it('keeps raid, raidPvPvE, and crucible cards registered on disk with in-engine crucible photography', () => {
+    expect(GAME_CARDS.raid.name).toBe('Boss Siege');
     expect(GAME_CARDS.raidPvPvE.name).toContain('Crownfall');
     const crucible = MAP_CARDS.find((m) => m.id === 'crucible');
     expect(crucible).toBeDefined();
     expect(crucible!.name).toBe('The Ashen Crucible');
     expect(mapPicture('crucible')).toMatch(/assets\/maps\/crucible\.webp$/);
-    expect(whereText('raid', 'crucible')).toBe('Siege of the Ashen Crown · The Ashen Crucible');
-    expect(whereText('raidPvPvE', 'crucible')).toBe('Crownfall (3v3vBoss) · The Ashen Crucible');
+    expect(whereText('raid', 'crucible')).toBe('Boss Siege · The Ashen Crucible');
+    expect(whereText('raidPvPvE', 'crucible')).toBe('Crownfall · The Ashen Crucible');
   });
 
-  it('includes 1-click Left-Blade navigation, Raid variant selectors, Codex trigger, and 4 accessibility toggles', () => {
+  it('includes 4-Hub Paladins navigation, clear Multiplayer vs Single Player tracks, 4-tab Settings, and 4 accessibility toggles', () => {
     const html = menuMarkup();
-    for (const blade of ['pvp5v5', 'raid', 'gauntlet', 'private', 'heroes', 'codex', 'settings']) {
-      expect(html, blade).toContain(`data-blade="${blade}"`);
+    for (const tab of ['play', 'heroes', 'career', 'settings']) {
+      expect(html, tab).toContain(`data-page="${tab}"`);
     }
-    expect(html).toContain('data-codex-open="true"');
-    expect(html).toContain('data-raid-variant="raid"');
-    expect(html).toContain('data-raid-variant="raidPvPvE"');
-    expect(html).toContain('BOONS');
-
+    for (const track of ['mp-quick', 'mp-custom', 'sp-bots', 'sp-training']) {
+      expect(html, track).toContain(`data-track="${track}"`);
+    }
+    for (const stab of ['controls', 'graphics', 'audio', 'interface']) {
+      expect(SETTINGS_MARKUP, stab).toContain(`data-stab-btn="${stab}"`);
+    }
     for (const key of ['fogRelief', 'reducedMotion', 'shapeMarkers', 'touchAimAssist']) {
       expect(SETTINGS_MARKUP, key).toContain(`data-set="${key}"`);
     }

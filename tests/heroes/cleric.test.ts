@@ -31,7 +31,7 @@ describe('Rebuke', () => {
     const foe = m.add('warrior', 1, 0, 0);
     m.ready();
     m.look(cle, foe);
-    m.run(1, [[cle, { buttons: BTN.FIRE }]]);
+    m.run(C.rebuke.interval * 2 + 0.05, [[cle, { buttons: BTN.FIRE }]]);
     m.run(0.3);
     expect(m.count('fire')).toBe(3);
     expect(m.damageTo(foe, 'rebuke')).toBe(C.rebuke.damage * 3);
@@ -51,6 +51,7 @@ describe('Mending Light', () => {
 
   it('held down, heals again each time it is ready', () => {
     const { m, cle, friend } = ward();
+    friend.hp = 100;
     m.run(M.cooldown * 2 + 0.2, [[cle, { buttons: BTN.ALT }]]);
     expect(m.healingTo(friend, 'mendingLight')).toBe(M.heal * 3);
   });

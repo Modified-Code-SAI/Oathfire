@@ -286,7 +286,7 @@ export class Zones {
       stem.userData.h = fx.rand(0.35, 0.8);
       stem.userData.w = fx.rand(0.5, 0.9);
       stem.scale.set(stem.userData.w, 0.001, stem.userData.w);
-      stem.castShadow = true;
+      stem.castShadow = false;
       stems.push(stem);
       fx.scene.add(stem);
     }
@@ -309,7 +309,7 @@ export class Zones {
       spike.userData.h = fx.rand(0.95, 1.35);
       spike.userData.w = spike.userData.h;
       spike.scale.setScalar(0.001);
-      spike.castShadow = true;
+      spike.castShadow = false;
       spikes.push(spike);
       fx.scene.add(spike);
     }
@@ -363,6 +363,9 @@ export class Zones {
     const me = this.b.host.me();
     for (const [id, zone] of this.zones) {
       zone.age += dt;
+      const live = sim.zones.find((z) => z.id === id);
+      // Reconcile against sim.zones so dropped/missed zoneEnd events never leave phantom zones lingering on the map.
+      if (zone.ending < 0 && !live) zone.ending = 0;
       let fade = 1;
       if (zone.ending >= 0) {
         zone.ending += dt;
@@ -372,18 +375,15 @@ export class Zones {
           continue;
         }
       }
-      if (CARRIED.has(zone.kind) && zone.ending < 0) {
-        const live = sim.zones.find((z) => z.id === id);
-        if (live) {
-          zone.pos.set(live.pos.x, live.pos.y, live.pos.z);
-          if (zone.pos.distanceToSquared(zone.laid) > 1) {
-            zone.fill.drape(zone.pos, zone.radius, this.b.level, 0.06);
-            zone.sigil?.like(zone.fill);
-            zone.laid.copy(zone.pos);
-          } else {
-            zone.fill.mesh.position.copy(zone.pos);
-            if (zone.sigil) zone.sigil.mesh.position.copy(zone.pos);
-          }
+      if (CARRIED.has(zone.kind) && zone.ending < 0 && live) {
+        zone.pos.set(live.pos.x, live.pos.y, live.pos.z);
+        if (zone.pos.distanceToSquared(zone.laid) > 1.5) {
+          zone.fill.drape(zone.pos, zone.radius, this.b.level, 0.06);
+          zone.sigil?.like(zone.fill);
+          zone.laid.copy(zone.pos);
+        } else {
+          zone.fill.mesh.position.copy(zone.pos);
+          if (zone.sigil) zone.sigil.mesh.position.copy(zone.pos);
         }
       }
       const grow = Math.min(1, zone.age / 0.25);

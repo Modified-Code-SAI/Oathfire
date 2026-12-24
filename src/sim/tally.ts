@@ -4,6 +4,7 @@
 // so the board reads the same in both. Work done by a summoned unit counts for the hero who summoned it.
 
 import { DRAUGHT_ABILITY, TICK_RATE } from './data';
+import { OOC_REGEN } from './oocRegen';
 import type { SimEvent } from './types';
 
 /** What one hero has done in the match being played. */
@@ -59,6 +60,7 @@ export interface Counted extends Tally {
 export interface Fall<S> {
   fallen: S;
   by: S | undefined;
+  assisted?: readonly S[];
 }
 
 /** Keeps every hero's tally from the rules' events, tick by tick. */
@@ -99,8 +101,8 @@ export class Scorekeeper<S extends Counted> {
           break;
         }
         case 'heal': {
-          // A draught off the map is nobody's healing.
-          if (ev.ability === DRAUGHT_ABILITY) break;
+          // A draught off the map or passive Out-of-Combat regen is nobody's healing stat.
+          if (ev.ability === DRAUGHT_ABILITY || ev.ability === OOC_REGEN.ability) break;
           const target = this.seatOf(ev.target);
           const by = this.creditTo(ev.source);
           if (target && by && by.team === target.team) {
@@ -135,7 +137,7 @@ export class Scorekeeper<S extends Counted> {
           for (const who of assisted) who.assists++;
           this.hurt.delete(fallen);
           this.helped.delete(fallen);
-          falls.push({ fallen, by });
+          falls.push({ fallen, by, assisted: [...assisted] });
           break;
         }
         default:

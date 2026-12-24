@@ -229,7 +229,7 @@ export class TemplarFx implements HeroFx {
     // It starts slowly and comes down hard. The head is half its own height above the mark when it lands.
     hammer.group.position.set(hammer.to.x, hammer.to.y + 0.42 + HAMMER_FALL * (1 - t * t), hammer.to.z);
     hammer.shaft.position.set(hammer.to.x, ground, hammer.to.z);
-    if (hammer.drapedAt.distanceToSquared(hammer.shaft.position) > 0.04) {
+    if (hammer.drapedAt.distanceToSquared(hammer.shaft.position) > 0.45) {
       hammer.drapedAt.copy(hammer.shaft.position);
       hammer.ring.drape(hammer.shaft.position, 1.2, this.b.level, 0.06);
       hammer.sweep?.like(hammer.ring);
@@ -291,7 +291,7 @@ export class TemplarFx implements HeroFx {
     this.b.sparks(mid, UP, SUN, hit ? 22 : 12, 9, 0.16, 7);
     this.b.shock(hit ? 0.45 : 0.25, at);
     if (!hit) this.b.puff(at, DUST, DUST_END, 3, [0.3, 0.9], 0.4, 1);
-    fx.decal('consecrate', at, UP, hit ? 1.65 : 1.15, 9);
+    fx.decal('consecrate', at, UP, hit ? 1.65 : 1.15, 3.5);
     fx.flashLight(mid, SUN.light, hit ? 40 : 22, 0.24);
   }
 

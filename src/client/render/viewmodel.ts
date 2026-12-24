@@ -284,7 +284,6 @@ export class ViewModel {
         if (!mat.isMeshStandardMaterial || this.veiledMats.some((kept) => kept.mat === mat)) return;
         this.veiledMats.push({ mat, color: mat.color.clone(), emissive: mat.emissive.clone(), glow: mat.emissiveIntensity });
         mat.transparent = true;
-        mat.needsUpdate = true;
       });
     }
     this.veil = veil;
@@ -319,7 +318,6 @@ export class ViewModel {
         if (!mat?.isMeshStandardMaterial || this.shieldMats.some((kept) => kept.mat === mat)) return;
         this.shieldMats.push({ mat, emissive: mat.emissive.clone(), transparent: mat.transparent });
         mat.transparent = true;
-        mat.needsUpdate = true;
       });
     }
     const flash = this.shieldFlash * this.shieldFlash;
@@ -335,7 +333,6 @@ export class ViewModel {
       kept.mat.opacity = 1;
       kept.mat.transparent = kept.transparent;
       kept.mat.emissive.copy(kept.emissive);
-      kept.mat.needsUpdate = true;
     }
     this.shieldMats = [];
   }
@@ -348,7 +345,6 @@ export class ViewModel {
       kept.mat.color.copy(kept.color);
       kept.mat.emissive.copy(kept.emissive);
       kept.mat.emissiveIntensity = kept.glow;
-      kept.mat.needsUpdate = true;
     }
     this.veiledMats = [];
     this.veil = 0;

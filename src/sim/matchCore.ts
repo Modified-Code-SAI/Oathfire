@@ -9,6 +9,12 @@
 // for another, the heroes picked for a team, and what the bots are told.
 
 import { type BoonId, isBoonId } from './boons';
+import {
+  ITEM_STORE,
+  type ItemId,
+  type PurchaseResult,
+  pickBotItemPurchase,
+} from './itemStore';
 import type { BotWorld } from './bots/brain';
 import type { BotLevel } from './bots/levels';
 import { type BotObjective, botObjective } from './bots/objective';
@@ -95,6 +101,10 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
   private answers: Array<{ seat: S; at: number }> = [];
   /** Tracks which seat indices have already had their Raid Boon applied to `sim`. */
   private readonly appliedRaidBoons = new Set<number>();
+  /** Per-seat cumulative role output chunks already rewarded with Credits. */
+  private readonly roleCreditSteps = new Map<number, number>();
+  /** Per-seat current kill streak for streak Credit bonuses. */
+  private readonly killStreaks = new Map<number, number>();
 
   constructor(
     readonly sim: W,
@@ -133,11 +143,104 @@ export class MatchCore<S extends CoreSeat, W extends Sim = Sim> {
    * The seat keeps its tally. `slot` is the seat's place among its team's starting places.
    */
   protected rehero(seat: S, slot: number, hero: HeroId, body: Body, build: Partial<Build> | null | undefined): void {
-    this.retire(seat.unit);
+    const prevUnit = seat.unit;
+    const keptCredits = prevUnit.credits;
+    const keptItems = prevUnit.items ? { ...prevUnit.items } : {};
+    this.sim.clearUnitCaches(prevUnit.id);
+    this.retire(prevUnit);
     seat.unit = this.sim.addHero(hero, seat.team, slot, { body, build });
+    if (keptCredits !== undefined) seat.unit.credits = keptCredits;
+    seat.unit.items = keptItems;
+    this.sim.refreshUnitItems(seat.unit);
     seat.hero = hero;
     seat.body = body;
     this.byUnit.set(seat.unit.id, seat);
+  }
+
+  /** True when `seat` can purchase items from the Spawn Item Store right now (at gate, dead/respawning, or free practice). */
+  canShop(seat: S, free = false): boolean {
+    if (free || this.winner !== null) return true;
+    return !seat.unit.alive || atGate(this.map, seat.unit);
+  }
+
+  /** Purchases or upgrades an Item Store item for `seat` when allowed in spawn. */
+  buyItemFor(seat: S, itemId: ItemId, free = false): PurchaseResult {
+    if (!this.canShop(seat, free)) return { ok: false, reason: 'insufficient_credits', cost: 0, newTier: seat.unit.items?.[itemId] ?? 0 };
+    return this.sim.buyItem(seat.unit, itemId);
+  }
+
+  /**
+   * Advances Paladins-style match economy: passive Credit trickle, elimination/assist/streak payouts,
+   * objective capture/push payouts, role contribution bonuses, Vanguard Surge assist heals, and
+   * role-smart AI bot shopping when bots are inside spawn.
+   */
+  protected stepEconomy(falls: readonly Fall<S>[], botsFilter?: (seat: S) => boolean): void {
+    if (this.winner !== null) return;
+    const tick = this.sim.tick;
+
+    // 1. Elimination & assist Credits + Vanguard Surge assist heal
+    for (const f of falls) {
+      this.killStreaks.set(f.fallen.index, 0);
+      if (f.by && f.by !== f.fallen && f.by.team !== f.fallen.team) {
+        const streak = (this.killStreaks.get(f.by.index) ?? 0) + 1;
+        this.killStreaks.set(f.by.index, streak);
+        const bonus = Math.min(5, Math.max(0, streak - 1)) * ITEM_STORE.streakBonusPerStep;
+        this.sim.awardCredits(f.by.unit, ITEM_STORE.elimCredits + bonus);
+      }
+      for (const helper of f.assisted ?? []) {
+        if (helper === f.by || helper === f.fallen || helper.team === f.fallen.team) continue;
+        this.sim.awardCredits(helper.unit, ITEM_STORE.assistCredits);
+        const assistHeal = this.sim.getItemMods(helper.unit).killHeal;
+        if (assistHeal > 0 && helper.unit.alive) this.sim.heal(helper.unit, assistHeal, helper.unit, 'vanguardSurge');
+      }
+    }
+
+    // 2. Passive trickle (+1 Cr/s) + role contribution chunks
+    if (tick % TICK_RATE === 0) {
+      for (const seat of this.seats) {
+        if (!seat.unit.hero || seat.unit.removed) continue;
+        this.sim.awardCredits(seat.unit, ITEM_STORE.passivePerSecond);
+        const totalWork = seat.damage + seat.healing + seat.shielded;
+        const steps = Math.floor(totalWork / ITEM_STORE.roleChunk);
+        const prev = this.roleCreditSteps.get(seat.index) ?? 0;
+        if (steps > prev) {
+          this.roleCreditSteps.set(seat.index, steps);
+          this.sim.awardCredits(seat.unit, (steps - prev) * ITEM_STORE.roleBonusCredits);
+        }
+      }
+    }
+
+    // 3. Objective presence Credits (+40 Cr every 2s standing on active shrine/ring/cart)
+    if (this.rules && tick % (TICK_RATE * 2) === 0) {
+      const view = this.rules.view;
+      const anchor = view.cart ? view.cart.pos : view.ring ? view.ring.pos : null;
+      const reach = view.cart ? 5.0 : view.ring ? view.ring.radius + 0.5 : 0;
+      if (anchor && reach > 0) {
+        for (const seat of this.seats) {
+          const u = seat.unit;
+          if (!u.hero || !u.alive || u.removed) continue;
+          if (Math.hypot(u.pos.x - anchor.x, u.pos.z - anchor.z) <= reach) {
+            this.sim.awardCredits(u, ITEM_STORE.objectivePulseCredits);
+          }
+        }
+      }
+    }
+
+    // 4. Role-smart Bot auto-shopping while in spawn
+    if (botsFilter && tick % TICK_RATE === 30) {
+      for (const seat of this.seats) {
+        if (!botsFilter(seat) || !seat.unit.hero || seat.unit.removed) continue;
+        if (!this.canShop(seat, false)) continue;
+        const role = HERO_DATA[seat.hero].role;
+        let pick = pickBotItemPurchase(role, seat.unit.credits ?? 0, seat.unit.items);
+        let guard = 0;
+        while (pick && guard++ < 4) {
+          const res = this.sim.buyItem(seat.unit, pick);
+          if (!res.ok) break;
+          pick = pickBotItemPurchase(role, seat.unit.credits ?? 0, seat.unit.items);
+        }
+      }
+    }
   }
 
   /**

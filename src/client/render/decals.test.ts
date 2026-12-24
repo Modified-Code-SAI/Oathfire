@@ -117,25 +117,25 @@ describe('persistent battle decals', () => {
     decals.dispose();
   });
 
-  it('cools glowing scorch embers monotonically over 8–12 s while keeping soot visible', () => {
+  it('cools glowing scorch embers monotonically over 2.2–3.6 s while keeping soot visible', () => {
     const scene = new THREE.Group();
     const decals = new Decals(scene, flatGround, 16);
     decals.spawn('scorch', { x: 0, y: 0, z: 0 }, UP, 1.8);
     expect(readDecalAttr(decals, 0)[2]).toBe(1);
 
-    decals.update(4);
-    const heatAt4 = readDecalAttr(decals, 0)[2];
-    expect(heatAt4).toBeGreaterThan(0.4);
-    expect(heatAt4).toBeLessThan(0.7);
+    decals.update(1.2);
+    const heatAt12 = readDecalAttr(decals, 0)[2];
+    expect(heatAt12).toBeGreaterThan(0.4);
+    expect(heatAt12).toBeLessThan(0.75);
 
-    decals.update(4); // t = 8 s
-    const heatAt8 = readDecalAttr(decals, 0)[2];
-    expect(heatAt8).toBeLessThan(heatAt4);
+    decals.update(1.2); // t = 2.4 s
+    const heatAt24 = readDecalAttr(decals, 0)[2];
+    expect(heatAt24).toBeLessThan(heatAt12);
 
-    decals.update(4); // t = 12 s (max scorch ember cooling range)
-    const [, alphaAt12, heatAt12] = readDecalAttr(decals, 0);
-    expect(heatAt12).toBe(0);
-    expect(alphaAt12).toBeGreaterThan(0);
+    decals.update(1.4); // t = 3.8 s (past max scorch ember cooling range, soot still visible under 4.5 s life)
+    const [, alphaAt38, heatAt38] = readDecalAttr(decals, 0);
+    expect(heatAt38).toBe(0);
+    expect(alphaAt38).toBeGreaterThan(0);
     expect(decals.activeCount).toBe(1);
     decals.dispose();
   });

@@ -28,9 +28,8 @@ describe('Twin Hatchets', () => {
 
   it('throws light hatchets one after the other, each hitting less hard than the axe', () => {
     const { m, me, foe } = duel({ primary: 2 }, 8);
-    m.run(1, [[me, { buttons: BTN.FIRE }]]);
+    m.run(T.interval * 3 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     m.run(0.4);
-    // Throws at 0, 0.3, 0.6 and 0.9 seconds.
     expect(m.of('fire').map((e) => e.ability)).toEqual(['hatchet', 'hatchet', 'hatchet', 'hatchet']);
     expect(m.damageTo(foe, 'twinHatchets')).toBe(T.damage * 4);
     expect(T.damage).toBeLessThan(W.hurledAxe.damage / 2);

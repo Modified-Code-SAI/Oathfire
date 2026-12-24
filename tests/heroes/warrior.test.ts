@@ -28,7 +28,7 @@ describe('Hurled Axe', () => {
     const foe = m.add('templar', 1, 0, 0);
     m.ready();
     m.look(war, foe);
-    m.run(2.15, [[war, { buttons: BTN.FIRE }]]);
+    m.run(W.hurledAxe.interval * 3 + 0.05, [[war, { buttons: BTN.FIRE }]]);
     m.run(0.4);
     expect(m.of('fire').filter((e) => e.ability === 'hurledAxe').length).toBe(4);
     expect(m.damageTo(foe, 'hurledAxe')).toBe(W.hurledAxe.damage * 4);
@@ -187,7 +187,7 @@ describe('Bull Rush', () => {
   it('hits the first enemy in the way, throws them back, and stops there', () => {
     const { m, war, foe } = duel(7);
     m.tap(war, BTN.F);
-    m.run(0.25);
+    m.run(0.4);
     expect(m.damageTo(foe, 'bullRush')).toBe(W.bullRush.damage);
     expect(m.count('knock')).toBe(1);
     expect(war.hero!.dash).toBe(null);

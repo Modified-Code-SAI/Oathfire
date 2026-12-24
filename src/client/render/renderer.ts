@@ -24,8 +24,8 @@ import { SUN_DIR } from './yard';
 
 export type RendererPhaseMood = 'base' | PhasePresetName;
 
-/** Desktop Ultra shadow map resolution target (clamped to WebGL `MAX_TEXTURE_SIZE`). */
-export const ULTRA_SHADOW_MAP_SIZE = 8192;
+/** Desktop Ultra shadow map resolution target (matches QUALITY.ultra.shadowMap to avoid 8192->4096 reallocation thrash). */
+export const ULTRA_SHADOW_MAP_SIZE = 4096;
 /** Dynamic DPR resolution scale bounds for lower quality tiers & tablets. */
 export const DYNAMIC_DPR_BOUNDS = { min: 0.65, max: 1.0 } as const;
 /** Flash softening factors applied when Reduced Motion accessibility mode is active. */
@@ -247,11 +247,14 @@ export const FinalShader = {
       #if ULTRA_POST
         float rawAo = texture2D(tAo, sampleUv).r;
         float ao = (isnan(rawAo) || isinf(rawAo)) ? 1.0 : clamp(rawAo, 0.0, 1.0);
-        col *= mix(1.0, ao, aoStrength);
+        // Protect bright emissive spells, beams, and glows from dark Contact AO smudging.
+        float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        float aoMask = 1.0 - smoothstep(0.42, 1.05, luma);
+        col *= mix(1.0, ao, aoStrength * aoMask);
       #endif
       #if VIEW_COMP
         if (viewMix > 0.5) {
-          vec4 vcol = texture2D(tView, uv);
+          vec4 vcol = texture2D(tView, sampleUv);
           float va = (isnan(vcol.a) || isinf(vcol.a)) ? 0.0 : clamp(vcol.a, 0.0, 1.0);
           col = col * (1.0 - va) + sanitizeHdr(vcol.rgb);
         }
@@ -421,6 +424,7 @@ export class GameRenderer {
   private phaseName: RendererPhaseMood = 'base';
   private phaseBlend = 0;
   private fogRelief = false;
+  private lastPhaseMoodSig = '';
   private reducedMotion = false;
   private dynamicDprScale = 1;
   private shockAmount = 0;
@@ -518,13 +522,8 @@ export class GameRenderer {
       targetOpts.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     }
     this.target = new THREE.WebGLRenderTarget(w, h, targetOpts);
-    this.viewTarget = ultra
-      ? new THREE.WebGLRenderTarget(w, h, {
-          type: THREE.HalfFloatType,
-          samples: this.profile.msaa,
-          resolveDepthBuffer: false,
-        })
-      : null;
+    // Lazily allocated on Ultra only when first-person hands are actually visible (saves full-res MSAA target in OTS).
+    this.viewTarget = null;
     this.glow = this.profile.bloom ? new Glow(new THREE.Vector2(w, h), 0.42, 0.55, 1.15) : null;
     this.rays = this.profile.bloom ? new SunRays(w, h) : null;
     this.ssao = ultra ? new ContactAO(w, h) : null;
@@ -565,6 +564,7 @@ export class GameRenderer {
   /** Sets the base arena mood (haze, exposure, colour grade), preserving active phase / Fog Relief state. */
   setMood(mood: Mood): void {
     this.baseMood = mood;
+    this.lastPhaseMoodSig = '';
     if (this.phaseName === 'base' && !this.fogRelief) {
       this.mood = mood;
       this.scene.fog = new THREE.FogExp2(mood.fogColor, mood.fogDensity);
@@ -582,9 +582,14 @@ export class GameRenderer {
    * density and raises the ambient floor & hero darks lift for crisp visibility.
    */
   setPhaseMood(phase: RendererPhaseMood, blend: number, fogRelief: boolean): Mood {
+    const safeBlend = Number.isFinite(blend) ? Math.max(0, Math.min(1, blend)) : 0;
+    const safeRelief = Boolean(fogRelief);
+    const sig = `${phase}|${Math.round(safeBlend * 200)}|${safeRelief ? 1 : 0}`;
+    if (sig === this.lastPhaseMoodSig) return this.mood;
+    this.lastPhaseMoodSig = sig;
     this.phaseName = phase;
-    this.phaseBlend = Number.isFinite(blend) ? Math.max(0, Math.min(1, blend)) : 0;
-    this.fogRelief = Boolean(fogRelief);
+    this.phaseBlend = safeBlend;
+    this.fogRelief = safeRelief;
     const effective = blendMood(
       this.baseMood,
       this.phaseName === 'base' ? null : this.phaseName,
@@ -775,7 +780,14 @@ export class GameRenderer {
       // Three.js 0.187.0 MSAA resolve hazard: resolve `this.target` color + depth immediately by switching to
       // ContactAO without calling clearDepth() or returning to `this.target`.
       u.tAo!.value = this.ssao.render(r, this.target.depthTexture, this.camera);
-      if (this.viewTarget && hasVisibleRenderable(this.viewScene)) {
+      if (hasVisibleRenderable(this.viewScene)) {
+        if (!this.viewTarget) {
+          this.viewTarget = new THREE.WebGLRenderTarget(this.target.width, this.target.height, {
+            type: THREE.HalfFloatType,
+            samples: this.profile.msaa,
+            resolveDepthBuffer: false,
+          });
+        }
         r.getClearColor(this.oldClear);
         const oldAlpha = r.getClearAlpha();
         r.setRenderTarget(this.viewTarget);

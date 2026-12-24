@@ -106,7 +106,7 @@ export const summaryHtml = (result: MatchResult, builds: Builds, chosen: { hero:
         <p class="r-score"><b>${result.ours}</b><span>to</span><b>${result.theirs}</b></p>
         <p class="r-what">${esc(result.title)}</p>
       </div>
-      <div class="r-tabs"><button type="button" data-r="you" class="on">Your match</button>${plays.length > 0 ? '<button type="button" data-r="plays">Top plays</button>' : ''}<button type="button" data-r="all">Both teams</button></div>
+      <div class="r-tabs"><button type="button" data-r="you" class="on">Rewards &amp; Progress</button>${plays.length > 0 ? '<button type="button" data-r="plays">Best in Class</button>' : ''}<button type="button" data-r="all">Scoreboard</button></div>
       <div class="r-you">
         <div class="r-hero"><img alt="" draggable="false" src="${facePicture(hero, body)}">${builds.mastery(hero) > 0 ? levelBadge(builds.level(hero).level) : ''}<div><b>${esc(heroName(hero, body))}</b>${wornTitle(builds, hero) ? `<em class="r-title">${esc(wornTitle(builds, hero))}</em>` : ''}<span>${ROLE_NAMES[HERO_DATA[hero].role]}</span></div>${mvpBadge}</div>
         <div class="r-stats" data-n="${tiles}">${statTiles(result.rows, result.bests, short)}</div>

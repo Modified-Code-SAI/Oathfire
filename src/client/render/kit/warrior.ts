@@ -313,7 +313,7 @@ export class WarriorFx implements HeroFx {
       shard.userData.h = fx.rand(1.0, 2.5) * grown;
       shard.userData.w = fx.rand(1.4, 2.5) * (0.65 + 0.35 * grown);
       shard.userData.delay = share * 0.16;
-      shard.castShadow = true;
+      shard.castShadow = false;
       shards.push(shard);
       fx.shards.spawn({ pos: this.b.v2.set(x, y + 0.3, z), vel: this.b.v1.set(fx.rand(-3.5, 3.5), fx.rand(4.5, 10), fx.rand(-3.5, 3.5)), life: fx.rand(0.65, 1.15), size: [fx.rand(0.14, 0.28), 0.06], color: [0.46, 0.38, 0.3], gravity: 20, spin: fx.rand(-12, 12) });
       fx.streaks.spawn({ pos: this.b.v2.set(x, y + 0.25, z), vel: this.b.v1.set(fx.rand(-2.5, 2.5), fx.rand(5, 11), fx.rand(-2.5, 2.5)), life: fx.rand(0.25, 0.5), width: 0.065, stretch: 0.075, color: EARTH.hot, colorEnd: EARTH.cool, gravity: 10, drag: 1.4 });

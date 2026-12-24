@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BODY, TICK_RATE } from '../../sim/data';
+import { BODY, PYROMANCER, TEMPLAR, TICK_RATE } from '../../sim/data';
 import { YARD } from '../../sim/maps/yard';
 import { initPhysics } from '../../sim/physics';
 import { BTN, type InputCmd, NO_INPUT, type Projectile, type SimEvent, type Unit } from '../../sim/types';
@@ -239,8 +239,15 @@ describe('a match', () => {
     forge.ready();
     forge.look(smith, { x: 6, y: 0, z: -6 });
     stage(forge, smith, ears, 0.8, [[smith, { buttons: BTN.FIRE }]]);
+    // Moonless Hour requires a full team-stealth ultimate window that tactical-paced bots may not always pop in 60s.
+    const dusk = new Match();
+    const shade = dusk.add('rogue', 0, 0, 0, undefined, { ult: 2 });
+    dusk.add('warrior', 0, 2, 0);
+    dusk.ready();
+    dusk.charge(shade);
+    stage(dusk, shade, ears, 0.3, [[shade, { buttons: BTN.ULT }]]);
     const staged = new Set(bench.calls.map((c) => (c.name === 'play' ? String(c.args[0]) : c.name)));
-    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'barrierBreak.lightwall', 'pulse.rootfast', 'strikeMiss.sunhammer']) expect(staged.has(name), name).toBe(true);
+    for (const name of ['melee.knifework', 'melee.tollingMace', 'barrierBreak.towerShield', 'barrierBreak.plantedShield', 'barrierBreak.lightwall', 'pulse.rootfast', 'strikeMiss.sunhammer', 'cast.moonlessHour', 'burst.moonlessHour']) expect(staged.has(name), name).toBe(true);
     for (const name of staged) heard.add(name);
     // Between the matches and the bench the kits really were exercised: the whole book was asked for.
     const never = Object.keys(RECIPES).filter((name) => !heard.has(name) && /^(fire|impact|flesh|cast|burst|melee|arc|zone|barrier|strike|summon|channel|pulse)/.test(name));
@@ -272,7 +279,7 @@ describe('the Sunhammer', () => {
     // Each one is heard coming down for as long as it falls.
     const falls = calls.filter((c) => c.name === 'hammerFall');
     expect(falls.length).toBeGreaterThanOrEqual(3);
-    expect(falls[0]!.args[1]).toBeCloseTo(0.25);
+    expect(falls[0]!.args[1]).toBeCloseTo(TEMPLAR.sunhammer.fallTime);
     // It was sent at someone, so it is called and falls with its whistle.
     for (const c of falls) expect(c.args[3]).toBe(true);
     expect(plays(calls, 'strikeCall.sunhammerAimed').length).toBe(falls.length);
@@ -502,7 +509,7 @@ describe('the meteor', () => {
     call(m, pyro, pyro, new SoundDirector(audio));
     const fall = calls.find((c) => c.name === 'meteorCall')!;
     const blast = calls.find((c) => c.name === 'meteorImpact')!;
-    expect(fall.args[1]).toBeCloseTo(1.25);
+    expect(fall.args[1]).toBeCloseTo(PYROMANCER.cinderfall.delay);
     // Twenty-five metres off, heard as if nine.
     for (const c of [fall, blast]) expect(flat(pyro.pos, c.args[0] as V3)).toBeLessThan(9.1);
     expect(plays(calls, 'confirm.cinderfall').length).toBe(1);

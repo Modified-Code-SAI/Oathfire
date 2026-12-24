@@ -3,6 +3,17 @@
 
 import { type BoonId, type BoonMods, DEFAULT_BOON_MODS, aggregateBoonMods, isBoonId } from './boons';
 import {
+  DEFAULT_ITEM_MODS,
+  ITEM_STORE,
+  type ItemId,
+  type ItemMods,
+  type PurchaseResult,
+  applyItemPurchase,
+  computeItemMods,
+} from './itemStore';
+import { dismountHero } from './modes/homeRun';
+import { OOC_PULSE_INTERVAL, isOutOfCombat, oocPulseHeal } from './oocRegen';
+import {
   CAMPAIGN_POWER_CAPS,
   type CampaignPowerProfile,
   type PrdState,
@@ -302,6 +313,7 @@ export class Sim {
   private inDetonation = false;
   private readonly unitBoons = new Map<number, BoonId[]>();
   private readonly unitBoonMods = new Map<number, BoonMods>();
+  private readonly unitItemMods = new Map<number, ItemMods>();
   private readonly unitCampaignPower = new Map<number, CampaignPowerProfile>();
   private readonly prdCritState = new Map<number, PrdState>();
   private readonly phoenixUsed = new Set<number>();
@@ -827,6 +839,10 @@ export class Sim {
         radius: BODY.radius,
         height: BODY.height,
         maxHp: Math.round(logic.numbers.maxHp * (this.options.duel ? DUEL_TUNING.health[heroId] * (this.options.pairs ? (DUEL_TUNING.pairHealth[heroId] ?? 1) : 1) : 1)),
+        credits: this.options.practice ? 9999 : ITEM_STORE.startingCredits,
+        items: {},
+        lastCombatTick: this.tick,
+        oocRegen: false,
         hero,
       }),
     );
@@ -949,6 +965,7 @@ export class Sim {
     this.clearPlatforms();
     this.stepDraughts();
     this.stepWards();
+    this.stepOocRegen();
     this.stepBarriers();
     this.stepZones();
     this.stepProjectiles();
@@ -1111,12 +1128,75 @@ export class Sim {
     }
   }
 
+  /** Returns cached tactical Item Store combat modifiers for `u`. */
+  getItemMods(u: Unit | undefined): ItemMods {
+    if (!u || !u.hero) return DEFAULT_ITEM_MODS;
+    let cached = this.unitItemMods.get(u.id);
+    if (!cached) {
+      cached = computeItemMods(u.items);
+      if (cached !== DEFAULT_ITEM_MODS) this.unitItemMods.set(u.id, cached);
+    }
+    return cached;
+  }
+
+  /** Recomputes cached item modifiers after an item purchase or unit hero swap. */
+  refreshUnitItems(u: Unit): void {
+    const mods = computeItemMods(u.items);
+    if (mods === DEFAULT_ITEM_MODS) this.unitItemMods.delete(u.id);
+    else this.unitItemMods.set(u.id, mods);
+  }
+
+  /** Awards in-match Credits to a hero unit. */
+  awardCredits(u: Unit, amount: number): void {
+    if (!u.hero || amount <= 0) return;
+    u.credits = (u.credits ?? 0) + Math.round(amount);
+  }
+
+  /** Purchases or upgrades an item from the Spawn Item Store for hero `u`. */
+  buyItem(u: Unit, id: ItemId): PurchaseResult {
+    if (!u.hero) return { ok: false, reason: 'insufficient_credits', cost: 0, newTier: 0 };
+    const levels = (u.items ??= {});
+    const { result, remainingCredits } = applyItemPurchase(id, u.credits ?? 0, levels);
+    if (result.ok) {
+      u.credits = remainingCredits;
+      this.refreshUnitItems(u);
+    }
+    return result;
+  }
+
+  /** Cleans auxiliary per-unit caches when a hero is retired/swapped. */
+  clearUnitCaches(unitId: number): void {
+    this.unitItemMods.delete(unitId);
+    this.unitBoons.delete(unitId);
+    this.unitBoonMods.delete(unitId);
+    this.unitCampaignPower.delete(unitId);
+    this.cdCarry.delete(unitId);
+  }
+
+  /** Out-of-Combat Health Regeneration: rapidly mends heroes who avoid combat for 5s. */
+  private stepOocRegen(): void {
+    const pulse = this.tick % OOC_PULSE_INTERVAL === 0;
+    for (const u of this.units) {
+      if (!u.hero || !u.alive || u.removed) continue;
+      const ooc = isOutOfCombat(this.tick, u.lastCombatTick ?? LONG_AGO, u.lastDamagedTick);
+      const active = ooc && u.hp < u.maxHp;
+      if (u.oocRegen !== active) u.oocRegen = active;
+      if (!pulse || !active) continue;
+      const gained = Math.min(oocPulseHeal(u.maxHp), u.maxHp - u.hp);
+      if (gained <= 0) continue;
+      // Passive out-of-combat regen updates hp directly (like GATE_WARD spawn mend) so it drives the HUD REGEN
+      // shimmer cleanly without spamming combat heal events or crosshair mend flares.
+      u.hp += gained;
+    }
+  }
+
   private tickHeroTimers(h: HeroState, unitId?: number): void {
     const unit = unitId !== undefined ? this.unit(unitId) : this.units.find((u) => u.hero === h);
     const id = unit?.id;
     const isLit = unit ? (unit.oathLit ?? this.oath.isLit(unit.id)) : false;
     const oathRate = isLit ? OATH_LIT_COOLDOWN_HASTE : 1;
-    const rate = id !== undefined ? oathRate * this.getBoonMods(id).cooldownRate : 1;
+    const itemCdRate = this.getItemMods(unit).cooldownRate;
+    const rate = id !== undefined ? oathRate * this.getBoonMods(id).cooldownRate * itemCdRate : 1;
     let steps = 1;
     if (id !== undefined && rate > 1) {
       const total = (this.cdCarry.get(id) ?? 0) + rate;
@@ -1156,6 +1236,12 @@ export class Sim {
 
     // Abilities first, so a teleport or a slow applies to this tick's movement.
     this.tickHeroTimers(h, u.id);
+    // Paladins Mount & Out-of-Combat rule: pressing any weapon/ability button dismounts & resets OOC timer.
+    const combatButtons = BTN.FIRE | BTN.ALT | BTN.Q | BTN.F | BTN.ULT;
+    if (!stunned && (cmd.buttons & combatButtons) !== 0) {
+      dismountHero(this, u);
+      u.lastCombatTick = this.tick;
+    }
     const prevButtons = h.lastButtons;
     const fReady = h.cooldown.f === 0 && h.charges.f > 0;
     const altReady = h.cooldown.alt === 0 && h.charges.alt > 0;
@@ -1862,7 +1948,7 @@ export class Sim {
       if (e.kind === 'slow') slow = Math.min(slow, e.value);
       else if (e.kind === 'haste') haste = Math.max(haste, e.value);
     }
-    return slow * haste * this.getBoonMods(u.id).moveSpeedMult;
+    return slow * haste * this.getBoonMods(u.id).moveSpeedMult * this.getItemMods(u).moveSpeedMult;
   }
 
   /** One of DUEL_TUNING's shares in a duel, and 1 in any other match. */
@@ -1891,7 +1977,7 @@ export class Sim {
       else if (e.kind === 'brittle') brittle = Math.max(brittle, e.value);
     }
     const staggerMult = u.staggeredUntil !== undefined && this.tick < u.staggeredUntil ? 1.65 : 1;
-    return guard * brittle * staggerMult;
+    return guard * brittle * staggerMult * this.getItemMods(u).damageTakenMult;
   }
 
   /** Distance along a ray to a unit's body, widened by `pad`, or -1. */
@@ -2339,12 +2425,15 @@ export class Sim {
     /** Whose shields soaked the hit, and how much each, for the scoreboard. */
     let soaked: { source: number; amount: number }[] | undefined;
     if (target.shields.length > 0) {
+      // Siegebreaker bonus damage applies to shield soak without inflating overflow HP damage.
+      const shieldMult = this.getItemMods(attacker).shieldDamageMult;
       // Shields are kept in the order they run out, so the oldest is spent first.
       while (left > 0 && target.shields.length > 0) {
         const s = target.shields[0]!;
-        const take = Math.min(left, s.amount);
+        const boosted = Math.round(left * shieldMult);
+        const take = Math.min(boosted, s.amount);
         s.amount -= take;
-        left -= take;
+        left = Math.max(0, left - Math.ceil(take / shieldMult));
         absorbed += take;
         if (take > 0) {
           soaked ??= [];
@@ -2392,11 +2481,13 @@ export class Sim {
       }
     }
 
-    // Boon lifesteal recovery on direct hits.
-    if (!this.inDetonation && attacker.hero && attacker.alive && attackerMods.lifesteal > 0) {
-      const leech = Math.round(total * attackerMods.lifesteal);
+    // Boon & Siphon Item Store lifesteal recovery on direct hits.
+    const totalLifesteal = attackerMods.lifesteal + this.getItemMods(attacker).lifesteal;
+    if (!this.inDetonation && attacker.hero && attacker.alive && totalLifesteal > 0) {
+      const leech = Math.round(total * totalLifesteal);
       if (leech > 0) this.heal(attacker, leech, attacker, 'vowLeech');
     }
+    if (attacker.hero) attacker.lastCombatTick = this.tick;
 
     if (source.hero) this.logicFor(source.hero.heroId).onDamageDealt(this, source, total, ability, target);
 
@@ -2570,6 +2661,8 @@ export class Sim {
       }
       if (killerHero?.hero && killerHero !== target && killerHero.team !== target.team) {
         this.oath.recordDefeat(killerHero.id);
+        const killHeal = this.getItemMods(killerHero).killHeal;
+        if (killHeal > 0 && killerHero.alive) this.heal(killerHero, killHeal, killerHero, 'vanguardSurge');
       }
       const st = this.oath.stateOf(target.id);
       target.oathMeter = st.meter;
@@ -2619,7 +2712,10 @@ export class Sim {
     if (HARMFUL.has(kind) && source.team !== target.team && this.shrugsOff(target)) return false;
     // A duel can make a form's lasting effect stronger or weaker (DUEL_TUNING.effect).
     if (this.options.duel) [seconds, value] = duelEffect(kind, seconds, value, duelShare(DUEL_TUNING.effect, ability));
-    if (kind === 'slow' && source.team !== target.team && this.isSteady(target)) return false;
+    if (kind === 'slow' && source.team !== target.team) {
+      if (this.isSteady(target)) return false;
+      seconds *= this.getItemMods(target).ccDurationMult;
+    }
     const until = this.tick + ticks(seconds);
     const existing = target.effects.find((e) => e.kind === kind && e.ability === ability && e.source === source.id);
     if (existing) {
@@ -2690,7 +2786,8 @@ export class Sim {
   /** Roots a unit in place: it can still look, shoot and cast. */
   applyRoot(target: Unit, seconds: number, ability = ''): void {
     if (!target.alive || target.removed || this.holdsFirm(target)) return;
-    const duration = this.diminish(target, seconds * this.duelShare(DUEL_TUNING.effect, ability));
+    const ccMult = this.getItemMods(target).ccDurationMult;
+    const duration = this.diminish(target, seconds * ccMult * this.duelShare(DUEL_TUNING.effect, ability));
     target.frozenUntil = Math.max(target.frozenUntil, this.tick + ticks(duration));
     target.rootAbility = ability;
     target.vel = v3();
@@ -2701,7 +2798,8 @@ export class Sim {
   /** Stuns a unit: it cannot move or act, and whatever it was doing is cut short. */
   applyStun(target: Unit, seconds: number): void {
     if (!target.alive || target.removed || this.holdsFirm(target)) return;
-    const duration = this.diminish(target, seconds);
+    const ccMult = this.getItemMods(target).ccDurationMult;
+    const duration = this.diminish(target, seconds * ccMult);
     target.stunnedUntil = Math.max(target.stunnedUntil, this.tick + ticks(duration));
     target.vel = v3();
     if (target.hero) {
@@ -2811,7 +2909,9 @@ export class Sim {
     if (amount <= 0 || !this.barriers.includes(b)) return;
     // In a duel a barrier's share of its health is had by its taking blows as much harder: the warrior's shield is
     // put up again and again from what is left of it, so its health is never scaled itself.
-    const hit = (amount * this.duelShare(DUEL_TUNING.damage, ability)) / this.duelShare(DUEL_TUNING.standing, b.kind);
+    const attacker = source.summon ? (this.unit(source.summon.owner) ?? source) : source;
+    const shieldMult = this.getItemMods(attacker).shieldDamageMult;
+    const hit = (amount * shieldMult * this.duelShare(DUEL_TUNING.damage, ability)) / this.duelShare(DUEL_TUNING.standing, b.kind);
     const dealt = Math.min(Math.round(hit), Math.ceil(b.hp));
     b.hp -= dealt;
     const broken = b.hp <= 0;
@@ -2894,7 +2994,7 @@ export class Sim {
     if (!h || h.ult >= 100 || h.ultLocked) return;
     // A duel can make an ultimate fill slower or faster by its form, as it does a button's wait.
     const wait = this.duelShare(DUEL_TUNING.cooldown, formOf(h.heroId, 'ult', h.build));
-    const ultBoost = this.unitCampaignPower.get(u.id)?.ultChargeRate ?? 1;
+    const ultBoost = (this.unitCampaignPower.get(u.id)?.ultChargeRate ?? 1) * this.getItemMods(u).ultChargeMult;
     h.ult = Math.min(100, h.ult + (percent / wait) * ultBoost * (this.options.practice ? PRACTICE_ULT_MULTIPLIER : 1));
     if (h.ult >= 100) this.events.push({ type: 'ultReady', unit: u.id });
   }

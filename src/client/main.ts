@@ -32,7 +32,6 @@ import {
   claimableHeroMasteryOf,
   equippedRelicMap,
   mythicEscalationFor,
-  totalCampaignStars,
 } from '../sim/campaign';
 import { DopamineAudio } from './audio/dopamine';
 import { ReliquaryChestModal } from './campaign/chestModal';
@@ -72,7 +71,10 @@ import { StormTally, stormWords } from './feel/storm';
 import { is3dFailure, showNotice } from './boot/notice';
 import { UltTally } from './feel/ults';
 import { BoonDraftView, type BoonCard } from './hud/boonDraft';
+import { ChampionOverlay } from './hud/championOverlay';
 import { Hud, type HudFrame, type ResultRow, type TagFrame } from './hud/hud';
+import { ItemStoreUi } from './hud/itemStoreUi';
+import { ITEMS, type ItemId } from '../sim/itemStore';
 import { RaidHud, type RaidBossHudState, type RaidHudFrame } from './hud/raidHud';
 import { rosterFaces } from './hud/roster';
 import { Denials, type DenySlot, FIRST_BEAT, SECOND_BEAT } from './hud/cues';
@@ -87,6 +89,7 @@ import { Opening } from './intro/play';
 import { TRIALS } from './trials/heroTrials';
 import { showTime } from './trials/trials';
 import { GAME_CARDS, MAP_CARDS, duelName, levelName, whereText } from './menu/cards';
+import { ChampSelectLobby } from './menu/champSelect';
 import { Menu } from './menu/menu';
 import type { LoadingInfo, PauseInfo } from './menu/types';
 import { Stage } from './menu/stage';
@@ -167,6 +170,7 @@ import { MenuPacer } from './pace';
 import { setFoeColor, setShapeMarkers } from './teamColors';
 import { TouchControls, isCoarsePointerEnv } from './touch';
 import type { WorldView } from './world';
+import './menu/realmTheme.css';
 
 const QUALITY_NAMES: Record<Quality, string> = { lowest: 'Lowest', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra' };
 
@@ -340,6 +344,27 @@ const start = async (): Promise<void> => {
   const raidHud = new RaidHud(hudRoot);
   const raidTopEl = raidHud.el.querySelector<HTMLElement>('.raid-top');
   const boonDraft = new BoonDraftView(ui);
+  let openItemStore: () => void = () => {};
+  let openChampionSwap: () => void = () => {};
+  let canOpenStoreNow: () => boolean = () => false;
+  let buyStoreItem: (item: ItemId) => void = () => {};
+  let quickSwapChampion: (nextHero: HeroId, nextBody: Body) => void = () => {};
+  const relockAfterOverlay = (): void => {
+    if (running && !debug && !input.usingDragFallback && !touch.isActive) input.lock();
+  };
+  const itemStoreUi = new ItemStoreUi(ui, {
+    onBuy: (item) => buyStoreItem(item),
+    onClose: () => relockAfterOverlay(),
+  });
+  const championOverlay = new ChampionOverlay(ui, builds, {
+    onSwap: (nextHero, nextBody) => {
+      quickSwapChampion(nextHero, nextBody);
+      relockAfterOverlay();
+    },
+    onClose: () => relockAfterOverlay(),
+  });
+  const inGameOverlayOpen = (): boolean => boonDraft.isOpen || itemStoreUi.isOpen || championOverlay.isOpen;
+  let mountFov = 0;
   const campaignHud = new CampaignHudOverlay(ui);
   const chestModal = new ReliquaryChestModal(ui, campaignStore, {
     onSound: (kind, rarity) => {
@@ -370,8 +395,34 @@ const start = async (): Promise<void> => {
   const trialCard = new TrialCard(ui);
   // The opening of a match against bots: the sweep over the map, both teams, and the dive into the eye.
   const intro = new MatchIntro(ui);
+  let champSelect: ChampSelectLobby;
   const menu = new Menu(ui, settings, {
-    onPlay: () => play(),
+    onPlay: () => {
+      // Pre-match Paladins Champion Select lobby when entering a fresh Bot Arena match from the Play hub.
+      if (
+        !underWay() &&
+        settings.mode === 'skirmish' &&
+        !settings.ranked &&
+        !settings.gauntletOn &&
+        !isRaidGame(settings.game) &&
+        !champSelect.isOpen
+      ) {
+        menu.close();
+        champSelect.open(`${whereText(settings.game, settings.map)} · ${levelName(settings.difficulty)} Bots`);
+        return;
+      }
+      play();
+    },
+    onOpenStore: () => {
+      if (!underWay()) return;
+      resume();
+      openItemStore();
+    },
+    onOpenSwap: () => {
+      if (!underWay()) return;
+      resume();
+      openChampionSwap();
+    },
     onGuide: (what) => guided.asked(what),
     onTrial: (what, id) => trials.asked(what, id),
     onResume: () => resume(),
@@ -523,6 +574,23 @@ const start = async (): Promise<void> => {
       }
     },
   }, builds, challenges);
+  champSelect = new ChampSelectLobby(ui, settings, builds, {
+    onPick: () => {
+      saveSettings(settings);
+      showAction();
+      audio.start();
+      audio.uiSound('hero-select');
+    },
+    onLockIn: () => {
+      audio.start();
+      audio.uiSound('queue');
+      dopamineAudio.playOrderAttune();
+      play();
+    },
+    onBack: () => {
+      menu.go('play');
+    },
+  });
   menu.loadStep('Loading the game', 0.12);
   // The practice yard's controls, beside the pause, and the line that says which are on while playing.
   const yardPanel = new YardPanel(menu.pauseRoom, {
@@ -1662,11 +1730,18 @@ const start = async (): Promise<void> => {
     return settings.hero !== now.hero || settings.body !== now.body || ABILITY_SLOTS.some((slot) => build[slot] !== now.build[slot]);
   };
   /**
-   * In a match against bots the player has been playing: true if the menu asks only for another hero, version or
-   * forms. That is changed to in the match, at the gate, as in an online room, rather than starting a new match.
+   * In an offline match (Bot Match or Practice Yard): true if the menu asks only for another champion, body or
+   * talents — swaps cleanly in place without tearing down the map or session.
    */
   const heroToSwitch = (): boolean =>
-    !online && session instanceof Session && session.mode === 'skirmish' && settings.mode === 'skirmish' && entered && !session.spent && sameMatch() && heroAsked();
+    !online &&
+    session instanceof Session &&
+    (session.mode === 'skirmish' || session.mode === 'practice') &&
+    settings.mode === session.mode &&
+    entered &&
+    !session.spent &&
+    sameMatch() &&
+    heroAsked();
 
   /** Puts a name and a health bar over every dummy and every hero but the player's own. */
   const tagEveryone = (): void => {
@@ -1720,6 +1795,9 @@ const start = async (): Promise<void> => {
     activeBoonOfferKey = '';
     campaignDraftedBoons = [];
     boonDraft.close();
+    itemStoreUi.close();
+    championOverlay.close();
+    champSelect.close();
     raidHud.reset();
     campaignHud.reset();
     combo.reset();
@@ -1953,10 +2031,10 @@ const start = async (): Promise<void> => {
   const becomes = (from: { hero: HeroId; body: Body }, to: { hero: HeroId; body: Body }): string | null =>
     to.hero !== from.hero ? `the ${HERO_DATA[to.hero].archetype}` : to.body !== from.body ? given(heroName(to.hero, to.body)) : null;
 
-  /** In a match against bots: asks for the hero the menu shows, which the player becomes at once at their gate, or once they are there. */
+  /** In an offline match or Practice Yard: asks for the hero the menu shows, swapping immediately in spawn or queuing for respawn. */
   const switchHero = (): void => {
     const was = playingAs();
-    const ask: HeroAsk = { hero: settings.hero, body: settings.body, build: builds.buildFor(settings.hero, 'skirmish') };
+    const ask: HeroAsk = { hero: settings.hero, body: settings.body, build: builds.buildFor(settings.hero, formsMode()) };
     const how = (session as Session).pick(ask);
     if (how === 'now') heroSwapped();
     else if (how === 'waiting') {
@@ -1965,6 +2043,69 @@ const start = async (): Promise<void> => {
       hud.notice(text, 7);
       menu.setFoot(text);
     }
+  };
+  canOpenStoreNow = (): boolean => {
+    if (session instanceof Session) return session.canOpenStore();
+    if (online && !online.spent) {
+      if (online.freePlay) return true;
+      const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
+      return ward?.team === hero.team;
+    }
+    return false;
+  };
+  buyStoreItem = (item: ItemId): void => {
+    let ok = false;
+    if (session instanceof Session) {
+      ok = session.buyItem(item).ok;
+    } else if (online && !online.spent) {
+      online.buyItem(item);
+      ok = true;
+    }
+    if (ok) {
+      audio.start();
+      audio.uiSound('equip');
+      dopamineAudio.playOrderAttune();
+      hud.notice(`Equipped ${ITEMS[item].name}`, 2.2);
+      itemStoreUi.sync({ credits: hero.credits ?? 0, items: hero.items, inSpawn: canOpenStoreNow() });
+    } else {
+      audio.uiSound('cooldown-denied');
+    }
+  };
+  openItemStore = (): void => {
+    if (!running || intro.active || resultShown) return;
+    if (championOverlay.isOpen) championOverlay.close();
+    if (itemStoreUi.isOpen) {
+      itemStoreUi.close();
+      return;
+    }
+    itemStoreUi.open({ credits: hero.credits ?? 0, items: hero.items, inSpawn: canOpenStoreNow() });
+    if (document.pointerLockElement) document.exitPointerLock();
+    audio.uiSound('tab');
+  };
+  openChampionSwap = (): void => {
+    if (!running || intro.active || resultShown) return;
+    if (itemStoreUi.isOpen) itemStoreUi.close();
+    if (championOverlay.isOpen) {
+      championOverlay.close();
+      return;
+    }
+    championOverlay.open(heroState.heroId, heroState.body, session.mode, canOpenStoreNow());
+    if (document.pointerLockElement) document.exitPointerLock();
+    audio.uiSound('tab');
+  };
+  quickSwapChampion = (nextHero: HeroId, nextBody: Body): void => {
+    settings.hero = nextHero;
+    settings.body = nextBody;
+    saveSettings(settings);
+    audio.start();
+    audio.uiSound('hero-select');
+    dopamineAudio.playOrderAttune();
+    if (online && !online.spent) {
+      pickInRoom(online);
+    } else if (session instanceof Session) {
+      switchHero();
+    }
+    showAction();
   };
   /** The player's hero was changed in a match against bots: the screen is set up for the new one, at the gate. */
   const heroSwapped = (): void => {
@@ -2103,6 +2244,8 @@ const start = async (): Promise<void> => {
       damage: seat.damage,
       healing: seat.healing,
       shielded: seat.shielded,
+      items: seat.unit.items,
+      credits: seat.unit.credits,
     }));
     return rows.sort((a, b) => Number(b.friend) - Number(a.friend) || (ranked ? b.defeats - a.defeats || b.assists - a.assists || a.falls - b.falls : 0));
   };
@@ -2351,7 +2494,7 @@ const start = async (): Promise<void> => {
     // With the opening turned off, a skirmish or raid against bots is told as play begins instead.
     else if (fresh && online === null && session instanceof Session && session.mode === 'skirmish' && !session.objective && session.ticksPlayed === 0) skirmishBegins();
     hud.setShown(on && !intro.active);
-    touch.setSuspended(!on || intro.active || boonDraft.isOpen);
+    touch.setSuspended(!on || intro.active || inGameOverlayOpen());
     // The menu put up over a line being typed takes it away.
     if (!on) chatView.shut();
     guideCard.setShown(on && !intro.active);
@@ -2597,8 +2740,8 @@ const start = async (): Promise<void> => {
     showAction();
   };
   input.onLockChange = (locked) => {
-    // Do not pop the Pause menu when unlocking pointer specifically for the mid-run Oath Boon Draft modal.
-    if (!locked && boonDraft.isOpen) return;
+    // Do not pop the Pause menu when unlocking pointer specifically for in-match overlays (Item Store, Champion Swap, Boon Draft).
+    if (!locked && inGameOverlayOpen()) return;
     if (!locked && (input.usingDragFallback || touch.isActive)) return;
     setRunning(locked);
   };
@@ -2640,18 +2783,31 @@ const start = async (): Promise<void> => {
     if (freePlay() && !input.usingDragFallback && !touch.isActive) toMenu();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.code === 'Escape' && freePlay() && !boonDraft.isOpen) toMenu();
+    const typing = Boolean(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName));
+    if (!event.repeat && running && !intro.active && !resultShown && !typing) {
+      if (settings.keys.itemStore.includes(event.code)) {
+        event.preventDefault();
+        openItemStore();
+        return;
+      }
+      if (settings.keys.heroSwap.includes(event.code)) {
+        event.preventDefault();
+        openChampionSwap();
+        return;
+      }
+    }
+    if (event.code === 'Escape' && freePlay() && !inGameOverlayOpen()) toMenu();
     if (
       event.code === 'Digit0' &&
       running &&
       yardHere() !== null &&
-      !(document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName))
+      !typing
     ) {
       yardDps.reset();
     }
   });
   canvas.addEventListener('mousedown', () => {
-    if (freePlay() && !input.usingDragFallback && !touch.isActive && !boonDraft.isOpen) input.lock();
+    if (freePlay() && !input.usingDragFallback && !touch.isActive && !inGameOverlayOpen()) input.lock();
   });
 
   /** The connection has gone for good. Say why, in the menu, where Play will join again. */
@@ -3085,16 +3241,8 @@ const start = async (): Promise<void> => {
   };
   /** The run out of the gate is told the first couple of times, so that the speed is no surprise. */
   const tellRun = (): void => {
-    const hasty = session.objective !== null && hero.alive && homeRunning(hero);
-    if (hasty && !wasHasty && runTold < 2) {
-      runTold++;
-      hud.notice('You run at double speed until you are near the fight.', 5);
-    }
-    wasHasty = hasty;
+    // Swift Steed mount status is shown on the dedicated bottom-center HUD badge without cluttering the objective box.
   };
-  let wasHasty = false;
-  /** How many times this visit the player has been told about the run out of the gate. */
-  let runTold = 0;
 
   // ------------------------------------------------------- the guided first match
   //
@@ -3753,7 +3901,7 @@ const start = async (): Promise<void> => {
     time += dt;
     // A replay is only for someone watching the match: the menu put up over it takes it away.
     if (!running && replays.busy) replays.stop();
-    touch.setSuspended(!running || intro.active || boonDraft.isOpen || menu.codex.isOpen);
+    touch.setSuspended(!running || intro.active || inGameOverlayOpen() || menu.codex.isOpen);
     // The controller: in play it moves, looks and presses; with the menu or Boon Draft up, it navigates cards.
     pad.poll();
     if (boonDraft.isOpen) {
@@ -3955,7 +4103,9 @@ const start = async (): Promise<void> => {
     document.body.classList.toggle('stood-back', standBack > 0.3);
     if (standBack > 0) placeStoodBack(px, feetY, pz);
 
-    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + feel.fov * settings.shake + shoulderView.fov * outShare;
+    const wantMountFov = hero.alive && homeRunning(hero) ? 5 : 0;
+    mountFov += (wantMountFov - mountFov) * Math.min(1, dt * 6);
+    gfx.fovOffset = fovKick - focus * 7 + lens + riding * 11 + mountFov + feel.fov * settings.shake + shoulderView.fov * outShare;
     // Down in a match, the camera goes over the shoulder of a team mate once the replay of the fall is over. With
     // the menu up the watching waits where it is.
     const watchedSeat = watchFrame(running ? dt : 0);
@@ -3971,8 +4121,8 @@ const start = async (): Promise<void> => {
     hud.setPlace(here && !intro.active ? { title: placeTitle(here, session.me.team), side: placeSide(here) } : null);
     // The opening of a match takes the camera, and gives it back in the player's eye as play begins.
     if (intro.active && running) opening.frame(dt, shoulderView.out ? shoulderView.eye : { x: px, y: feetY + eyeHeight, z: pz });
-    // With the menu up, the camera leaves the eye to look at the chosen hero standing in the world.
-    const staged = !running && menu.staged;
+    // With the menu or pre-match Champion Select up, the camera leaves the eye to look at the chosen hero standing in the world.
+    const staged = !running && (menu.staged || champSelect.isOpen);
     // There the map is a place to stand in, not a match: the ring and the beam of the objective are put away,
     // and so are the other heroes and the effects of their blows, wherever the match left them.
     if (goalVisuals) goalVisuals.group.visible = !staged;
@@ -3986,7 +4136,8 @@ const start = async (): Promise<void> => {
     if (menu.current !== 'summary') stage.lineUp(null);
     const width = gfx.width, height = gfx.height;
     menu.fit(width, height);
-    const stageFov = stage.update(staged, dt, gfx.camera, width / height, menu.across(width), menu.dragging);
+    const stageAcross = champSelect.isOpen ? 0.74 : menu.across(width);
+    const stageFov = stage.update(staged, dt, gfx.camera, width / height, stageAcross, menu.dragging);
     if (stageFov !== null) gfx.fovOffset = stageFov - verticalFov(settings.fov);
     if (debugEye) {
       gfx.camera.position.set(...debugEye.at);
@@ -4306,6 +4457,14 @@ const start = async (): Promise<void> => {
     hudFrame.rope = hero.alive && hero.grounded && !heroState.climb && liftAt(session.map, hero.pos) >= 0;
     const ward = hero.alive ? wardAt(session.map.wards, hero.pos) : null;
     hudFrame.ward = ward ? (ward.team === hero.team ? 'own' : 'foe') : null;
+    hudFrame.oocRegen = hero.alive && Boolean(hero.oocRegen);
+    hudFrame.mounted = hero.alive && homeRunning(hero);
+    hudFrame.credits = hero.credits ?? 0;
+    hudFrame.items = hero.items;
+    hudFrame.inSpawn = canOpenStoreNow();
+    if (itemStoreUi.isOpen) {
+      itemStoreUi.sync({ credits: hero.credits ?? 0, items: hero.items, inSpawn: hudFrame.inSpawn });
+    }
     hud.facing(hero.pos.x, hero.pos.z, input.yaw);
     // The eye over the hero's shoulder can see what their own eyes cannot: where a shot of theirs would stop short
     // of what the crosshair rests on, at a corner or a wall beside them, that place is marked.
@@ -4816,39 +4975,7 @@ const start = async (): Promise<void> => {
       ) as 0 | 1 | 2 | 3,
     });
     menu.refreshHeroCampaign();
-    const ch = chapterById(s.lastChapterId);
-    const stars = totalCampaignStars(s);
-    const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);
-    const cta = hasProg
-      ? lv.ascensionRank > 0
-        ? `Continue Ch ${ch.index} · Asc ★${lv.ascensionRank}`
-        : `Continue Ch ${ch.index} · Lv ${lv.level}`
-      : 'Enter Chronicles Campaign';
-    if (hasProg) {
-      const saga = campaignStore.saga();
-      const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
-      const actRoman = ROMAN[Math.max(0, Math.min(5, ch.act - 1))] ?? String(ch.act);
-      const parts = [
-        saga.sovereignSlain ? `★ Sovereign Victor · Saga ${saga.percent}%` : `Act ${actRoman} · ${ch.realmName}`,
-        lv.ascensionRank > 0 ? `Lv ${lv.level} · Asc ★${lv.ascensionRank}` : `Lv ${lv.level}`,
-        `Power ${pw.powerScore}`,
-        `${stars}/36 ★`,
-      ];
-      const vaultView = campaignStore.weeklyVault();
-      const mrNow = campaignStore.mythicRating();
-      if (s.unopenedChests.length > 0) {
-        parts.push(`${s.unopenedChests.length} Reliquar${s.unopenedChests.length === 1 ? 'y' : 'ies'} Ready`);
-      } else if (vaultView.readyCount > 0) {
-        parts.push(`${vaultView.readyCount} Weekly Vault Seal${vaultView.readyCount === 1 ? '' : 's'} Ready`);
-      } else if (mrNow.rating > 0) {
-        parts.push(`M+ Rating ${mrNow.rating.toLocaleString()}`);
-      } else if (s.mythicKeyUnlocked > 0) {
-        parts.push(`Mythic +${s.mythicKeyUnlocked}`);
-      }
-      menu.setTitleCampaign(cta, parts);
-    } else {
-      menu.setTitleCampaign(cta, null);
-    }
+    menu.setTitleCampaign('Play', null);
   };
   campaignStore.onChange(syncCampaignBadges);
   menu.setHeroCampaignProvider((heroId) => {
@@ -4907,11 +5034,7 @@ const start = async (): Promise<void> => {
       </div>
     </section>`;
   });
-  const startSave = campaignStore.get();
-  const startLv = campaignStore.level();
-  const lastCh = chapterById(startSave.lastChapterId);
-  const hasProgress = startSave.xp > 0 || Object.values(startSave.chapters).some((c) => c.clears > 0);
-  menu.setReady(hasProgress ? `Continue Ch ${lastCh.index} · Lv ${startLv.level}` : 'Enter Chronicles Campaign');
+  menu.setReady('Play');
   syncCampaignBadges();
   hud.setShown(false);
   showAction();
@@ -4944,7 +5067,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, impactHud, raidHud, boonDraft, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard, yardDps, whenWorldTexturesReady,
+      gfx, input, pad, hud, impactHud, raidHud, boonDraft, itemStoreUi, championOverlay, champSelect, campaignHud, campaignStore, lootDrops, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard, yardDps, whenWorldTexturesReady,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

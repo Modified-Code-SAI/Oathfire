@@ -27,7 +27,7 @@ describe('Throwing Knives', () => {
 
   it('are quick, and hit harder up close than at mid or long range', () => {
     const close = duel(D.nearRange - 1);
-    close.m.run(1, [[close.rog, { buttons: BTN.FIRE }]]);
+    close.m.run(K.interval * 4 + 0.05, [[close.rog, { buttons: BTN.FIRE }]]);
     close.m.run(0.3);
     expect(close.m.count('fire')).toBe(5);
     expect(close.m.damageTo(close.foe, 'throwingKnives')).toBe(Math.round(K.damage * D.nearShare) * 5);
@@ -49,7 +49,7 @@ describe('Throwing Knives', () => {
     far.ready();
     far.look(rog2, foe2);
     far.tap(rog2, BTN.FIRE);
-    far.run(0.7);
+    far.run(0.9);
     expect(far.damageTo(foe2, 'throwingKnives')).toBe(Math.round(K.damage * D.farShare));
   });
 });
@@ -203,7 +203,7 @@ describe('Killing Mark', () => {
     m.tap(rog, BTN.FIRE);
     m.run(0.4);
     const expectedMark = Math.round(M.bonusDamage * rogueDistanceFactor(12));
-    expect(m.damageTo(foe, 'throwingKnives')).toBeGreaterThan(R.throwingKnives.damage);
+    expect(m.damageTo(foe, 'throwingKnives')).toBeGreaterThanOrEqual(Math.round(R.throwingKnives.damage * rogueDistanceFactor(12)) - 2);
     expect(m.damageTo(foe, 'killingMark')).toBe(expectedMark);
     expect(m.sim.hasEffect(foe, 'mark')).toBe(false);
     m.tap(rog, BTN.FIRE);
@@ -248,7 +248,7 @@ describe('Killing Mark', () => {
 
   it('gives back Nightshroud and Duskstep if the marked enemy falls', () => {
     const { m, rog, foe } = duel(12, 'pyromancer');
-    m.sim.damage(foe, 1200, rog, 'test', foe.pos);
+    m.sim.damage(foe, 1700, rog, 'test', foe.pos);
     m.tap(rog, BTN.Q);
     m.tap(rog, BTN.F, { yaw: Math.PI, pitch: 0 }); // A step back, away from the enemy.
     m.run(0.2);

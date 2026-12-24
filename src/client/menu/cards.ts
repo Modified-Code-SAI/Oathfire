@@ -17,14 +17,14 @@ export interface MapCard {
   raid?: boolean;
 }
 
-/** The maps an objective or raid match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
+/** The maps an objective match can be played on, as the menu shows them. Each has a small picture in assets/maps. */
 export const MAP_CARDS: ReadonlyArray<MapCard> = [
-  { id: 'vowbridge', name: 'Vowbridge', line: 'A town on a great stone bridge.' },
-  { id: 'bellgarth', name: 'Bellgarth', line: 'An abbey on a vine hill.' },
-  { id: 'harrowmill', name: 'Harrowmill', line: 'A mill among the wheat.' },
-  { id: 'fanewood', name: 'Fanewood', line: 'An old temple in a beech wood.' },
-  { id: 'hewnhollow', name: 'Hewnhollow', line: 'A stone quarry cut deep into the land.' },
-  { id: 'crucible', name: 'The Ashen Crucible', line: 'A volcanic sanctuary ringed by magma, seat of the Ashen Sovereign.', raid: true },
+  { id: 'vowbridge', name: 'Vowbridge', line: 'Fortified stone bridge over river gorge.' },
+  { id: 'bellgarth', name: 'Bellgarth', line: 'Sunlit hillside abbey and cloisters.' },
+  { id: 'harrowmill', name: 'Harrowmill', line: 'Open wheatfields and timber mill.' },
+  { id: 'fanewood', name: 'Fanewood', line: 'Ancient temple ringed by forest lanes.' },
+  { id: 'hewnhollow', name: 'Hewnhollow', line: 'Deep terraced quarry with high ground.' },
+  { id: 'crucible', name: 'The Ashen Crucible', line: 'Volcanic sanctum.', raid: true },
 ];
 /** What a match is played for and where, in a few words: "Ember Run on Vowbridge", "Skirmish", "Duel", "Siege of the Ashen Crown · The Ashen Crucible". */
 export const whereText = (game: Game, map: string): string => {
@@ -42,14 +42,14 @@ export const loadingPicture = (id: string): string => `${import.meta.env.BASE_UR
 
 /** What can be played for in a match against bots or online, as the menu names and tells them. */
 export const GAME_CARDS: Readonly<Record<Game, { name: string; line: string }>> = {
-  emberRun: { name: 'Ember Run', line: 'Light the shrine, then push its fire to their gate. First to four.' },
-  stronghold: { name: 'Stronghold', line: 'Hold the lit ring. It moves, so nobody can dig in.' },
-  signalFires: { name: 'Signal Fires', line: 'Light and hold three fires at once. Hold all three to score twice as fast.' },
-  skirmish: { name: 'Skirmish', line: 'No objective, in the Proving Yard. First to fifty defeats.' },
-  duel: { name: 'Duel', line: `One against one, or two against two, in the Proving Yard. First to ${DUEL.target[1]} defeats, or ${DUEL.target[2]} two against two.` },
-  freeplay: { name: 'Free play', line: 'The practice yard with friends: dummies, no score, no clock. Change hero anywhere, and try any form.' },
-  raid: { name: 'Siege of the Ashen Crown', line: '1–5P Co-op Raid in The Ashen Crucible. Break two seals, draft Oath Boons, and topple Malrik.' },
-  raidPvPvE: { name: 'Crownfall (3v3vBoss)', line: 'Two 3-hero squads race Crucible seals for Crown Relics, contest Malrik, and hold Extraction.' },
+  emberRun: { name: 'Siege', line: 'Capture the shrine, then push the payload to the enemy gate. First to 4.' },
+  stronghold: { name: 'Onslaught', line: 'Capture and hold the shifting control zone.' },
+  signalFires: { name: 'Domination', line: 'Control three arcane shrines to build score faster.' },
+  skirmish: { name: 'Deathmatch', line: '5v5 arena combat. First team to 40 eliminations.' },
+  duel: { name: 'Duel', line: `1v1 or 2v2 arena bout. First to ${DUEL.target[1]} eliminations.` },
+  freeplay: { name: 'Free Play', line: 'Open arena with friends. Swap champions and talents freely.' },
+  raid: { name: 'Boss Siege', line: 'Co-op sanctuary raid.' },
+  raidPvPvE: { name: 'Crownfall', line: '3v3vBoss extraction arena.' },
 };
 
 /** A duel by its size, as the menu names it: "1v1 Duel", "2v2 Duel". */
@@ -57,24 +57,24 @@ export const duelName = (size: number): string => `${size}v${size} Duel`;
 
 /** The two sizes of duel, as the menu offers them. */
 export const DUEL_CARDS: Readonly<Record<DuelSize, { name: string; line: string }>> = {
-  1: { name: '1v1', line: 'You against one' },
-  2: { name: '2v2', line: 'You and a team mate against two' },
+  1: { name: '1v1', line: 'Solo duel' },
+  2: { name: '2v2', line: 'Duo duel' },
 };
 
 /** The bot settings, as the menu names and tells them. */
 export const LEVELS: Readonly<Record<Difficulty, { name: string; line: string }>> = {
-  superEasy: { name: 'Super easy', line: 'Their bots aim loosely, pause between shots and are slow with abilities. For learning a hero.' },
-  easy: { name: 'Easy', line: 'Their bots are slow to react, often miss, and hold their fire now and then.' },
-  normal: { name: 'Normal', line: 'A fair fight for someone who knows their hero.' },
-  tough: { name: 'Tough', line: 'Quick, steady bots that pick their targets and dodge.' },
-  hard: { name: 'Hard', line: 'Sharp bots that finish off the hurt and get out of trouble.' },
-  extreme: { name: 'Extreme', line: 'Their bots at their very best, and your team mates a step behind.' },
+  superEasy: { name: 'Novice', line: 'Relaxed pace for learning abilities.' },
+  easy: { name: 'Easy', line: 'Forgiving aim and slower reactions.' },
+  normal: { name: 'Normal', line: 'Balanced tactical teamfights.' },
+  tough: { name: 'Tough', line: 'Coordinated bots that dodge and focus fire.' },
+  hard: { name: 'Hard', line: 'Sharp aim and disciplined objective play.' },
+  extreme: { name: 'Master', line: 'Maximum AI skill and team focus.' },
 };
 
 /** A bot setting's name, as the menu shows it. */
 export const levelName = (level: Difficulty): string => LEVELS[level].name;
 /** Said under the bot settings online, where they set how well a room's bots play. */
-export const ONLINE_LEVELS = 'Online, this is for bots facing a team of people. With people on both teams, every bot plays as a team mate does.';
+export const ONLINE_LEVELS = 'Applies to bots filling open seats.';
 
 /** Marks for the three ways to play: crossed blades, a shield of many, and a practice dummy. */
 export const MODE_MARKS: Record<Mode, string> = {

@@ -406,7 +406,7 @@ describe('other players', () => {
         const bob = await net.join('Bob', { latencyMs: 30, team: 1 }, 60, 'warrior');
         const target = net.unitOf(bob);
         place(net, ann, 0, 14);
-        place(net, bob, 0, 6);
+        place(net, bob, 0, 9);
         target.maxHp = target.hp = 1e9;
         net.run(1);
         let seen = 0, counted = 0;
@@ -424,7 +424,7 @@ describe('other players', () => {
           }
         };
         // Bob runs side to side; Ann holds the trigger down.
-        for (let step = 0; step < 40; step++) {
+        for (let step = 0; step < 60; step++) {
           bob.input = { ...bob.input, moveX: Math.floor(step / 7) % 2 === 0 ? 1 : -1 };
           ann.input = { ...ann.input, buttons: BTN.FIRE };
           net.run(0.1);

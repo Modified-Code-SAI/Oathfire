@@ -31,7 +31,7 @@ export const MOMENTS = {
   /** How much more the player's own deeds count. */
   own: 1.15,
   /** The least a run must be worth to be shown at all: two quick defeats, or one with a deal of play around it. */
-  least: 170,
+  least: 155,
 } as const;
 
 /** The best few seconds of someone's play. */

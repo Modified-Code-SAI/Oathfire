@@ -34,7 +34,7 @@ describe('Marrow Lance', () => {
 
   it('keeps its rhythm', () => {
     const { m, nec, foe } = duel(10);
-    m.run(1.25, [[nec, { buttons: BTN.FIRE }]]);
+    m.run(N.marrowLance.interval * 2 + 0.05, [[nec, { buttons: BTN.FIRE }]]);
     m.run(0.3);
     expect(m.count('fire')).toBe(3);
     expect(m.damageTo(foe, 'marrowLance')).toBe(N.marrowLance.damage * 3);

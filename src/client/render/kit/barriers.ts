@@ -294,7 +294,7 @@ export class Barriers {
       shard.position.set(x, -0.05, z);
       shard.rotation.set(fx.rand(-0.08, 0.08), fx.rand(0, 6), lean);
       shard.scale.set(wide, tall, wide);
-      shard.castShadow = true;
+      shard.castShadow = false;
       wall.add(shard);
     };
     const count = Math.max(5, Math.round(halfWidth * 2 / 0.55));
@@ -336,6 +336,9 @@ export class Barriers {
     for (const [id, view] of this.barriers) {
       view.age += dt;
       view.struck = Math.max(0, view.struck - dt * 5);
+      const barrier = sim.barriers.find((b) => b.id === id);
+      // Reconcile against sim.barriers so missed barrierEnd events never leave phantom shields/walls on the map.
+      if (!barrier && view.ending < 0) view.ending = 0;
       let fade = 1;
       if (view.ending >= 0) {
         view.ending += dt;
@@ -347,7 +350,6 @@ export class Barriers {
         }
       }
       view.light?.age(dt);
-      const barrier = sim.barriers.find((b) => b.id === id);
       const health = barrier ? barrier.hp / barrier.maxHp : 1;
       const wall = WALLS.has(view.kind);
       // A wall rises from its foot; a shield is simply there.

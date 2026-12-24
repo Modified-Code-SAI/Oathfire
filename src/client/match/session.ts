@@ -6,6 +6,7 @@
 // input a keyboard and mouse would, so nothing here is special to them.
 
 import { type BoonId, isBoonId } from '../../sim/boons';
+import { type ItemId, type PurchaseResult } from '../../sim/itemStore';
 import {
   CAMPAIGN_DIFFICULTIES,
   type CampaignDifficulty,
@@ -28,7 +29,7 @@ import type { MapDef } from '../../sim/map';
 import { CRUCIBLE, MATCH_MAPS } from '../../sim/maps';
 import { PRACTICE_YARD } from '../../sim/maps/yardProps';
 import { MatchCore, pickTeam, playAt } from '../../sim/matchCore';
-import { type ObjectiveEvent, type ObjectiveView, type RaidEvent, type RaidSnapshot, startHomeRun } from '../../sim/modes';
+import { type ObjectiveEvent, type ObjectiveView, type RaidEvent, type RaidSnapshot, startHomeRun, stepHomeRun } from '../../sim/modes';
 import { DUEL, type DuelSize, MATCH_YARD, SEATS_PER_TEAM, TEAM_COUNT, duelSize, isObjective, isRaidGame } from '../../sim/net/arena';
 import { GAUNTLET } from '../../sim/gauntlet';
 import { MapCollision } from '../../sim/physics';
@@ -285,7 +286,9 @@ export class Session extends MatchCore<Seat> implements Sitting {
       return;
     }
 
-    this.enableHazards(true);
+    // Standard 5v5 arena modes keep hazards off to match authoritative online PvP rooms; Raid/Campaign turn them on.
+    const isRaidOrCampaign = Boolean(config.campaign) || (this.game !== null && isRaidGame(this.game));
+    this.enableHazards(isRaidOrCampaign);
     const nav = navFor(this.map, collision);
     // Bots that match the player start where their last matches left them, and move as this one goes.
     const matched = config.matched !== undefined && Number.isFinite(config.matched) ? config.matched : null;
@@ -385,8 +388,8 @@ export class Session extends MatchCore<Seat> implements Sitting {
     if (this.raid) {
       this.sim.syncRaidProxies(this.raid.getView());
     }
-    // Everyone runs out of their gate at the start, as they will each time they come back.
-    if (this.rules) startHomeRun(this.sim);
+    // Mount everyone onto their Swift Steed out of the starting gate for arena modes.
+    if (this.rules || (!this.raid && !config.campaign)) startHomeRun(this.sim);
   }
 
   private raidBotObjective(): BotObjective {
@@ -518,6 +521,16 @@ export class Session extends MatchCore<Seat> implements Sitting {
   /** True if the player's seat already plays what is asked. */
   private plays(ask: HeroAsk): boolean {
     return this.playsNow(this.me, ask.hero, ask.body, ask.build);
+  }
+
+  /** Purchases or upgrades a tactical Item Store item for the local player when in spawn (or anywhere in Practice). */
+  buyItem(itemId: ItemId): PurchaseResult {
+    return this.buyItemFor(this.me, itemId, this.mode === 'practice');
+  }
+
+  /** True if the local player can open/use the Spawn Item Store right now. */
+  canOpenStore(): boolean {
+    return this.canShop(this.me, this.mode === 'practice');
   }
 
   /** True if the player's change of hero can be made this moment: at their gate, alive. A fallen hero changes as they come back there. */
@@ -659,11 +672,14 @@ export class Session extends MatchCore<Seat> implements Sitting {
         }
         return events;
       });
+      this.stepEconomy(falls, (s) => s.bot !== null);
       if (news.length > 0) this.news.push(...news);
       this.ticksLeft = rules.view.matchClock;
       this.match(rules.view.target);
       return events;
     }
+    stepHomeRun(this.sim, events, null);
+    this.stepEconomy(falls, (s) => s.bot !== null);
     this.ticksLeft--;
     this.countFight(falls, this.target, this.ticksLeft <= 0);
     this.match(this.target);

@@ -101,12 +101,13 @@ const CONTACT_AO_FRAG = /* glsl */ `
       float sraw = texture2D(tDepth, suv).r;
       if (sraw >= 0.9999) continue;
       float sz = linearDepth(sraw);
+      if (abs(sz - cz) > radius * 1.4) continue;
       vec3 Q = viewPos(suv, sz);
       vec3 v = Q - P;
       float dist = length(v);
       if (dist < 1e-4) continue;
       float ndotv = dot(N, v / dist);
-      float rangeFalloff = smoothstep(radius * 1.45, radius * 0.22, dist);
+      float rangeFalloff = 1.0 - smoothstep(radius * 0.22, radius * 1.45, dist);
       occ += max(0.0, ndotv - bias) * rangeFalloff;
     }
 

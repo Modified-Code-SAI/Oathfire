@@ -31,8 +31,8 @@ export const OATH_RULES = {
   keptOnFall: 0.25,
 } as const;
 
-/** Cooldown recovery speed multiplier while a hero's Oath is lit (+12%). */
-export const OATH_LIT_COOLDOWN_HASTE = 1.12;
+/** Cooldown recovery speed multiplier while a hero's Oath is lit (+5% — keeps tactical cooldown cadence readable). */
+export const OATH_LIT_COOLDOWN_HASTE = 1.05;
 
 /** Instant Ultimate charge awarded to whoever fells a Lit hero. */
 export const OATH_BOUNTY_ULT = 25;

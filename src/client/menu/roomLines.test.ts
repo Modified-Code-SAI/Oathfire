@@ -41,17 +41,17 @@ describe("the line about a friend's room code", () => {
   it('says when no such room is open, and when every seat is taken', () => {
     expect(friendLine('AB12C', { code: 'AB12C', open: false })).toMatch(/There is no room AB12C open just now/);
     expect(friendLine('AB12C', { code: 'AB12C', open: true, game: 'emberRun', map: 'vowbridge', people: 10, openSeats: 0 })).toBe(
-      'Room AB12C is playing Ember Run on Vowbridge. Every seat is taken: try again when someone leaves.',
+      'Room AB12C is playing Siege on Vowbridge. Every seat is taken: try again when someone leaves.',
     );
   });
 
   it('says what the room plays and who is in it', () => {
     const room = { code: 'AB12C', open: true, game: 'stronghold', map: 'fanewood', openSeats: 4 } as const;
-    expect(friendLine('AB12C', { ...room, people: 0 })).toBe('Room AB12C is playing Stronghold on Fanewood. Nobody is in it just now. Play to join it.');
-    expect(friendLine('AB12C', { ...room, people: 1 })).toBe('Room AB12C is playing Stronghold on Fanewood. One person is in it now. Play to join them.');
-    expect(friendLine('AB12C', { ...room, people: 3, bots: false })).toBe('Room AB12C is playing Stronghold on Fanewood with no bots. 3 people are in it now. Play to join them.');
+    expect(friendLine('AB12C', { ...room, people: 0 })).toBe('Room AB12C is playing Onslaught on Fanewood. Nobody is in it just now. Play to join it.');
+    expect(friendLine('AB12C', { ...room, people: 1 })).toBe('Room AB12C is playing Onslaught on Fanewood. One person is in it now. Play to join them.');
+    expect(friendLine('AB12C', { ...room, people: 3, bots: false })).toBe('Room AB12C is playing Onslaught on Fanewood with no bots. 3 people are in it now. Play to join them.');
     expect(friendLine('AB12C', { code: 'AB12C', open: true, game: 'duel', perSide: 2, people: 1 })).toMatch(/^Room AB12C is playing a 2v2 Duel\./);
-    expect(friendLine('AB12C', { code: 'AB12C', open: true, people: 1 })).toMatch(/^Room AB12C is playing Skirmish\./);
+    expect(friendLine('AB12C', { code: 'AB12C', open: true, people: 1 })).toMatch(/^Room AB12C is playing Deathmatch\./);
   });
 });
 

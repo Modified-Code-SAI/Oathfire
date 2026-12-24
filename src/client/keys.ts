@@ -8,7 +8,7 @@
 import { BTN } from '../sim/types';
 
 /** Everything a key can be put to in a match. */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores' | 'calls' | 'ping' | 'emotes' | 'chat' | 'camera';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'jump' | 'fire' | 'alt' | 'q' | 'f' | 'ult' | 'scores' | 'itemStore' | 'heroSwap' | 'calls' | 'ping' | 'emotes' | 'chat' | 'camera';
 
 /** The actions in the order the Settings page lists them, each with its name there. */
 export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
@@ -23,6 +23,8 @@ export const ACTIONS: ReadonlyArray<readonly [Action, string]> = [
   ['f', 'Movement ability'],
   ['ult', 'Ultimate'],
   ['scores', 'Scoreboard (hold)'],
+  ['itemStore', 'Item Store (in spawn)'],
+  ['heroSwap', 'Swap Champion (in spawn)'],
   ['calls', 'Team calls (hold)'],
   ['ping', 'Ping where you aim'],
   ['emotes', 'Emotes (hold)'],
@@ -46,6 +48,8 @@ export const DEFAULT_KEYS: Readonly<Keys> = {
   f: ['KeyF', 'ShiftLeft'],
   ult: ['KeyE'],
   scores: ['Tab'],
+  itemStore: ['KeyI'],
+  heroSwap: ['KeyH'],
   calls: ['KeyC'],
   ping: ['Mouse1', 'KeyG'],
   emotes: ['KeyB'],
@@ -222,6 +226,8 @@ export const PAD_KEYS: Readonly<Partial<Record<Action, PadButton>>> = {
   ping: 'x',
   calls: 'up',
   emotes: 'down',
+  itemStore: 'left',
+  heroSwap: 'right',
   scores: 'view',
   camera: 'rs',
 };

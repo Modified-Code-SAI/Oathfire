@@ -31,6 +31,7 @@ const RULES: Record<string, Record<string, Policy>> = {
     lastControlTick: { ownerOnly: true },
     controlChain: { ownerOnly: true },
     lastDamagedTick: { ownerOnly: true },
+    lastCombatTick: { ownerOnly: true },
     'hero.spawn': { ownerOnly: true },
     'hero.lastButtons': { ownerOnly: true },
     'hero.jumpBuffer': { ownerOnly: true },

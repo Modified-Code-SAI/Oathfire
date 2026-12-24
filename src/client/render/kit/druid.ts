@@ -331,7 +331,7 @@ export class DruidFx implements HeroFx {
       spike.userData.h = fx.rand(0.85, 2.0);
       spike.userData.w = fx.rand(0.75, 1.35);
       spike.userData.delay = share * 0.14;
-      spike.castShadow = true;
+      spike.castShadow = false;
       spikes.push(spike);
       fx.shards.spawn({ pos: this.b.v2.set(x, y + 0.3, z), vel: this.b.v1.set(fx.rand(-2.4, 2.4), fx.rand(3.5, 8), fx.rand(-2.4, 2.4)), life: fx.rand(0.6, 1.05), size: [fx.rand(0.12, 0.2), 0.05], color: Math.random() < 0.5 ? [0.36, 0.27, 0.17] : LEAF.paintMid, gravity: 15, spin: fx.rand(-11, 11) });
       fx.streaks.spawn({ pos: this.b.v2.set(x, y + 0.25, z), vel: this.b.v1.set(fx.rand(-1.6, 1.6), fx.rand(3.5, 7.5), fx.rand(-1.6, 1.6)), life: fx.rand(0.24, 0.45), width: 0.055, stretch: 0.07, color: LEAF.hot, colorEnd: LEAF.cool, gravity: 7, drag: 1.5 });

@@ -36,11 +36,11 @@ export const PLAYS = {
 
 /** What each card says over its picture, and after its count. */
 const PLAY_WORDS: Record<PlayKind, { title: string; unit: string }> = {
-  defeats: { title: 'Most defeats', unit: 'defeats' },
-  damage: { title: 'Most damage', unit: 'damage' },
-  healing: { title: 'Most healing', unit: 'healing' },
-  shielded: { title: 'Most shielding', unit: 'damage shielded' },
-  assists: { title: 'Most assists', unit: 'assists' },
+  defeats: { title: 'Match MVP · Eliminations', unit: 'eliminations' },
+  damage: { title: 'Top Damage', unit: 'damage' },
+  healing: { title: 'Top Support', unit: 'healing' },
+  shielded: { title: 'Top Frontline', unit: 'shielding' },
+  assists: { title: 'Top Playmaker', unit: 'assists' },
 };
 
 /**
@@ -95,9 +95,9 @@ const card = (play: TopPlay, delay: number, mvp = false): string => {
 /** The top plays as the screen shows them between the end of a match and its summary, or '' for none. */
 export const playsHtml = (plays: readonly TopPlay[]): string => {
   if (plays.length === 0) return '';
-  return `<h2 class="tp-head">Top plays</h2>
+  return `<h2 class="tp-head">Best in Class</h2>
     <div class="tp-cards" data-n="${plays.length}">${plays.map((p, i) => card(p, 0.25 + i * PLAYS.stagger, i === 0)).join('')}</div>
-    <p class="tp-on">Click or press any key to go on</p>`;
+    <p class="tp-on">Click or press any key to continue</p>`;
 };
 
 /** The top plays again, small, under their own tab in the summary. */

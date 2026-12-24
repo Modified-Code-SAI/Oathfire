@@ -16,6 +16,19 @@ import { cardHtml, rankChip } from '../card/card';
 import { setShapeMarkers as applyShapeMarkers } from '../teamColors';
 import { esc, whole } from '../text';
 import { type MarkerShapeKind, renderMarkerSvg } from './raidHud';
+import {
+  ITEMS,
+  ITEM_IDS,
+  ITEM_STORE,
+  type ItemLevels,
+  canAffordAnyItem,
+} from '../../sim/itemStore';
+import { CATEGORY_COLORS, CREDIT_COIN_SVG, ITEM_ICON_SVG } from './itemStoreUi';
+
+const MOUNT_BADGE_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 17l3-6 4-3 5-2 2 3-3 3 2 5H5z"/><path d="M3 20h18" stroke-linecap="round"/></svg>';
+
+const ROMAN_TIER = ['', 'I', 'II', 'III'] as const;
 
 const INK = '#140e0a';
 
@@ -55,6 +68,16 @@ export interface HudFrame {
   oathMeter?: number;
   /** True while this player's Oath is lit (+12% cooldown haste & active Bounty ring). */
   oathLit?: boolean;
+  /** True while Out-of-Combat Health Regeneration is actively ticking (Paladins emerald bar shimmer). */
+  oocRegen?: boolean;
+  /** True while riding the Swift Steed out of spawn. */
+  mounted?: boolean;
+  /** Current match Credits available for the Tactical Item Store. */
+  credits?: number;
+  /** Equipped Tactical Item tiers. */
+  items?: ItemLevels;
+  /** True while standing in friendly spawn (or Practice Yard) where Item Store & Champion Swap are available. */
+  inSpawn?: boolean;
 }
 
 /** One target's health bar, already placed in the world by the game. */
@@ -115,6 +138,10 @@ export interface ResultRow extends Tally {
    * Null for a foe, whose charge is not the player's to know; left out of the table shown when a match ends.
    */
   ult?: number | null;
+  /** Equipped Tactical Items shown on the scoreboard. */
+  items?: ItemLevels;
+  /** Current Credits shown on the scoreboard. */
+  credits?: number;
 }
 
 /** What a blow of the player's landed on, for the mark at the crosshair. */
@@ -175,8 +202,22 @@ export const teamTables = (rows: readonly ResultRow[]): string => {
       ? '<i class="ult-charge ready"><u style="width:100%"></u><em>Ready</em></i>'
       : `<i class="ult-charge"><u style="width:${charge}%"></u><em>${charge}%</em></i>`;
   };
+  const hasItems = rows.some((r) => r.items && Object.keys(r.items).length > 0);
+  const itemChips = (r: ResultRow): string => {
+    if (!hasItems) return '';
+    const owned = ITEM_IDS.filter((id) => (r.items?.[id] ?? 0) > 0).slice(0, ITEM_STORE.maxSlots);
+    if (owned.length === 0) return '<span class="row-items"></span>';
+    const chips = owned
+      .map((id) => {
+        const tier = r.items?.[id] ?? 0;
+        const c = CATEGORY_COLORS[ITEMS[id].category];
+        return `<em class="it-chip" style="--slot-c:${c}" title="${esc(ITEMS[id].name)} ${ROMAN_TIER[tier]}">${esc(ITEMS[id].name.slice(0, 3).toUpperCase())}&nbsp;${ROMAN_TIER[tier]}</em>`;
+      })
+      .join('');
+    return `<span class="row-items">${chips}</span>`;
+  };
   const row = (r: ResultRow): string =>
-    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${rankChip(r.card)}${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
+    `<div class="row${r.you ? ' you' : ''}${r.down ? ' down' : ''}${r.burning ? ' burning' : ''}">${svg(ROLE_MARKS[r.role])}<span>${rankChip(r.card)}${esc(r.name)}${r.you ? ' (you)' : ''}${r.title ? ` <small class="ttl">${esc(r.title)}</small>` : ''}${itemChips(r)}</span>${ult(r)}${TALLY_KEYS.map((key) => `<b class="${best.get(key) === r[key] ? 'best' : ''}">${whole(r[key])}</b>`).join('')}</div>`;
   const side = (friend: boolean): string =>
     `<div class="team ${friend ? 'friend' : 'foe'}"><div class="row top"><span>${friend ? 'Your team' : 'Enemy team'}</span>${ults ? `<b>${friend ? 'Ultimate' : ''}</b>` : ''}${TALLY_KEYS.map((key) => `<b>${TALLY_NAMES[key]}</b>`).join('')}</div>${rows.filter((r) => r.friend === friend).map(row).join('')}</div>`;
   return `<div class="teams${ults ? ' ults' : ''}">${side(true)}${side(false)}</div>`;
@@ -298,6 +339,16 @@ export class Hud {
   private readonly hpWard: HTMLElement;
   private readonly oathFill: HTMLElement;
   private readonly oathBountyEl: HTMLElement;
+  private readonly creditsText: HTMLElement;
+  private readonly creditPopEl: HTMLElement;
+  private readonly itemSlotsEl: HTMLElement;
+  private readonly storePillEl: HTMLElement;
+  private readonly swapPillEl: HTMLElement;
+  private lastCredits = -1;
+  private lastItemsKey = '';
+  private lastInSpawn = false;
+  private lastOocRegen = false;
+  private lastMounted = false;
   private readonly crossRing: SVGCircleElement | null;
   private readonly crossRingShadow: SVGCircleElement | null;
   private readonly crossLines: SVGPathElement | null;
@@ -494,12 +545,22 @@ export class Hud {
         <div class="board tally hidden"></div>
         <div class="fallen"><b class="outlined">You have fallen</b><div class="by"></div><div class="recap"></div><span class="back outlined"></span></div>
         <div class="plate">
-          <div class="who outlined"><span class="name"></span><span class="role"></span><span class="oath-bounty" aria-label="Oath lit bounty active">${renderMarkerSvg('bounty', { size: 15 })}<em>OATH LIT</em></span></div>
+          <div class="who outlined"><span class="name"></span><span class="role"></span><span class="ooc-badge">REGEN</span><span class="oath-bounty" aria-label="Oath lit bounty active">${renderMarkerSvg('bounty', { size: 15 })}<em>OATH LIT</em></span></div>
           <div class="hp outlined"></div>
           <div class="mend outlined"></div>
           <div class="bar"><div class="ghost"></div><div class="fill"></div><div class="ward-ghost"></div><div class="ward"></div><div class="ticks"></div></div>
           <div class="oath-bar"><i class="oath-fill"></i></div>
+          <div class="hud-economy">
+            <span class="hud-credits">${CREDIT_COIN_SVG}<b>400</b></span>
+            <div class="hud-items" aria-label="Equipped tactical items"></div>
+          </div>
+          <div class="hud-credit-pop outlined" aria-hidden="true"></div>
+          <div class="hud-spawn-prompts">
+            <span class="hud-spawn-pill store-pill"><kbd>I</kbd> Item Store</span>
+            <span class="hud-spawn-pill swap-pill"><kbd>H</kbd> Swap Champion</span>
+          </div>
         </div>
+        <div class="hud-mount-badge" aria-live="polite">${MOUNT_BADGE_SVG}<span>Swift Steed &middot; Fire to Dismount</span></div>
         <div class="ult">
           <div class="ult-forge" aria-hidden="true"></div>
           <svg class="dial" viewBox="0 0 104 104">
@@ -538,6 +599,11 @@ export class Hud {
     this.hpWard = q('.bar .ward');
     this.oathFill = q('.oath-bar .oath-fill');
     this.oathBountyEl = q('.oath-bounty');
+    this.creditsText = q('.hud-credits b');
+    this.creditPopEl = q('.hud-credit-pop');
+    this.itemSlotsEl = q('.hud-items');
+    this.storePillEl = q('.store-pill');
+    this.swapPillEl = q('.swap-pill');
     this.hpText = q('.plate .hp');
     this.mend = q('.plate .mend');
     this.plateName = q('.plate .name');
@@ -891,6 +957,10 @@ export class Hud {
       if (key) key.textContent = firstKey(this.settings.keys, action, true);
     }
     this.ult.querySelector<HTMLElement>('.key')!.textContent = firstKey(this.settings.keys, 'ult', true);
+    const storeKbd = this.storePillEl.querySelector('kbd');
+    if (storeKbd) storeKbd.textContent = firstKey(this.settings.keys, 'itemStore', true);
+    const swapKbd = this.swapPillEl.querySelector('kbd');
+    if (swapKbd) swapKbd.textContent = firstKey(this.settings.keys, 'heroSwap', true);
     this.hintText = '';
   }
 
@@ -1024,11 +1094,20 @@ export class Hud {
     this.hitSize = killed ? 1 : (crit || broken ? 1.12 : 0.88) + Math.min(0.5, amount / 900);
   }
 
-  /** The player defeated `what`. Only a dummy counts toward the practice yard's "Dummies defeated". */
+  /** The player defeated `what`. Only a dummy counts toward the practice yard's "Dummies defeated" and flashes the small toast (hero eliminations use the unified ImpactHud ticker). */
   kill(what: string, dummy = false): void {
-    if (dummy) this.defeated++;
-    this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
-    this.replay(this.toast, 'show');
+    if (dummy) {
+      this.defeated++;
+      this.toast.innerHTML = `<b>Defeated</b> ${esc(what)}`;
+      this.replay(this.toast, 'show');
+    }
+  }
+
+  /** Triggered when the player earns a chunk of Credits (e.g. elimination, assist, objective capture). */
+  creditGain(amount: number, reason = ''): void {
+    if (amount <= 0) return;
+    this.creditPopEl.textContent = reason ? `+${Math.round(amount)} CR · ${reason}` : `+${Math.round(amount)} CR`;
+    this.replay(this.creditPopEl, 'show');
   }
 
   /** The player helped bring down a foe someone else finished. `what` is the fallen foe's name. */
@@ -1277,6 +1356,50 @@ export class Hud {
     this.plate.classList.toggle('low', share > 0 && share < LOW_HEALTH);
     if (s.oathMeter !== undefined || s.oathLit !== undefined) {
       this.setOathState(s.oathMeter ?? (s.oathLit ? 100 : 0), Boolean(s.oathLit));
+    }
+    const oocOn = Boolean(s.oocRegen);
+    if (oocOn !== this.lastOocRegen) {
+      this.lastOocRegen = oocOn;
+      this.plate.classList.toggle('ooc-regen', oocOn);
+    }
+    const mountedOn = Boolean(s.mounted);
+    if (mountedOn !== this.lastMounted) {
+      this.lastMounted = mountedOn;
+      this.hud.classList.toggle('mounted', mountedOn);
+    }
+    const inSpawn = Boolean(s.inSpawn);
+    if (inSpawn !== this.lastInSpawn) {
+      this.lastInSpawn = inSpawn;
+      this.hud.classList.toggle('in-spawn', inSpawn);
+    }
+    if (s.credits !== undefined) {
+      const cr = Math.max(0, Math.floor(s.credits));
+      if (cr !== this.lastCredits) {
+        if (this.lastCredits >= 0 && cr - this.lastCredits >= 40) {
+          this.creditGain(cr - this.lastCredits);
+        }
+        this.lastCredits = cr;
+        this.creditsText.textContent = `${cr}`;
+        const anyAffordable = inSpawn && canAffordAnyItem(cr, s.items);
+        this.storePillEl.classList.toggle('affordable', anyAffordable);
+      }
+    }
+    const itemsKey = ITEM_IDS.map((id) => `${id}:${s.items?.[id] ?? 0}`).join('|');
+    if (itemsKey !== this.lastItemsKey) {
+      this.lastItemsKey = itemsKey;
+      const owned = ITEM_IDS.filter((id) => (s.items?.[id] ?? 0) > 0).slice(0, ITEM_STORE.maxSlots);
+      const slots: string[] = [];
+      for (let i = 0; i < ITEM_STORE.maxSlots; i++) {
+        const id = owned[i];
+        if (!id) {
+          slots.push('<span class="hud-item-slot"></span>');
+        } else {
+          const tier = s.items?.[id] ?? 0;
+          const color = CATEGORY_COLORS[ITEMS[id].category];
+          slots.push(`<span class="hud-item-slot filled" style="--slot-c:${color}" title="${esc(ITEMS[id].name)} ${ROMAN_TIER[tier]}">${ITEM_ICON_SVG[id]}<i>${ROMAN_TIER[tier]}</i></span>`);
+        }
+      }
+      this.itemSlotsEl.innerHTML = slots.join('');
     }
 
     // Cooldowns.

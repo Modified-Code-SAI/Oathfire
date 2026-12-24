@@ -1,0 +1,262 @@
+/* Quick In-Spawn Champion & Talent Swap Overlay (Key H). */
+
+.champ-swap {
+  position: absolute;
+  inset: 0;
+  z-index: 63;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at center, rgba(16, 26, 46, 0.72), rgba(10, 15, 28, 0.90));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  font-family: var(--body);
+  color: var(--parchment);
+}
+
+.champ-swap.hidden {
+  display: none;
+}
+
+.cs-frame {
+  width: min(920px, calc(100vw - 48px));
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  padding: 20px 24px;
+  background: linear-gradient(180deg, rgba(24, 36, 62, 0.96), rgba(14, 20, 34, 0.98));
+  border: 1px solid rgba(232, 184, 75, 0.54);
+  clip-path: var(--chamfer-lg);
+  box-shadow: 0 28px 80px rgba(6, 10, 20, 0.85);
+}
+
+.cs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(232, 184, 75, 0.28);
+}
+
+.cs-head h2 {
+  margin: 0;
+  font: 700 20px/1 var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.cs-roles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 780px) {
+  .cs-roles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cs-role-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cs-role-col[data-role='bulwark'] { --rc: #4ca6ff; }
+.cs-role-col[data-role='striker'] { --rc: #f06449; }
+.cs-role-col[data-role='prowler'] { --rc: #c471f5; }
+.cs-role-col[data-role='mender'] { --rc: #3ed69a; }
+
+.cs-role-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1 var(--display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rc);
+  padding-bottom: 5px;
+  border-bottom: 2px solid var(--rc);
+}
+
+.cs-role-title svg {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
+
+.cs-hero-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--parchment);
+  background: rgba(14, 20, 34, 0.84);
+  border: 1px solid rgba(169, 183, 208, 0.24);
+  border-left: 3px solid var(--rc);
+  clip-path: var(--chamfer-sm);
+  transition: transform 0.12s, border-color 0.14s, background 0.14s;
+}
+
+.cs-hero-btn img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border: 1px solid rgba(232, 184, 75, 0.35);
+}
+
+.cs-hero-btn b {
+  display: block;
+  font: 700 14px/1.15 var(--display);
+  letter-spacing: 0.04em;
+}
+
+.cs-hero-btn span {
+  display: block;
+  font: 500 12px/1.2 var(--body);
+  color: var(--parchment-dim);
+}
+
+.cs-hero-btn:hover {
+  background: rgba(30, 44, 73, 0.92);
+  border-color: var(--rc);
+  transform: translateY(-1px);
+}
+
+.cs-hero-btn.on {
+  border-color: var(--gold-bright);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rc) 24%, #162036), rgba(22, 32, 54, 0.96));
+  box-shadow: 0 0 16px color-mix(in srgb, var(--rc) 32%, transparent);
+}
+
+.cs-talents {
+  padding: 12px 14px;
+  background: rgba(14, 20, 34, 0.72);
+  border: 1px solid rgba(232, 184, 75, 0.26);
+  margin-bottom: 16px;
+}
+
+.cs-talents-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cs-talents-head strong {
+  font: 700 14px/1 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+}
+
+.cs-bodies {
+  display: flex;
+  gap: 6px;
+}
+
+.cs-body-btn {
+  padding: 4px 10px;
+  cursor: pointer;
+  background: rgba(22, 32, 54, 0.85);
+  border: 1px solid rgba(169, 183, 208, 0.28);
+  color: var(--parchment-dim);
+  font: 700 12px/1.2 var(--display);
+  letter-spacing: 0.06em;
+}
+
+.cs-body-btn.on {
+  border-color: var(--gold);
+  color: var(--gold-bright);
+  background: rgba(46, 74, 118, 0.92);
+}
+
+.cs-talent-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .cs-talent-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cs-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cs-slot-label {
+  font: 700 10px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--parchment-dim);
+}
+
+.cs-form-btn {
+  padding: 5px 7px;
+  cursor: pointer;
+  text-align: left;
+  font: 600 12px/1.2 var(--body);
+  color: var(--parchment-dim);
+  background: rgba(22, 32, 54, 0.85);
+  border: 1px solid rgba(169, 183, 208, 0.22);
+}
+
+.cs-form-btn.on {
+  color: var(--gold-bright);
+  border-color: var(--gold);
+  background: rgba(46, 74, 118, 0.9);
+}
+
+.cs-form-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cs-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.cs-confirm {
+  padding: 10px 26px;
+  cursor: pointer;
+  border: none;
+  background: linear-gradient(180deg, #f3c85c, #d9952a 58%, #b67418);
+  color: #0e1422;
+  font: 700 15px/1 var(--display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  clip-path: var(--chamfer-sm);
+  box-shadow: 0 0 0 1px #ffe7a8, 0 8px 22px rgba(232, 184, 75, 0.35);
+}
+
+.cs-confirm:hover {
+  filter: brightness(1.08);
+}
+
+.cs-cancel {
+  padding: 10px 18px;
+  cursor: pointer;
+  background: rgba(22, 32, 54, 0.88);
+  border: 1px solid rgba(169, 183, 208, 0.34);
+  color: var(--parchment);
+  font: 700 13px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  clip-path: var(--chamfer-sm);
+}

@@ -241,7 +241,7 @@ export class ClericFx implements HeroFx {
         if (gone >= 0) gone += dt;
         const show = Math.min(1, age / 0.18) * (gone < 0 ? 1 : Math.max(0, 1 - gone / 0.25));
         const feet = this.b.v2.set(unit.pos.x, unit.pos.y, unit.pos.z);
-        if (drapedAt.distanceToSquared(feet) > 0.015) {
+        if (drapedAt.distanceToSquared(feet) > 0.45) {
           drapedAt.copy(feet);
           sheet.drape(feet, 1.35, this.b.level, 0.06);
         }

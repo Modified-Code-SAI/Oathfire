@@ -6,6 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HOME_RUN, giveHomeRun, running } from '../../src/sim/modes';
 import { initPhysics } from '../../src/sim/physics';
+import { BTN } from '../../src/sim/types';
 import { TestNet } from './harness';
 
 beforeAll(async () => {
@@ -15,18 +16,16 @@ beforeAll(async () => {
 const STILL = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
 
 /**
- * Ann, on the given link, runs down Vowbridge's deck toward its ring with the run on. Vowbridge's deck runs
- * straight to the ring, so she is still running hard when the run ends. Bob, an enemy on a quick link, stands
- * at `bobZ` on the deck, coming her way if `bobWalks`, so that where Ann sees him is not where he is. Returns
- * where along the deck her run ended, and how many times her game was put right from then on.
+ * Ann, on the given link, rides her Swift Steed mount down Vowbridge's deck and dismounts by firing
+ * (or taking damage). Returns whether she dismounted cleanly and how many prediction corrections occurred.
  */
-const runDown = async (latencyMs: number, jitterMs: number, bobZ: number, bobWalks: boolean): Promise<{ endedAt: number | null; corrections: number }> => {
+const rideAndDismount = async (latencyMs: number, jitterMs: number, trigger: 'fire' | 'damage'): Promise<{ dismounted: boolean; corrections: number }> => {
   const net = new TestNet({ game: 'stronghold', mapId: 'vowbridge', bots: false }, 5);
   const ann = await net.join('Ann', { latencyMs, jitterMs }, 60, 'warrior');
   const bob = await net.join('Bob', { latencyMs: 40, jitterMs: 5, team: 1 }, 60, 'rogue');
   const a = net.unitOf(ann), b = net.unitOf(bob);
   a.pos = { x: 0, y: 8.2, z: 28 };
-  b.pos = { x: 0, y: 8.2, z: bobZ };
+  b.pos = { x: 0, y: 8.2, z: -20 };
   ann.input = { ...STILL };
   bob.input = { ...STILL };
   net.run(1.5);
@@ -35,36 +34,36 @@ const runDown = async (latencyMs: number, jitterMs: number, bobZ: number, bobWal
   expect(running(net.unitOf(ann))).toBe(true);
 
   const before = ann.client.stats.corrections;
-  let endedAt: number | null = null;
-  ann.onFrame = () => {
-    if (endedAt === null && !running(net.unitOf(ann))) endedAt = net.unitOf(ann).pos.z;
-  };
   ann.input = { ...STILL, moveZ: 1 };
-  if (bobWalks) bob.input = { ...STILL, yaw: Math.PI, moveZ: 1 };
-  net.run(3);
-  return { endedAt, corrections: ann.client.stats.corrections - before };
+  net.run(1.2);
+  expect(running(net.unitOf(ann))).toBe(true);
+  if (trigger === 'fire') {
+    ann.input = { ...STILL, moveZ: 1, buttons: BTN.FIRE };
+    net.run(0.1);
+    ann.input = { ...STILL, moveZ: 1 };
+    net.run(0.6);
+  } else {
+    net.match.sim.damage(a, 50, b, 'throwingKnives', a.pos);
+    net.run(0.8);
+  }
+  return { dismounted: !running(net.unitOf(ann)), corrections: ann.client.stats.corrections - before };
 };
 
-describe('the run out of base, online', () => {
+describe('the run out of base, online (Swift Steed Mount)', () => {
   for (const [latencyMs, jitterMs] of [
     [110, 25],
     [180, 40],
   ] as const) {
-    it(`ends at the ring without pulling you back, on ${latencyMs} ms`, async () => {
-      const { endedAt, corrections } = await runDown(latencyMs, jitterMs, -55, false);
-      expect(endedAt).not.toBeNull();
-      expect(endedAt!).toBeLessThan(HOME_RUN.objectiveNear);
+    it(`rides smoothly and dismounts cleanly on firing without pulling you back, on ${latencyMs} ms`, async () => {
+      const { dismounted, corrections } = await rideAndDismount(latencyMs, jitterMs, 'fire');
+      expect(dismounted).toBe(true);
       expect(corrections).toBe(0);
     });
 
-    it(`ends with an enemy near, as you see him, without pulling you back, on ${latencyMs} ms`, async () => {
-      // From a few places, so that the moment he comes near falls in different places between the checks.
-      for (const bobZ of [-5, -6, -7, -8]) {
-        const { endedAt, corrections } = await runDown(latencyMs, jitterMs, bobZ, true);
-        expect(endedAt, `Bob from ${bobZ}`).not.toBeNull();
-        expect(endedAt!, `Bob from ${bobZ}`).toBeGreaterThan(HOME_RUN.objectiveNear + 2);
-        expect(corrections, `Bob from ${bobZ}`).toBe(0);
-      }
+    it(`dismounts when struck by an enemy, on ${latencyMs} ms`, async () => {
+      const { dismounted } = await rideAndDismount(latencyMs, jitterMs, 'damage');
+      expect(dismounted).toBe(true);
+      expect(HOME_RUN.speed).toBe(1.65);
     });
 
     it(`starts the moment you come back, on ${latencyMs} ms`, async () => {
@@ -80,7 +79,7 @@ describe('the run out of base, online', () => {
       for (let i = 0; i < 200 && !net.unitOf(ann).alive; i++) net.run(0.05);
       expect(net.unitOf(ann).alive).toBe(true);
 
-      // Ann holds the key down through it all, and runs out of the gate.
+      // Ann holds the key down through it all, and rides out of the gate.
       const before = ann.client.stats.corrections;
       let hasted = 0;
       ann.onFrame = () => {

@@ -1,27 +1,26 @@
-// The run out of base: a hero who has just come back moves fast until they are near the fight.
+// Swift Steed (Spawn Mount): Paladins-inspired mount out of spawn at match start, round start, and respawn.
 //
-// It does the job a mount does in other games, with nothing to draw and nothing to learn. The speed is an
-// ordinary haste, so it does not stack with a hero's own; it ends the moment an enemy is near, the hero
-// hurts someone or is hurt, or they reach what is being fought over.
+// Grants steady mounted riding speed (`1.65x`) across the arena until the champion attacks, casts an ability,
+// takes damage, or dismounts — never abruptly stripping the mount just because an enemy happens to be behind a wall.
 
 import type { Sim } from '../sim';
 import type { SimEvent, Unit } from '../types';
-import { type V3, v3 } from '../vec';
+import type { V3 } from '../vec';
 
 export const HOME_RUN = {
-  /** How many times a hero's own speed. */
-  speed: 2,
-  /** The longest it lasts, in seconds. */
-  seconds: 14,
-  /** It ends with an enemy hero this near, or the objective this near, in metres. */
-  enemyNear: 22,
-  objectiveNear: 14,
+  /** Mounted speed multiplier relative to a champion's base walk speed. */
+  speed: 1.65,
+  /** Maximum mount duration in seconds before naturally expiring. */
+  seconds: 24,
+  /** Legacy fields kept for API compatibility. */
+  enemyNear: 0,
+  objectiveNear: 0,
 } as const;
 
 const ABILITY = 'homeRun';
 
-/** Gives the run to every hero who came back this tick, and takes it from those who have arrived. `events` are the tick's own. */
-export const stepHomeRun = (sim: Sim, events: readonly SimEvent[], objective: V3 | null): void => {
+/** Mounts heroes who respawned this tick and dismounts anyone who dealt or took damage. */
+export const stepHomeRun = (sim: Sim, events: readonly SimEvent[], _objective: V3 | null): void => {
   for (const ev of events) {
     if (ev.type === 'respawn') {
       const u = sim.unit(ev.unit);
@@ -33,43 +32,34 @@ export const stepHomeRun = (sim: Sim, events: readonly SimEvent[], objective: V3
       }
     }
   }
-  for (const u of sim.units) arriveHome(sim, u, objective);
 };
 
-/** Gives hero `u`, who has just come back, the run out of base. */
+/** Mounts hero `u` onto their Swift Steed when spawning or resetting for a round. */
 export const giveHomeRun = (sim: Sim, u: Unit): void => {
   if (u.hero && u.alive) sim.addEffect(u, 'haste', u, ABILITY, HOME_RUN.seconds, HOME_RUN.speed);
 };
 
 /**
- * Ends hero `u`'s run if, on this tick, they have reached the objective or an enemy is near. A player's own game
- * calls this for their hero on the same ticks as the server, so that the run ends there the moment it ends on
- * the server; heard of a round trip later, it pulled the hero back most of a metre.
+ * Dismounts hero `u` immediately (called when firing/casting an ability or manually dismounting).
+ * Kept exported as `dismountHero` alongside `arriveHome` compatibility stub.
  */
-export const arriveHome = (sim: Sim, u: Unit, objective: V3 | null): void => {
-  if (sim.tick % 6 !== 0 || !u.hero || !u.alive || !running(u)) return;
-  const arrived = objective !== null && Math.hypot(u.pos.x - objective.x, u.pos.z - objective.z) < HOME_RUN.objectiveNear;
-  if (arrived || enemyNear(sim, u)) end(sim, u);
+export const dismountHero = (sim: Sim, u: Unit): void => {
+  end(sim, u);
 };
 
-/** Starts everyone's run at once, as at the start of a match. */
+/** Compatibility hook — Swift Steed now stays mounted until the champion attacks, casts, or takes damage. */
+export const arriveHome = (_sim: Sim, _u: Unit, _objective: V3 | null): void => {
+  // Intentionally no-op: Paladins mounts remain active until combat action or damage taken.
+};
+
+/** Mounts every living hero at match start or new round start. */
 export const startHomeRun = (sim: Sim): void => {
   for (const u of sim.units) if (u.hero && u.alive) sim.addEffect(u, 'haste', u, ABILITY, HOME_RUN.seconds, HOME_RUN.speed);
 };
 
+/** True while hero `u` is currently riding their Swift Steed mount. */
 export const running = (u: Unit): boolean => u.effects.some((e) => e.ability === ABILITY && e.kind === 'haste');
 
 const end = (sim: Sim, u: Unit): void => {
   if (running(u)) sim.removeEffects(u, ABILITY, 'haste');
-};
-
-const seen = v3();
-
-/** True with an enemy hero near `u`, where `u`'s player sees them: their own game has only that picture to go by. */
-const enemyNear = (sim: Sim, u: Unit): boolean => {
-  for (const o of sim.units) {
-    if (!o.hero || !o.alive || o.team === u.team || !sim.seenBy(u, o, seen)) continue;
-    if (Math.hypot(seen.x - u.pos.x, seen.y - u.pos.y, seen.z - u.pos.z) < HOME_RUN.enemyNear) return true;
-  }
-  return false;
 };

@@ -128,7 +128,7 @@ describe('an opening', () => {
     const { opening, film, session } = make();
     opening.start();
     const info = film.info!;
-    expect(info.kind).toBe('Skirmish');
+    expect(info.kind).toBe('Deathmatch');
     expect(info.map).toBe(session.map.name);
     expect(info.ours).toHaveLength(5);
     expect(info.theirs).toHaveLength(5);

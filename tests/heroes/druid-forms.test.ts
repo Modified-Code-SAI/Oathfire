@@ -57,9 +57,8 @@ describe('Longthorn', () => {
 
   it('throws one hard thorn at a time, at a slow rhythm', () => {
     const { m, me, foe } = duel({ primary: 2 }, 20);
-    m.run(2, [[me, { buttons: BTN.FIRE }]]);
+    m.run(L.interval * 2 + 0.05, [[me, { buttons: BTN.FIRE }]]);
     m.run(0.4);
-    // Thrown at 0, 0.9 and 1.8 seconds.
     expect(m.of('fire').map((e) => e.ability)).toEqual(['longthorn', 'longthorn', 'longthorn']);
     expect(m.damageTo(foe, 'longthorn')).toBe(L.damage * 3);
     expect(L.damage).toBeGreaterThan(D.thornVolley.damage * D.thornVolley.darts);
@@ -197,7 +196,7 @@ describe('Stalking Cat', () => {
     expect(Math.hypot(me.pos.x - at.x, me.pos.z - at.z)).toBeLessThan(0.05);
     m.clear();
     m.tap(me, BTN.FIRE);
-    expect(m.damageTo(foe, 'stalkingCat')).toBe(D.direCat.clawDamage * S.firstStrike);
+    expect(m.damageTo(foe, 'stalkingCat')).toBe(Math.round(D.direCat.clawDamage * S.firstStrike));
     expect(m.sim.isStealthed(me)).toBe(false);
     m.clear();
     m.run(D.direCat.clawInterval + 0.05, [[me, { buttons: BTN.FIRE }]]);

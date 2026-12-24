@@ -17,8 +17,8 @@ export type DetonationKind = 'solarOverload' | 'shatterWard' | 'soulRend' | 'cin
 export const PRIMER_DURATION_SECONDS = 4.5;
 export const PRIMER_DURATION_TICKS = ticks(PRIMER_DURATION_SECONDS);
 
-/** Per-target internal cooldown between Oath Detonations (6.0 seconds = 360 ticks). */
-export const DETONATION_ICD_SECONDS = 6.0;
+/** Per-target internal cooldown between Oath Detonations (9.0 seconds = 540 ticks). */
+export const DETONATION_ICD_SECONDS = 9.0;
 export const DETONATION_ICD_TICKS = ticks(DETONATION_ICD_SECONDS);
 
 /** Active Primer sitting on a unit. */
@@ -110,9 +110,9 @@ export const DETONATION_SPECS = {
   soulRend: {
     kind: 'soulRend',
     name: 'Soul Rend',
-    damage: 65,
-    cooldownRefund: 0.15,
-    healPulse: 45,
+    damage: 45,
+    cooldownRefund: 0.05,
+    healPulse: 40,
     healRadius: 8.0,
   } satisfies SoulRendSpec,
   cinderBloom: {
@@ -485,8 +485,8 @@ export const resolveSynergyHit = (state: SynergyState, hit: SynergyHitInput): Sy
 export const OATHSTEP_WINDOW_SECONDS = 0.22;
 export const OATHSTEP_WINDOW_TICKS = ticks(OATHSTEP_WINDOW_SECONDS);
 
-/** Cooldown fraction refunded on a successful Oathstep (35%). */
-export const OATHSTEP_COOLDOWN_REFUND = 0.35;
+/** Cooldown fraction refunded on a successful Oathstep (12% — tactical reward without chaotic reset loops). */
+export const OATHSTEP_COOLDOWN_REFUND = 0.12;
 
 /** Stagger multiplier granted to the hero's follow-up counter window (1.25x). */
 export const OATHSTEP_STAGGER_BONUS = 1.25;

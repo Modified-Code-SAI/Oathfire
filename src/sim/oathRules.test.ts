@@ -17,7 +17,7 @@ describe('OathTracker authoritative rules', () => {
     expect(OATH_RULES.keptOnFall).toBe(0.25);
     expect(OATH_RULES.quiet).toBe(2);
     expect(OATH_RULES.cool).toBeCloseTo(1 / 30, 10);
-    expect(OATH_LIT_COOLDOWN_HASTE).toBe(1.12);
+    expect(OATH_LIT_COOLDOWN_HASTE).toBe(1.05);
     expect(OATH_BOUNTY_ULT).toBe(25);
     expect(OATH_BOUNTY_SCORE).toBe(1);
   });
@@ -53,7 +53,7 @@ describe('OathTracker authoritative rules', () => {
     expect(tracker.stateOf(1).meter).toBe(100);
     expect(tracker.isLit(1)).toBe(true);
     expect(tracker.hasBounty(1)).toBe(true);
-    expect(tracker.cooldownScale(1)).toBe(1.12);
+    expect(tracker.cooldownScale(1)).toBe(1.05);
     expect(tracker.litUnitIds()).toEqual([1]);
 
     const events = tracker.stepTick(DT);
@@ -161,7 +161,7 @@ describe('OathTracker authoritative rules', () => {
     const restored = new OathTracker();
     restored.loadSnapshot(packed);
     expect(restored.isLit(5)).toBe(true);
-    expect(restored.cooldownScale(5)).toBe(1.12);
+    expect(restored.cooldownScale(5)).toBe(1.05);
     expect(restored.stateOf(2).meter).toBe(50);
     expect(restored.stateOf(9).meter).toBe(24);
     expect(restored.packSnapshot()).toEqual(packed);
@@ -195,10 +195,10 @@ describe('OathTracker authoritative rules', () => {
     expect(heroA.oathLit).toBe(true);
     expect(sim.getOathSnapshot().entries.some((e) => e[0] === heroA.id && e[2] === 1)).toBe(true);
 
-    // Cooldown ticks down at 1.12x while Lit (100 ticks -> 112 cooldown ticks deducted)
+    // Cooldown ticks down at 1.05x while Lit (100 ticks -> 105 cooldown ticks deducted)
     heroA.hero!.cooldown.q = 600;
     for (let i = 0; i < 100; i++) sim.step(new Map());
-    expect(heroA.hero!.cooldown.q).toBe(600 - 112);
+    expect(heroA.hero!.cooldown.q).toBe(600 - 105);
 
     // Felling the Lit hero awards +25 Ult and emits oathBounty
     heroB.hero!.ult = 10;

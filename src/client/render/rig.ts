@@ -188,7 +188,6 @@ export class Skin {
       if (wasSolid !== solid) {
         mat.transparent = !solid;
         mat.depthWrite = solid;
-        mat.needsUpdate = true;
       }
     }
   }
@@ -846,9 +845,12 @@ export class Biped {
     return this.root.getObjectByName(name);
   }
 
+  private readonly wantScratch = new Map<string, number>();
+
   /** The loops and their shares that the base asks for now. */
   private wanted(): Map<string, number> {
-    const want = new Map<string, number>();
+    const want = this.wantScratch;
+    want.clear();
     const base = this.base;
     if (this.down) return want;
     if (base.kind === 'one') {

@@ -214,7 +214,7 @@ varying vec4 vTint;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(size * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 420.0);
+  gl_PointSize = clamp(size * pixelsPerMetre / max(-mv.z, 0.05), 0.0, 180.0);
   vTint = vec4(tint.rgb, tint.a * smoothstep(0.18, 0.65, -mv.z));
 }
 `;
@@ -224,7 +224,7 @@ varying vec4 vTint;
 void main() {
   vec2 p = gl_PointCoord - 0.5;
   float d = length(p);
-  float a = smoothstep(0.5, 0.5 - softness, d);
+  float a = 1.0 - smoothstep(0.5 - softness, 0.5, d);
   if (a * vTint.a < 0.004) discard;
   // Crisp HDR hot center for soft glowing motes/embers so they shimmer softly into bloom.
   float hot = smoothstep(0.32, 0.48, softness) * exp(-d * d * 24.0);
@@ -270,6 +270,7 @@ export class Particles {
   /** How far through its life each is, 0 to 1, for those drawn as lumpy puffs (`billow`). */
   private readonly age: Float32Array | null;
   private cursor = 0;
+  private active = false;
   readonly material: THREE.ShaderMaterial;
 
   /**
@@ -322,37 +323,58 @@ export class Particles {
   spawn(s: ParticleSpec): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.max;
-    this.pos.set([s.pos.x, s.pos.y, s.pos.z], i * 3);
-    this.vel.set([s.vel.x, s.vel.y, s.vel.z], i * 3);
+    const p3 = i * 3;
+    this.pos[p3] = s.pos.x;
+    this.pos[p3 + 1] = s.pos.y;
+    this.pos[p3 + 2] = s.pos.z;
+    this.vel[p3] = s.vel.x;
+    this.vel[p3 + 1] = s.vel.y;
+    this.vel[p3 + 2] = s.vel.z;
     this.life[i] = this.maxLife[i] = s.life;
-    this.sizes.set(s.size, i * 2);
+    const i2 = i * 2;
+    this.sizes[i2] = s.size[0];
+    this.sizes[i2 + 1] = s.size[1];
     const end = s.colorEnd ?? s.color;
-    this.colors.set([s.color[0], s.color[1], s.color[2], end[0], end[1], end[2], s.alpha ?? 1], i * 7);
-    this.physics.set([s.gravity ?? 0, s.drag ?? 0], i * 2);
+    const c = i * 7;
+    this.colors[c] = s.color[0];
+    this.colors[c + 1] = s.color[1];
+    this.colors[c + 2] = s.color[2];
+    this.colors[c + 3] = end[0];
+    this.colors[c + 4] = end[1];
+    this.colors[c + 5] = end[2];
+    this.colors[c + 6] = s.alpha ?? 1;
+    this.physics[i2] = s.gravity ?? 0;
+    this.physics[i2 + 1] = s.drag ?? 0;
+    this.active = true;
   }
 
   update(dt: number): void {
+    if (!this.active) return;
+    let alive = 0;
     for (let i = 0; i < this.max; i++) {
       if (this.life[i]! <= 0) {
         this.size[i] = 0;
         continue;
       }
       this.life[i]! -= dt;
+      if (this.life[i]! > 0) alive++;
       const t = 1 - Math.max(0, this.life[i]!) / this.maxLife[i]!;
       const drag = Math.max(0, 1 - this.physics[i * 2 + 1]! * dt);
-      this.vel[i * 3]! *= drag;
-      this.vel[i * 3 + 1]! = this.vel[i * 3 + 1]! * drag - this.physics[i * 2]! * dt;
-      this.vel[i * 3 + 2]! *= drag;
-      this.pos[i * 3]! += this.vel[i * 3]! * dt;
-      this.pos[i * 3 + 1]! += this.vel[i * 3 + 1]! * dt;
-      this.pos[i * 3 + 2]! += this.vel[i * 3 + 2]! * dt;
+      const i3 = i * 3;
+      this.vel[i3]! *= drag;
+      this.vel[i3 + 1]! = this.vel[i3 + 1]! * drag - this.physics[i * 2]! * dt;
+      this.vel[i3 + 2]! *= drag;
+      this.pos[i3]! += this.vel[i3]! * dt;
+      this.pos[i3 + 1]! += this.vel[i3 + 1]! * dt;
+      this.pos[i3 + 2]! += this.vel[i3 + 2]! * dt;
       this.size[i] = this.sizes[i * 2]! + (this.sizes[i * 2 + 1]! - this.sizes[i * 2]!) * t;
       const c = i * 7;
-      this.tint[i * 4] = this.colors[c]! + (this.colors[c + 3]! - this.colors[c]!) * t;
-      this.tint[i * 4 + 1] = this.colors[c + 1]! + (this.colors[c + 4]! - this.colors[c + 1]!) * t;
-      this.tint[i * 4 + 2] = this.colors[c + 2]! + (this.colors[c + 5]! - this.colors[c + 2]!) * t;
+      const i4 = i * 4;
+      this.tint[i4] = this.colors[c]! + (this.colors[c + 3]! - this.colors[c]!) * t;
+      this.tint[i4 + 1] = this.colors[c + 1]! + (this.colors[c + 4]! - this.colors[c + 1]!) * t;
+      this.tint[i4 + 2] = this.colors[c + 2]! + (this.colors[c + 5]! - this.colors[c + 2]!) * t;
       // Hold, then fade over the last 40% of life.
-      this.tint[i * 4 + 3] = this.colors[c + 6]! * Math.min(1, (1 - t) / 0.4);
+      this.tint[i4 + 3] = this.colors[c + 6]! * Math.min(1, (1 - t) / 0.4);
       if (this.age) this.age[i] = t;
     }
     const g = this.points.geometry;
@@ -360,6 +382,7 @@ export class Particles {
     g.getAttribute('tint').needsUpdate = true;
     g.getAttribute('size').needsUpdate = true;
     if (this.age) g.getAttribute('age').needsUpdate = true;
+    this.active = alive > 0;
   }
 }
 
@@ -435,13 +458,9 @@ export const UP = new THREE.Vector3(0, 1, 0);
 /** The height of the ground under a point, given a height to look near. */
 export type Ground = (x: number, z: number, near: number) => number;
 
-const SHEET_RINGS = [0.12, 0.26, 0.4, 0.52, 0.64, 0.75, 0.84, 0.91, 0.96, 1];
-const SHEET_SPOKES = 40;
+const SHEET_RINGS = [0.22, 0.48, 0.72, 0.88, 1];
+const SHEET_SPOKES = 24;
 const SHEET_CORNERS = 1 + SHEET_RINGS.length * SHEET_SPOKES;
-/** A drop taller than this between two corners of the sheet is a step, not a slope. */
-const SHEET_STEP = 0.35;
-/** A drop lower than this is not worth telling apart. */
-const SHEET_EVEN = 0.08;
 
 /**
  * A round sheet that lies on the ground whatever its shape, so a mark drawn on it follows
@@ -486,57 +505,24 @@ export class GroundSheet {
     }
   }
 
-  /** Lays the sheet over the ground around a point. */
+  /** Lays the sheet over the ground around a point using a fast single-pass height drape. */
   drape(centre: THREE.Vector3, radius: number, ground: Ground, lift = 0.07): void {
     const { flat, height, position: at } = this;
-    // The sheet follows a slope, a step or the top of a crate. Anything taller it runs straight through:
-    // climbing a stack of crates or a wall, it would stand up off the ground like a tent.
-    const groundAt = (x: number, z: number): number => {
-      const rise = ground(centre.x + x * radius, centre.z + z * radius, centre.y) - centre.y;
-      return Math.abs(rise) > 1.3 ? 0 : rise;
-    };
     // Corners are kept relative to the middle, so the sheet is sorted among other see-through things by where it is.
     this.mesh.position.copy(centre);
     this.radius = radius;
-    for (let k = 0; k < SHEET_CORNERS; k++) height[k] = groundAt(flat[k * 2]!, flat[k * 2 + 1]!);
+    const centerRise = ground(centre.x, centre.z, centre.y) - centre.y;
+    height[0] = Math.abs(centerRise) > 1.3 ? 0 : centerRise;
     at.setXYZ(0, 0, height[0]! + lift, 0);
-    for (let i = 0, k = 1; i < SHEET_RINGS.length; i++) {
-      for (let j = 0; j < SHEET_SPOKES; j++, k++) {
-        let x = flat[k * 2]!, z = flat[k * 2 + 1]!;
-        const level = height[k]!;
-        // A corner beside a step, above it or below, is slid up to the step's edge, so the sheet
-        // runs down the step's face in place of slanting across the gap between the two corners.
-        // Beside two steps it is slid to each in turn, and ends at the corner where they meet.
-        // Its neighbours are every corner it shares a triangle with: along its ring, along its
-        // spoke, and across the slant that splits each four-sided patch in two.
-        const row = 1 + i * SHEET_SPOKES;
-        const next = (j + 1) % SHEET_SPOKES, last = (j + SHEET_SPOKES - 1) % SHEET_SPOKES;
-        const around = [row + next, row + last];
-        if (i > 0) around.push(k - SHEET_SPOKES, row - SHEET_SPOKES + next);
-        else around.push(0);
-        if (i < SHEET_RINGS.length - 1) around.push(k + SHEET_SPOKES, row + SHEET_SPOKES + last);
-        let moved = false;
-        for (const n of around) {
-          const drop = Math.abs(height[n]! - level);
-          if (drop < SHEET_EVEN) continue;
-          const tx = flat[n * 2]! - x, tz = flat[n * 2 + 1]! - z;
-          // A low drop may be a slope or a low step, such as the side of a ramp near its foot.
-          // On a slope the ground half way across is half way up; at a step it is not.
-          if (drop <= SHEET_STEP && Math.abs(groundAt(x + tx / 2, z + tz / 2) - (level + height[n]!) / 2) < drop * 0.3) continue;
-          // Find how far toward the other corner the ground stays at this corner's level.
-          const edge = Math.min(drop, SHEET_STEP) / 2;
-          let near = 0, far = 1;
-          for (let step = 0; step < 4; step++) {
-            const mid = (near + far) / 2;
-            if (Math.abs(groundAt(x + tx * mid, z + tz * mid) - level) > edge) far = mid;
-            else near = mid;
-          }
-          x += tx * near;
-          z += tz * near;
-          moved = moved || near > 0;
-        }
-        at.setXYZ(k, x * radius, (moved ? groundAt(x, z) : level) + lift, z * radius);
-      }
+    for (let k = 1; k < SHEET_CORNERS; k++) {
+      const fx = flat[k * 2]!;
+      const fz = flat[k * 2 + 1]!;
+      const wx = fx * radius;
+      const wz = fz * radius;
+      const rise = ground(centre.x + wx, centre.z + wz, centre.y) - centre.y;
+      const level = Math.abs(rise) > 1.3 ? 0 : rise;
+      height[k] = level;
+      at.setXYZ(k, wx, level + lift, wz);
     }
     at.needsUpdate = true;
     this.picture();
@@ -1108,9 +1094,9 @@ export class Effects {
   }
 
   /** A dark scorch that fades from the ground or a wall. Routed to persistent Decals when attached. */
-  scorch(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, life = 5): void {
+  scorch(pos: THREE.Vector3, normal: THREE.Vector3, radius: number, life = 4.5): void {
     if (this.decals) {
-      this.decals.spawn('scorch', pos, normal, radius * 1.45, Math.max(life, 12));
+      this.decals.spawn('scorch', pos, normal, radius * 1.45, Math.min(Math.max(life, 4.0), 5.5));
       return;
     }
     const soot = this.drawnMat(glowMap(), [0.05, 0.035, 0.03], 0.85, false);
@@ -1131,11 +1117,19 @@ export class Effects {
     });
   }
 
+  private disposeBoltView(view: BoltView): void {
+    this.scene.remove(view.group);
+    view.group.traverse((node) => {
+      const mat = (node as THREE.Mesh | THREE.Sprite).material as THREE.Material | undefined;
+      if (mat && !mat.userData.shared) mat.dispose();
+    });
+    view.ribbon.dispose();
+  }
+
   boltImpact(projectileId: number, pos: V3, normal: V3, burstRadius: number, solid = true): void {
     const view = this.bolts.get(projectileId);
     if (view) {
-      this.scene.remove(view.group);
-      view.ribbon.dispose();
+      this.disposeBoltView(view);
       this.bolts.delete(projectileId);
     }
     const p = tv(pos), n = tv(normal);
@@ -1230,7 +1224,7 @@ export class Effects {
       shard.rotation.set(Math.sin(a) * lean, this.rand(0, 6), -Math.cos(a) * lean);
       shard.userData.h = tall;
       shard.userData.w = wide;
-      shard.castShadow = true;
+      shard.castShadow = false;
       shards.push(shard);
     };
     for (let i = 0; i < count; i++) {
@@ -1608,8 +1602,7 @@ export class Effects {
   /** Clears away everything in flight or fading, for a new sitting of play. */
   reset(): void {
     for (const view of this.bolts.values()) {
-      this.scene.remove(view.group);
-      view.ribbon.dispose();
+      this.disposeBoltView(view);
     }
     this.bolts.clear();
     for (const strike of [...this.meteors.keys()]) this.clearMeteor(strike);
@@ -1664,8 +1657,7 @@ export class Effects {
       const p = sim.projectiles.find((q) => q.id === id);
       if (!p) {
         // Timed out in the air with no impact.
-        this.scene.remove(view.group);
-        view.ribbon.dispose();
+        this.disposeBoltView(view);
         this.bolts.delete(id);
         continue;
       }

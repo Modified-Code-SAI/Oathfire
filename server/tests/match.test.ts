@@ -736,7 +736,7 @@ describe('what a player sends', () => {
       for (const e of out) seen.push({ cause: e.cause, ev: e.ev as SimEvent });
       return out;
     };
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 55; i++) {
       match.receive(player, inputMessage(match.tick + 1, [still(BTN.FIRE)]));
       match.step();
     }

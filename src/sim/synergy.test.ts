@@ -39,10 +39,10 @@ describe('synergy ability mapping across all 8 Oathfire heroes', () => {
   it('matches timing constants at 60 Hz', () => {
     expect(TICK_RATE).toBe(60);
     expect(PRIMER_DURATION_TICKS).toBe(270);
-    expect(DETONATION_ICD_TICKS).toBe(360);
+    expect(DETONATION_ICD_TICKS).toBe(540);
     expect(OATHSTEP_WINDOW_TICKS).toBe(ticks(0.22));
     expect(OATHSTEP_WINDOW_TICKS).toBe(13);
-    expect(OATHSTEP_COOLDOWN_REFUND).toBe(0.35);
+    expect(OATHSTEP_COOLDOWN_REFUND).toBe(0.12);
     expect(OATHSTEP_STAGGER_BONUS).toBe(1.25);
   });
 
@@ -185,9 +185,9 @@ describe('Oath Detonations, primer duration, and per-target ICD', () => {
     });
     expect(res.detonation?.kind).toBe('soulRend');
     if (res.detonation?.spec.kind === 'soulRend') {
-      expect(res.detonation.spec.damage).toBe(65);
-      expect(res.detonation.spec.cooldownRefund).toBe(0.15);
-      expect(res.detonation.spec.healPulse).toBe(45);
+      expect(res.detonation.spec.damage).toBe(45);
+      expect(res.detonation.spec.cooldownRefund).toBe(0.05);
+      expect(res.detonation.spec.healPulse).toBe(40);
     }
   });
 
@@ -244,20 +244,20 @@ describe('Oath Detonations, primer duration, and per-target ICD', () => {
     expect(late.detonation).toBeNull();
   });
 
-  it('enforces a 6.0s (360 tick) per-target ICD without blocking other targets', () => {
+  it('enforces a 9.0s (540 tick) per-target ICD without blocking other targets', () => {
     const state = createSynergyState();
 
     // First detonation on target 60 at tick 100
     resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 1, sourceTeam: 0, ability: 'cinderBolt', tick: 90 });
     const first = resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 2, sourceTeam: 0, ability: 'skyfork', tick: 100 });
     expect(first.detonation?.kind).toBe('solarOverload');
-    expect(canDetonateTarget(state, 60, 459)).toBe(false);
-    expect(canDetonateTarget(state, 60, 460)).toBe(true);
+    expect(canDetonateTarget(state, 60, 639)).toBe(false);
+    expect(canDetonateTarget(state, 60, 640)).toBe(true);
     expect(canDetonateTarget(state, 61, 100)).toBe(true);
 
-    // Re-prime target 60 while on ICD and try detonating at tick 459 (1 tick early)
-    resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 1, sourceTeam: 0, ability: 'cinderBolt', tick: 400 });
-    const blocked = resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 2, sourceTeam: 0, ability: 'skyfork', tick: 459 });
+    // Re-prime target 60 while on ICD and try detonating at tick 639 (1 tick early)
+    resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 1, sourceTeam: 0, ability: 'cinderBolt', tick: 580 });
+    const blocked = resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 2, sourceTeam: 0, ability: 'skyfork', tick: 639 });
     expect(blocked.detonation).toBeNull();
     expect(blocked.primerApplied?.kind).toBe('storm');
 
@@ -266,11 +266,11 @@ describe('Oath Detonations, primer duration, and per-target ICD', () => {
     const otherTarget = resolveSynergyHit(state, { targetId: 61, targetTeam: 1, sourceId: 2, sourceTeam: 0, ability: 'skyfork', tick: 120 });
     expect(otherTarget.detonation?.kind).toBe('solarOverload');
 
-    // Target 60 can detonate again once tick >= 460 (100 + 360) via storm + burn -> solarOverload
-    const allowed = resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 1, sourceTeam: 0, ability: 'cinderBolt', tick: 460 });
+    // Target 60 can detonate again once tick >= 640 (100 + 540) via storm + burn -> solarOverload
+    const allowed = resolveSynergyHit(state, { targetId: 60, targetTeam: 1, sourceId: 1, sourceTeam: 0, ability: 'cinderBolt', tick: 640 });
     expect(allowed.detonation?.kind).toBe('solarOverload');
 
-    pruneSynergyState(state, 1000);
+    pruneSynergyState(state, 1200);
     expect(state.primers.size).toBe(0);
     expect(state.icdUntil.size).toBe(0);
   });
@@ -335,7 +335,7 @@ describe('Oathstep perfect-dodge and guard counter helpers', () => {
 
     const hit = checkOathstep(win, 113);
     expect(hit.triggered).toBe(true);
-    expect(hit.cooldownRefund).toBe(0.35);
+    expect(hit.cooldownRefund).toBe(0.12);
     expect(hit.staggerBonus).toBe(1.25);
     expect(hit.counterUntilTick).toBe(113 + ticks(2.5));
 
@@ -348,7 +348,7 @@ describe('Oathstep perfect-dodge and guard counter helpers', () => {
   });
 
   it('computes cooldown refund and stagger counter multiplier cleanly', () => {
-    expect(refundCooldownTicks(600)).toBe(390);
+    expect(refundCooldownTicks(600)).toBe(528);
     expect(refundCooldownTicks(0)).toBe(0);
     expect(refundCooldownTicks(100, 0.15)).toBe(85);
 
@@ -391,7 +391,7 @@ describe('Sim Wave 2 synergy, Oathstep, and Stagger Break wiring', () => {
     expect(foe.hp).toBe(hpBeforeDet - 100 - 55);
     expect(foe.primer).toBeNull();
 
-    // 2. Oathstep counter window + 35% cooldown refund + ironStep shield
+    // 2. Oathstep counter window + 12% cooldown refund + ironStep shield
     sim.applyBoon(pyro.id, 'ironStep');
     pyro.hero!.cooldown.q = 600;
     expect(sim.triggerOathstep(pyro.id, 'emberstep')).toBe(true);
@@ -400,7 +400,7 @@ describe('Sim Wave 2 synergy, Oathstep, and Stagger Break wiring', () => {
     sim.events.length = 0;
     sim.damage(pyro, 100, foe, 'hurledAxe', pyro.pos);
     expect(sim.events.some((e) => e.type === 'oathstep' && e.unit === pyro.id)).toBe(true);
-    expect(pyro.hero!.cooldown.q).toBe(390);
+    expect(pyro.hero!.cooldown.q).toBe(528);
     expect(pyro.oathstepBuffed).toBe(true);
     expect(pyro.shield).toBe(250); // 350 ironStep shield soaked the 100 damage hit
 

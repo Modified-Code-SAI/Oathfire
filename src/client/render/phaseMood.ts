@@ -52,7 +52,7 @@ export const FOG_RELIEF_FLOORS = Object.freeze({
  */
 export const PHASE_PRESETS: Readonly<Record<PhasePresetName, PhaseMoodOverride>> = {
   emberSurge: {
-    sunDir: [-0.62, 0.28, 0.73],
+    sunDir: [-0.62, 0.36, 0.70],
     sunColor: 0xff8444,
     sunIntensity: 3.1,
     skyLight: 0xa97d98,
@@ -88,7 +88,7 @@ export const PHASE_PRESETS: Readonly<Record<PhasePresetName, PhaseMoodOverride>>
   },
 
   emberEclipse: {
-    sunDir: [-0.45, 0.16, 0.88],
+    sunDir: [-0.45, 0.34, 0.83],
     sunColor: 0xff5a28,
     sunIntensity: 2.35,
     skyLight: 0x56466b,

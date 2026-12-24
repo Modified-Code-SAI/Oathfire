@@ -5,7 +5,8 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ABILITY_SLOTS, TICK_RATE } from '../src/sim/data';
 import { isBoonId } from '../src/sim/boons';
-import { type BoonPick, type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
+import { isItemId } from '../src/sim/itemStore';
+import { type BoonPick, type BuyItemAsk, type CallAsk, type EmoteAsk, type Hello, type LevelAsk, type NextAsk, type SayAsk, MAX_CLIENT_MESSAGE_BYTES, NAME_MAX, PROTOCOL_VERSION, type Pick, RULES_MARK, ROOM_CODE_LENGTH, ROOM_LOOK_PATH, type RoomLook, SOCKET_PATH, type ServerStatus } from '../src/sim/net/protocol';
 import { cleanSpot, isCallId } from '../src/sim/calls';
 import { isObject } from '../src/sim/checks';
 import { isEmoteId } from '../src/sim/emotes';
@@ -170,6 +171,10 @@ const parseSay = (text: string): SayAsk | null =>
 /** A seated player's Raid Boon selection during a Boon Draft. Null for anything else. */
 const parseBoonPick = (text: string): BoonPick | null =>
   read(text, 100, 'boonPick', (raw) => (typeof raw.boon === 'string' && isBoonId(raw.boon) ? { t: 'boonPick', boon: raw.boon } : null));
+
+/** A seated player's Spawn Item Store purchase request. Null for anything else. */
+const parseBuyItem = (text: string): BuyItemAsk | null =>
+  read(text, 100, 'buyItem', (raw) => (typeof raw.item === 'string' && isItemId(raw.item) ? { t: 'buyItem', item: raw.item } : null));
 
 /** A seated player's ask to change hero, version, forms or team. Null for anything else. */
 const parsePick = (text: string): Pick | null =>
@@ -472,7 +477,12 @@ export const listen = async (options: ListenOptions): Promise<MatchServer> => {
           return;
         }
         const boonPick = parseBoonPick(text);
-        if (boonPick) seated.match.boonPick(seated.player, boonPick.boon);
+        if (boonPick) {
+          seated.match.boonPick(seated.player, boonPick.boon);
+          return;
+        }
+        const buyItem = parseBuyItem(text);
+        if (buyItem) seated.match.buyItem(seated.player, buyItem.item);
         else if (++strikes > STRIKES_ALLOWED) ws.close();
         return;
       }
