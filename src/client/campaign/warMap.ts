@@ -7,11 +7,15 @@ import {
   CAMPAIGN_DIFFICULTIES,
   type CampaignDifficulty,
   OATH_DEEDS,
+  RARITY_SPECS,
   RELIC_SETS,
+  RELIC_SLOT_LABELS,
+  RELIC_TEMPLATE_BY_ID,
   STAR_MILESTONES,
   chapterById,
   evaluateParMedal,
   mythicEscalationFor,
+  rarityIndex,
 } from '../../sim/campaign';
 import { type Body, HERO_DATA, HERO_DEFAULT_BODY, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
 import { facePicture } from '../hud/icons';
@@ -497,6 +501,32 @@ export const renderWarMapPage = (
             <span class="cmp-pill">Seals <b>+${selected.rewards.seals + diffSpec.sealBonus + Math.floor(mythicKey / 3)}</b></span>
             <span class="cmp-pill">Drop <b>${esc(selected.rewards.chestTier.toUpperCase())} Reliquary</b></span>
           </div>
+
+          ${(() => {
+            const tpl = RELIC_TEMPLATE_BY_ID[selected.boss.trophyRelicTemplateId];
+            if (!tpl) return '';
+            const ownedCopies = save.inventory.filter((it) => it.templateId === tpl.id);
+            const bestOwned = ownedCopies.reduce<(typeof ownedCopies)[number] | null>((best, cur) => {
+              if (!best) return cur;
+              const rDiff = rarityIndex(cur.rarity) - rarityIndex(best.rarity);
+              if (rDiff !== 0) return rDiff > 0 ? cur : best;
+              return cur.upgradeLevel > best.upgradeLevel ? cur : best;
+            }, null);
+            const isEquipped = bestOwned !== null && save.equipped[tpl.slot] === bestOwned.uid;
+            const rarSpec = RARITY_SPECS[bestOwned ? bestOwned.rarity : tpl.minRarity];
+            const setDef = tpl.setId ? RELIC_SETS[tpl.setId] : null;
+            const statusText = isEquipped
+              ? `Equipped${bestOwned.upgradeLevel > 0 ? ` +${bestOwned.upgradeLevel}` : ''}`
+              : bestOwned
+                ? `✓ Owned · ${RARITY_SPECS[bestOwned.rarity].label}${bestOwned.upgradeLevel > 0 ? ` +${bestOwned.upgradeLevel}` : ''}`
+                : `${RARITY_SPECS[tpl.minRarity].label}+ Trophy Drop`;
+            return `<div class="war-trophy-row${bestOwned ? ' owned' : ''}" style="--wt-c:${rarSpec.color}" title="${esc(tpl.lore)}">
+              <span class="wt-badge">&#9733; Trophy</span>
+              <b class="wt-name">${esc(tpl.name)}</b>
+              <span class="wt-meta">${esc(RELIC_SLOT_LABELS[tpl.slot])}${setDef ? ` &middot; ${esc(setDef.id === 'sovereign' ? 'Sovereign' : setDef.name.split(' ')[0]!)}` : ''}${tpl.passiveName ? ` &middot; <em>${esc(tpl.passiveName)}</em>` : ''}</span>
+              <span class="wt-state${isEquipped ? ' eq' : bestOwned ? ' own' : ''}">${esc(statusText)}</span>
+            </div>`;
+          })()}
 
           ${
             cb.hero

@@ -373,7 +373,7 @@
 
 .war-banner {
   position: relative;
-  height: 7.4em;
+  height: 6.5em;
   overflow: hidden;
 }
 
@@ -417,9 +417,9 @@
 }
 
 .war-brief-body {
-  padding: 0.8em 0.95em 0.95em;
+  padding: 0.72em 0.92em 0.85em;
   display: grid;
-  gap: 0.65em;
+  gap: 0.52em;
 }
 
 .war-boss-row {
@@ -3466,6 +3466,63 @@
   color: #fff6d2;
   background: linear-gradient(180deg, rgba(212, 134, 28, 0.55), rgba(116, 54, 14, 0.84));
   border: 1px solid #ffe078;
+}
+
+/* Loop 68: War Table Boss Trophy Target-Farm Preview */
+.war-trophy-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.34em 0.48em;
+  padding: 0.36em 0.62em;
+  border-radius: 3px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--wt-c, #ffb844) 14%, rgba(20, 14, 24, 0.92)), rgba(15, 11, 20, 0.92));
+  border: 1px solid color-mix(in srgb, var(--wt-c, #ffb844) 44%, rgba(217, 180, 90, 0.2));
+  border-left: 3px solid var(--wt-c, #ffb844);
+  font: 600 0.74em/1.2 var(--body);
+}
+.wt-badge {
+  font: 800 0.82em var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffe28a;
+  padding: 0.08em 0.38em;
+  border-radius: 2px;
+  background: rgba(180, 114, 24, 0.28);
+  border: 1px solid rgba(255, 212, 110, 0.45);
+}
+.wt-name {
+  font: 700 1.04em var(--display);
+  color: var(--wt-c, #ffe6a3);
+}
+.wt-meta {
+  color: var(--cmp-muted);
+  font-size: 0.94em;
+}
+.wt-meta em {
+  font-style: normal;
+  color: #f6e7c6;
+  font-weight: 700;
+}
+.wt-state {
+  margin-left: auto;
+  font: 700 0.88em var(--body);
+  padding: 0.08em 0.44em;
+  border-radius: 99px;
+  color: #ffdfb0;
+  background: rgba(255, 168, 66, 0.14);
+  border: 1px solid rgba(255, 190, 92, 0.36);
+  white-space: nowrap;
+}
+.wt-state.own {
+  color: #b8ffd0;
+  background: rgba(68, 192, 112, 0.18);
+  border-color: rgba(110, 232, 152, 0.48);
+}
+.wt-state.eq {
+  color: #fff6d0;
+  background: linear-gradient(180deg, rgba(196, 128, 34, 0.44), rgba(102, 54, 18, 0.65));
+  border-color: #ffd97a;
 }
 
 @media (max-width: 960px) {

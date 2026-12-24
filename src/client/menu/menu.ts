@@ -215,6 +215,8 @@ export class Menu {
   private action = 'Play';
   /** True while the hero behind the menu is being dragged round. */
   private dragging_ = false;
+  /** True once the player has Chronicles Campaign progress, stepping rookie guide banners down to links. */
+  private campaignVeteran = false;
   /** The hero whose trial is under way, or whose result is shown, for the pause and the result's buttons. */
   private trialHero: HeroId | null = null;
 
@@ -447,7 +449,7 @@ export class Menu {
     };
     this.quickButton.addEventListener('click', () => {
       if (!this.ready_) return;
-      if (this.guide === 'banner') playGuided();
+      if (this.showGuideBanner()) playGuided();
       else this.callbacks.onPlay();
     });
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
@@ -843,18 +845,24 @@ export class Menu {
     this.showGuide();
   }
 
+  private showGuideBanner(): boolean {
+    return this.guide === 'banner' && !this.campaignVeteran;
+  }
+
   /**
    * The banner offers a match against bots, so it stands at the top while that is chosen. Once someone new turns to
-   * Online or the Practice yard it steps down to the small link, and the boxes for what they chose fit on the page.
+   * Online or the Practice yard (or already has Chronicles Campaign progress) it steps down to the small link, and
+   * the boxes for what they chose fit on the page.
    */
   private showGuide(): void {
-    const banner = this.guide === 'banner' && this.settings.mode === 'skirmish';
+    const effectiveBanner = this.showGuideBanner();
+    const banner = effectiveBanner && this.settings.mode === 'skirmish';
     this.q('.m-guide').classList.toggle('hidden', !banner);
     // Inside an online room it would only take the room's place on the page.
     const inRoom = this.settings.mode === 'online' && this.inRoom !== '';
     this.q('.mg-again').classList.toggle('hidden', this.guide === null || banner || inRoom);
-    this.quickButton.textContent = this.guide === 'banner' ? 'Play Guided Match' : 'Quick Match';
-    this.quickButton.classList.toggle('guided', this.guide === 'banner');
+    this.quickButton.textContent = effectiveBanner ? 'Play Guided Match' : 'Quick Match';
+    this.quickButton.classList.toggle('guided', effectiveBanner);
   }
 
   /**
@@ -935,8 +943,13 @@ export class Menu {
 
   /** Updates the Title Screen's dynamic Campaign CTA label and live journey progress ribbon. */
   setTitleCampaign(startLabel: string, journeyParts: readonly string[] | null): void {
+    const isVeteran = journeyParts !== null && journeyParts.length > 0;
+    if (this.campaignVeteran !== isVeteran) {
+      this.campaignVeteran = isVeteran;
+      this.showGuide();
+    }
     if (this.ready_) this.startButton.textContent = startLabel;
-    if (!journeyParts || journeyParts.length === 0) {
+    if (!isVeteran) {
       this.titleJourney.innerHTML = '';
       this.titleJourney.classList.add('hidden');
       return;
