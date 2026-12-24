@@ -27,6 +27,22 @@ export interface CampaignVictoryActions {
   onWarTable: () => void;
 }
 
+export interface CampaignWaypointMarker {
+  readonly id: string;
+  readonly label: string;
+  readonly distM: number;
+  readonly x: number;
+  readonly y: number;
+  readonly kind: 'seal' | 'boss';
+  readonly offscreen: boolean;
+}
+
+export interface CampaignBuffPill {
+  readonly label: string;
+  readonly accent: string;
+  readonly spent?: boolean;
+}
+
 export interface CampaignDefeatActions {
   onRetry: () => void;
   onForge: () => void;
@@ -65,7 +81,11 @@ export class CampaignHudOverlay {
   private readonly questCacheEl: HTMLElement;
   private readonly questBountyEl: HTMLElement;
   private readonly styleGlowEl: HTMLElement;
+  private readonly waypointsEl: HTMLElement;
+  private readonly buffsEl: HTMLElement;
+  private readonly waypointNodes = new Map<string, HTMLDivElement>();
   private lastQuestKey = '';
+  private lastBuffsKey = '';
 
   private lastRank: ComboRank = 'D';
   private popTimer = 0;
@@ -82,6 +102,7 @@ export class CampaignHudOverlay {
     this.el.className = 'cmp-hud hidden';
     this.el.innerHTML = `
       <div class="cmp-style-glow" aria-hidden="true"></div>
+      <div class="cmp-waypoints" aria-hidden="true"></div>
       <div class="cmp-radio" aria-live="polite">
         <div class="cmp-radio-head"><b class="cr-spk"></b><span class="cr-role"></span></div>
         <p class="cmp-radio-body"></p>
@@ -117,7 +138,8 @@ export class CampaignHudOverlay {
         <div class="cq-line cq-main"></div>
         <div class="cq-line cq-cache"></div>
         <div class="cq-line cq-bounty"></div>
-      </aside>`;
+      </aside>
+      <div class="cmp-buffs" aria-label="Active Campaign Bonuses"></div>`;
     root.appendChild(this.el);
 
     this.victoryEl = document.createElement('div');
@@ -152,6 +174,8 @@ export class CampaignHudOverlay {
     this.questCacheEl = this.questEl.querySelector('.cq-cache')!;
     this.questBountyEl = this.questEl.querySelector('.cq-bounty')!;
     this.styleGlowEl = this.el.querySelector('.cmp-style-glow')!;
+    this.waypointsEl = this.el.querySelector('.cmp-waypoints')!;
+    this.buffsEl = this.el.querySelector('.cmp-buffs')!;
   }
 
   setVisible(on: boolean): void {
@@ -174,7 +198,11 @@ export class CampaignHudOverlay {
     this.staggerEl.classList.remove('on');
     this.questEl.classList.add('hidden');
     this.styleGlowEl.removeAttribute('data-tier');
+    for (const node of this.waypointNodes.values()) node.remove();
+    this.waypointNodes.clear();
+    this.buffsEl.innerHTML = '';
     this.lastQuestKey = '';
+    this.lastBuffsKey = '';
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
     this.hideVictory();
@@ -222,6 +250,53 @@ export class CampaignHudOverlay {
     } else {
       this.questBountyEl.classList.add('hidden');
     }
+  }
+
+  /** Updates screen-projected 3D-to-2D diegetic objective compass diamonds for active Seals & Boss. */
+  updateWaypoints(markers: readonly CampaignWaypointMarker[]): void {
+    this.waypointsEl.style.opacity = this.bossIntroTimer > 0 ? '0' : '1';
+    const activeIds = new Set<string>();
+    for (const m of markers) {
+      activeIds.add(m.id);
+      let node = this.waypointNodes.get(m.id);
+      if (!node) {
+        node = document.createElement('div');
+        node.className = `cmp-wp ${m.kind}`;
+        node.innerHTML = `<i class="cwp-gem"></i><span class="cwp-txt"></span>`;
+        this.waypointsEl.appendChild(node);
+        this.waypointNodes.set(m.id, node);
+      }
+      node.className = `cmp-wp ${m.kind}${m.offscreen ? ' edge' : ''}`;
+      node.style.transform = `translate(${Math.round(m.x)}px, ${Math.round(m.y)}px)`;
+      const fade = m.distM < 9 ? Math.max(0, (m.distM - 4) / 5) : 1;
+      node.style.opacity = fade.toFixed(2);
+      const txt = node.querySelector('.cwp-txt')!;
+      const label = `${m.label} · ${Math.round(m.distM)}m`;
+      if (txt.textContent !== label) txt.textContent = label;
+    }
+    for (const [id, node] of this.waypointNodes) {
+      if (!activeIds.has(id)) {
+        node.remove();
+        this.waypointNodes.delete(id);
+      }
+    }
+  }
+
+  /** Renders active Campaign RPG buff pills (Phoenix Vow, Relic Set Aura, Mythic+ tier) above the Hero Bar. */
+  setBuffs(pills: readonly CampaignBuffPill[]): void {
+    const key = pills.map((p) => `${p.label}|${p.accent}|${p.spent ? 1 : 0}`).join(';');
+    if (key === this.lastBuffsKey) return;
+    this.lastBuffsKey = key;
+    if (pills.length === 0) {
+      this.buffsEl.innerHTML = '';
+      return;
+    }
+    this.buffsEl.innerHTML = pills
+      .map(
+        (p) =>
+          `<span class="cmp-buff${p.spent ? ' spent' : ''}" style="--bf:${esc(p.accent)}">${esc(p.label)}</span>`,
+      )
+      .join('');
   }
 
   setCombo(snap: ComboSnapshot): void {

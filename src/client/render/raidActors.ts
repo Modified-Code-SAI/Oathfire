@@ -1049,6 +1049,8 @@ class SealActor {
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly coreCrystal: THREE.Mesh;
+  private readonly orbitRingA: THREE.Mesh;
+  private readonly orbitRingB: THREE.Mesh;
   private readonly outerRing: THREE.Mesh;
   private readonly beaconMesh: THREE.Mesh;
   private readonly runeMat: THREE.MeshStandardMaterial;
@@ -1059,44 +1061,58 @@ class SealActor {
   constructor(readonly id: string) {
     this.group.name = `raid_seal_${id}`;
 
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x20232c, metalness: 0.48, roughness: 0.55, flatShading: true });
-    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xb98d48, metalness: 0.85, roughness: 0.3, flatShading: true });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x262936, metalness: 0.56, roughness: 0.38, flatShading: false });
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xd0a04e, metalness: 0.88, roughness: 0.24, flatShading: false });
     this.runeMat = new THREE.MeshStandardMaterial({
       color: 0xffa83e,
       emissive: 0xff6e18,
-      emissiveIntensity: 1.9,
+      emissiveIntensity: 2.0,
       metalness: 0.15,
-      roughness: 0.25,
+      roughness: 0.22,
     });
     this.ownedMaterials.push(stoneMat, bronzeMat, this.runeMat);
 
-    // Grounded octagonal seal altar plinth + 4 flanking obsidian monolith prongs
-    const plinthGeo = new THREE.CylinderGeometry(1.1, 1.35, 0.36, 8);
-    this.ownedGeometries.push(plinthGeo);
+    // Tiered octagonal sacred basalt altar plinth + burnished-gold collar + 4 monolith prongs
+    const plinthGeo = new THREE.CylinderGeometry(1.12, 1.38, 0.28, 8);
+    const upperPlinthGeo = new THREE.CylinderGeometry(0.84, 1.04, 0.24, 8);
+    const collarGeo = new THREE.TorusGeometry(0.96, 0.055, 8, 24).rotateX(Math.PI / 2);
+    this.ownedGeometries.push(plinthGeo, upperPlinthGeo, collarGeo);
     const plinth = new THREE.Mesh(plinthGeo, stoneMat);
-    plinth.position.y = 0.18;
+    plinth.position.y = 0.14;
     plinth.castShadow = true;
     plinth.receiveShadow = true;
-    this.group.add(plinth);
+    const upperPlinth = new THREE.Mesh(upperPlinthGeo, stoneMat);
+    upperPlinth.position.y = 0.38;
+    upperPlinth.castShadow = true;
+    upperPlinth.receiveShadow = true;
+    const collar = new THREE.Mesh(collarGeo, bronzeMat);
+    collar.position.y = 0.29;
+    this.group.add(plinth, upperPlinth, collar);
 
-    const prongGeo = new THREE.ConeGeometry(0.18, 1.85, 4);
+    const prongGeo = new THREE.ConeGeometry(0.18, 1.85, 6);
     this.ownedGeometries.push(prongGeo);
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 2 + Math.PI / 4;
       const prong = new THREE.Mesh(prongGeo, i % 2 === 0 ? stoneMat : bronzeMat);
-      prong.position.set(Math.cos(a) * 0.92, 0.95, Math.sin(a) * 0.92);
+      prong.position.set(Math.cos(a) * 0.92, 0.98, Math.sin(a) * 0.92);
       prong.rotation.z = -Math.cos(a) * 0.18;
       prong.rotation.x = Math.sin(a) * 0.18;
       prong.castShadow = true;
       this.group.add(prong);
     }
 
-    // Floating Seal sigil core
+    // Floating Seal sigil core + twin counter-rotating gilded astrolabe rings
     const coreGeo = new THREE.OctahedronGeometry(0.42, 0);
-    this.ownedGeometries.push(coreGeo);
+    const orbitGeoA = new THREE.TorusGeometry(0.68, 0.035, 8, 28);
+    const orbitGeoB = new THREE.TorusGeometry(0.86, 0.028, 8, 28);
+    this.ownedGeometries.push(coreGeo, orbitGeoA, orbitGeoB);
     this.coreCrystal = new THREE.Mesh(coreGeo, this.runeMat);
-    this.coreCrystal.position.y = 1.65;
-    this.group.add(this.coreCrystal);
+    this.coreCrystal.position.y = 1.72;
+    this.orbitRingA = new THREE.Mesh(orbitGeoA, bronzeMat);
+    this.orbitRingA.position.y = 1.72;
+    this.orbitRingB = new THREE.Mesh(orbitGeoB, this.runeMat);
+    this.orbitRingB.position.y = 1.72;
+    this.group.add(this.coreCrystal, this.orbitRingA, this.orbitRingB);
 
     // Artisanal GLSL Oath Seal Ground Capture Ring (feathered runic perimeter + live clockwise progress arc!)
     const ringGeo = new THREE.PlaneGeometry(2.14, 2.14);
@@ -1241,9 +1257,18 @@ class SealActor {
         : 0xff9429;
 
     this.coreCrystal.visible = !broken;
-    this.coreCrystal.position.y = 1.65 + Math.sin(this.clock * 2.8) * 0.14;
+    this.orbitRingA.visible = !broken;
+    this.orbitRingB.visible = !broken;
+    const hoverY = 1.72 + Math.sin(this.clock * 2.8) * 0.14;
+    this.coreCrystal.position.y = hoverY;
     this.coreCrystal.rotation.y += dt * (1.2 + progress * 3.0);
     this.coreCrystal.scale.setScalar(1 + progress * 0.35);
+    this.orbitRingA.position.y = hoverY;
+    this.orbitRingA.rotation.x = this.clock * (0.9 + progress * 2.0);
+    this.orbitRingA.rotation.y = this.clock * 1.1;
+    this.orbitRingB.position.y = hoverY;
+    this.orbitRingB.rotation.x = -this.clock * 0.7;
+    this.orbitRingB.rotation.z = this.clock * (1.3 + progress * 2.4);
 
     this.runeMat.emissive.setHex(colorHex);
     this.runeMat.emissiveIntensity = broken ? 0.4 : 1.7 + progress * 2.2 + (state.contested ? 0.9 * Math.sin(this.clock * 14) : 0);

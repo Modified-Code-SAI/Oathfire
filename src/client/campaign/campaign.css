@@ -1627,6 +1627,83 @@
   }
 }
 
+/* Diegetic 3D-to-2D Floating Waypoint Compass Beacons (Oath Seals & Boss) */
+.cmp-waypoints {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.cmp-wp {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 2px 6px;
+  margin-left: -46px;
+  margin-top: -14px;
+  border-radius: 99px;
+  background: rgba(13, 10, 18, 0.82);
+  border: 1px solid rgba(255, 190, 92, 0.65);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.58);
+  font: 700 10.5px/1.2 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff4d6;
+  white-space: nowrap;
+  will-change: transform, opacity;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-wp .cwp-gem {
+  width: 7px;
+  height: 7px;
+  background: #ffae3c;
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px #ffae3c;
+  flex: none;
+}
+.cmp-wp.boss {
+  border-color: rgba(255, 86, 72, 0.85);
+  color: #ffe2dc;
+}
+.cmp-wp.boss .cwp-gem {
+  background: #ff4e42;
+  box-shadow: 0 0 10px #ff4e42;
+}
+.cmp-wp.edge {
+  border-style: dashed;
+}
+
+/* Active Campaign RPG Buff Strip (Phoenix Vow, Sacred Set Order, Mythic Key) */
+.cmp-buffs {
+  position: absolute;
+  left: 26px;
+  bottom: 108px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+.cmp-buff {
+  padding: 3px 9px;
+  border-radius: 3px;
+  background: rgba(13, 10, 18, 0.84);
+  border: 1px solid color-mix(in srgb, var(--bf, #ffbe5c) 68%, transparent);
+  border-left: 2.5px solid var(--bf, #ffbe5c);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5);
+  font: 700 10.5px/1.2 var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #fff6e0;
+}
+.cmp-buff.spent {
+  opacity: 0.42;
+  filter: grayscale(0.75);
+  text-decoration: line-through;
+}
+
 /* Inline War Table Hero Switcher Strip */
 .war-hero-strip {
   display: flex;

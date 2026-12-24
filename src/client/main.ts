@@ -27,7 +27,7 @@ import {
 import { DopamineAudio } from './audio/dopamine';
 import { ReliquaryChestModal } from './campaign/chestModal';
 import { renderForgePage } from './campaign/forgeView';
-import { CampaignHudOverlay } from './campaign/hudOverlay';
+import { CampaignHudOverlay, type CampaignBuffPill, type CampaignWaypointMarker } from './campaign/hudOverlay';
 import { CampaignStore } from './campaign/store';
 import { renderWarMapPage } from './campaign/warMap';
 import { LootDropVisuals } from './render/lootDrops';
@@ -304,6 +304,8 @@ const start = async (): Promise<void> => {
   let campaignKills = 0;
   let campaignSealsBroken = 0;
   let campaignCachesFound = 0;
+  let campaignPhoenixUsed = false;
+  const wpProj = new THREE.Vector3();
   let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void = () => {};
   const hud = new Hud(ui, settings);
   const hudRoot = ui.querySelector<HTMLElement>(':scope > .hud')!;
@@ -1561,6 +1563,7 @@ const start = async (): Promise<void> => {
     campaignKills = 0;
     campaignSealsBroken = 0;
     campaignCachesFound = 0;
+    campaignPhoenixUsed = false;
     lastPhaseTarget = 'base';
     phaseMoodBlend = 0;
     lastFogRelief = settings.fogRelief;
@@ -3081,6 +3084,7 @@ const start = async (): Promise<void> => {
     } else if (ev.type === 'staggerBreak') {
       shake(0.32);
     } else if (ev.type === 'phoenixVow' && ev.unit === hero.id) {
+      campaignPhoenixUsed = true;
       burst(0xffcf5c, 0.72);
       shake(0.35);
       audio.play('oath.lit', null, { great: true });
@@ -3931,8 +3935,62 @@ const start = async (): Promise<void> => {
             : undefined,
           bountyReady: bReady,
         });
+
+        // Active Campaign RPG Buff Strip above bottom-left Hero Bar (Phoenix Vow, Sacred Order Sets, Mythic+ tier)
+        const buffPills: CampaignBuffPill[] = [];
+        if (cmp.power.cheatDeathHpRatio > 0) {
+          buffPills.push({
+            label: campaignPhoenixUsed ? 'Phoenix Vow · Spent' : 'Phoenix Vow · Ready',
+            accent: '#ffcf5c',
+            spent: campaignPhoenixUsed,
+          });
+        }
+        for (const s of cmp.power.activeSets) {
+          const def = RELIC_SETS[s.setId];
+          buffPills.push({
+            label: `${def.name.split(' ')[0]} ${s.fourPiece ? '4pc' : '2pc'}`,
+            accent: def.accent,
+          });
+        }
+        if (cmp.difficulty === 'mythic' && (cmp.mythicKey ?? 0) > 0) {
+          buffPills.push({ label: `Mythic +${cmp.mythicKey}`, accent: '#ff5268' });
+        }
+        campaignHud.setBuffs(buffPills);
+
+        // Diegetic 3D-to-2D Waypoint Compass Beacons for unbroken Oath Seals or active Boss
+        const markers: CampaignWaypointMarker[] = [];
+        const padX = Math.max(76, width * 0.06);
+        const padY = Math.max(88, height * 0.11);
+        const projectWaypoint = (id: string, label: string, pos: { x: number; y: number; z: number }, kind: 'seal' | 'boss'): void => {
+          const distM = Math.hypot(pos.x - hero.pos.x, pos.z - hero.pos.z);
+          wpProj.set(pos.x, pos.y + (kind === 'boss' ? 4.4 : 2.8), pos.z);
+          wpProj.project(gfx.camera);
+          const behind = wpProj.z > 1;
+          let sx = (wpProj.x * 0.5 + 0.5) * width;
+          let sy = (-wpProj.y * 0.5 + 0.5) * height;
+          if (behind) {
+            sx = width - sx;
+            sy = height - padY;
+          }
+          const offscreen = behind || sx < padX || sx > width - padX || sy < padY || sy > height - padY;
+          sx = Math.max(padX, Math.min(width - padX, sx));
+          sy = Math.max(padY, Math.min(height - padY, sy));
+          markers.push({ id, label, distM, x: sx, y: sy, kind, offscreen });
+        };
+        if (raidView.stage === 'seals') {
+          raidView.seals.forEach((s, idx) => {
+            if (!s.completed && s.progress < 1) {
+              projectWaypoint(`seal_${s.id}`, idx === 0 ? 'Seal I' : 'Seal II', s.pos, 'seal');
+            }
+          });
+        } else if (raidView.stage === 'boss' && raidView.boss.alive) {
+          projectWaypoint('boss_target', ch.boss.name.split(',')[0]!, raidView.boss.pos, 'boss');
+        }
+        campaignHud.updateWaypoints(markers);
       } else {
         campaignHud.setObjective(null);
+        campaignHud.setBuffs([]);
+        campaignHud.updateWaypoints([]);
       }
       campaignHud.update(worldDt);
     }
