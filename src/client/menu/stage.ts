@@ -53,6 +53,8 @@ export const STAGES: Readonly<Record<string, StageSpot>> = {
   fanewood: { at: [2.5, 2.6, 5.5], from: -0.35 },
   // On the shrine's court, with the ridge, the pits and the far gate behind.
   hewnhollow: { at: [-3, 0, 6.5], from: -0.35 },
+  // On the elevated East Gallery overlooking the volcanic lava moat, Sanctum Throne, and cathedral pillars.
+  crucible: { at: [19.2, 4.2, 22.2], from: 0.34, line: { at: [0, 0.8, 5.5], from: -0.15 } },
 };
 
 /** How the camera frames the hero: how far away it stands, how high its eye is over the hero's feet, and its upright field of view. */
@@ -445,19 +447,26 @@ export class Stage {
           float r = length(p);
           if (r > 1.0) discard;
           float ang = atan(p.y, p.x);
-          float outerRing = exp(-pow((r - 0.72) / 0.042, 2.0));
-          float innerRing = exp(-pow((r - 0.56) / 0.025, 2.0)) * 0.55;
-          float rays = pow(max(0.0, 0.5 + 0.5 * cos(ang * 12.0 - uTime * 0.55)), 4.0) * smoothstep(0.45, 0.72, r) * smoothstep(0.98, 0.74, r);
-          float softHalo = exp(-pow((r - 0.66) / 0.22, 2.0)) * 0.22;
-          float alpha = (outerRing + innerRing + rays * 0.62 + softHalo) * uStrength;
-          vec3 gold = vec3(1.0, 0.80, 0.36);
-          vec3 asc = vec3(1.0, 0.42, 0.62);
-          vec3 col = mix(gold, mix(gold, asc, smoothstep(0.55, 0.88, r)), uAscended * 0.72);
+          // Gothic astrolabe rings with engraved filigree cadence
+          float outerBevel = exp(-pow((r - 0.74) / 0.026, 2.0));
+          float outerTrack = exp(-pow((r - 0.67) / 0.016, 2.0)) * (0.45 + 0.55 * smoothstep(-0.2, 0.6, sin(ang * 24.0 + uTime * 0.35)));
+          float innerRing = exp(-pow((r - 0.52) / 0.018, 2.0)) * (0.62 + 0.38 * cos(ang * 16.0 - uTime * 0.45));
+          // 8 primary pointed gothic sun-spears + 8 secondary alternating spires
+          float spears = pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 - uTime * 0.24)), 8.0) * smoothstep(0.48, 0.72, r) * smoothstep(0.98, 0.74, r);
+          float spires = pow(max(0.0, 0.5 + 0.5 * cos(ang * 8.0 + 3.14159265 - uTime * 0.24)), 14.0) * smoothstep(0.54, 0.74, r) * smoothstep(0.90, 0.74, r) * 0.68;
+          float softHalo = exp(-pow((r - 0.64) / 0.18, 2.0)) * 0.16;
+          float edgeFade = smoothstep(1.0, 0.92, r);
+          float alpha = (outerBevel + outerTrack * 0.72 + innerRing * 0.68 + spears * 0.92 + spires + softHalo) * edgeFade * uStrength;
+          vec3 gold = vec3(1.0, 0.79, 0.35);
+          vec3 coreWhite = vec3(1.0, 0.95, 0.80);
+          vec3 asc = vec3(1.0, 0.38, 0.58);
+          vec3 baseCol = mix(gold, mix(gold, asc, smoothstep(0.56, 0.88, r)), uAscended * 0.76);
+          vec3 col = mix(baseCol, coreWhite, clamp(outerBevel * 0.45 + spears * 0.35, 0.0, 0.6));
           gl_FragColor = vec4(col * alpha, alpha);
         }
       `,
     });
-    this.sovereignHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 1.95), sovMat);
+    this.sovereignHalo = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 1.56), sovMat);
     this.sovereignHalo.name = 'stage_sovereign_crown_halo';
     this.sovereignHalo.visible = false;
     this.sovereignHalo.renderOrder = 2;
@@ -693,16 +702,12 @@ export class Stage {
       this.orderHalo.scale.set(haloScale, 1, haloScale);
     }
 
-    // Subtle Celestial Crown Halo floating behind Sovereign Victor / Ascended heroes on Title & Menus
+    // Subtle Celestial Crown Halo visibility (positioned along live camera-to-hero ray after frameHero below)
     const showSovHalo = !lined && this.standing !== null && this.sovereignVictor;
     this.sovereignHalo.visible = showSovHalo;
     if (showSovHalo) {
-      const backX = -Math.sin(spot.from) * 0.42;
-      const backZ = -Math.cos(spot.from) * 0.42;
-      this.sovereignHalo.position.set(this.feet.x + backX, this.feet.y + 1.48 + Math.sin(this.time * 1.1) * 0.03, this.feet.z + backZ);
-      this.sovereignHalo.rotation.set(0, spot.from, 0);
       this.sovereignHaloUniforms.uTime.value = this.time;
-      this.sovereignHaloUniforms.uStrength.value = this.ascensionTier > 0 ? 0.44 : 0.3;
+      this.sovereignHaloUniforms.uStrength.value = this.ascensionTier > 0 ? 0.42 : 0.28;
       this.sovereignHaloUniforms.uAscended.value = this.ascensionTier > 0 ? 1 : 0;
     }
 
@@ -782,6 +787,17 @@ export class Stage {
     if (w > 0) target = this.lerped.lerpVectors(this.feet, this.middle, w);
     const from = spot.from + (this.lineFrom - spot.from) * w;
     frameHero(target, from + sway, aspect, this.across + (this.lineAcross - this.across) * w, this.shot, framing);
+    if (showSovHalo) {
+      const hdx = this.feet.x - this.shot.eye.x;
+      const hdz = this.feet.z - this.shot.eye.z;
+      const hLen = Math.max(0.01, Math.hypot(hdx, hdz));
+      this.sovereignHalo.position.set(
+        this.feet.x + (hdx / hLen) * 0.38,
+        this.feet.y + 1.38 + Math.sin(this.time * 1.1) * 0.025,
+        this.feet.z + (hdz / hLen) * 0.38,
+      );
+      this.sovereignHalo.rotation.set(0, Math.atan2(-hdx, -hdz), 0);
+    }
     camera.position.copy(this.shot.eye);
     camera.position.y += Math.sin(this.time * 0.29 + 1.3) * 0.025;
     this.euler.set(this.shot.pitch, this.shot.yaw, 0);

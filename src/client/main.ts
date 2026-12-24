@@ -27,13 +27,14 @@ import {
   type RelicSetId,
   campaignLayoutFor,
   chapterById,
+  claimableHeroMasteryOf,
   equippedRelicMap,
   mythicEscalationFor,
   totalCampaignStars,
 } from '../sim/campaign';
 import { DopamineAudio } from './audio/dopamine';
 import { ReliquaryChestModal } from './campaign/chestModal';
-import { renderForgePage } from './campaign/forgeView';
+import { renderForgePage, setForgeSubTab } from './campaign/forgeView';
 import { CampaignHudOverlay, type CampaignBuffPill, type CampaignWaypointMarker } from './campaign/hudOverlay';
 import { CampaignPausePanel } from './campaign/pausePanel';
 import { CampaignStore } from './campaign/store';
@@ -215,7 +216,16 @@ const cardName = (gl: WebGLRenderingContext | WebGL2RenderingContext): string =>
 };
 
 const ALL_ARENA_MAPS: Record<string, MapDef> = { ...MATCH_MAPS, ...RAID_MAPS };
-const CRUCIBLE_STAGE_SPOT = { at: [0, 0, 74] as [number, number, number], from: 0 };
+const HERO_RECOMMENDED_ORDER: Readonly<Record<HeroId, RelicSetId>> = {
+  warrior: 'sunsworn',
+  templar: 'sunsworn',
+  pyromancer: 'cinderbound',
+  necromancer: 'cinderbound',
+  rogue: 'nightfang',
+  druid: 'nightfang',
+  cleric: 'sovereign',
+  shaman: 'sovereign',
+};
 
 const start = async (): Promise<void> => {
   const settings = loadSettings();
@@ -408,6 +418,10 @@ const start = async (): Promise<void> => {
       audio.uiSound(kind);
     },
     onAccount: (what) => void (what === 'in' ? account?.signIn() : what === 'out' ? account?.signOut() : account?.prepare()),
+    onOpenForge: (subTab) => {
+      if (subTab) setForgeSubTab(subTab);
+      menu.go('forge');
+    },
     onRenderPage: (page, container) => {
       if (page === 'campaign') {
         renderWarMapPage(container, campaignStore, {
@@ -3873,7 +3887,7 @@ const start = async (): Promise<void> => {
     fx.scene.visible = !staged;
     if (staged) {
       stage.show(settings.hero, settings.body);
-      stage.place(worldShown, groundAt, worldShown === 'crucible' ? CRUCIBLE_STAGE_SPOT : undefined);
+      stage.place(worldShown, groundAt);
     }
     // The line-up of the match's winners stands only while its summary is up.
     if (menu.current !== 'summary') stage.lineUp(null);
@@ -4736,10 +4750,16 @@ const start = async (): Promise<void> => {
   };
   campaignStore.onChange(syncCampaignBadges);
   menu.setHeroCampaignProvider((heroId) => {
+    const s = campaignStore.get();
     const m = campaignStore.heroMastery(heroId);
     const pw = campaignStore.power(heroId);
     const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
     const def = topSet ? RELIC_SETS[topSet.setId] : null;
+    const recId = HERO_RECOMMENDED_ORDER[heroId];
+    const recDef = RELIC_SETS[recId];
+    const recMatched = pw.activeSets.some((st) => st.setId === recId || st.setId === 'sovereign');
+    const claimables = claimableHeroMasteryOf(s, [heroId]);
+    const claimableRank = claimables.length > 0 ? claimables[0]!.milestone.rankRequired : null;
     return {
       rank: m.rank,
       title: m.title,
@@ -4748,6 +4768,10 @@ const start = async (): Promise<void> => {
       bonusLabel: m.powerBonusPct > 0 ? `+${m.powerBonusPct}% PWR · +${m.hpBonus} HP` : null,
       orderLabel: def && topSet ? `${def.name} ${Math.min(4, topSet.count)}/4` : null,
       orderAccent: def?.accent ?? null,
+      recommendedOrderName: recDef.name,
+      recommendedOrderAccent: recDef.accent,
+      recommendedMatched: recMatched,
+      claimableRank,
     };
   });
   menu.setCareerCampaignProvider(() => {

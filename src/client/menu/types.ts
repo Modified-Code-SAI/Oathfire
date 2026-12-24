@@ -66,6 +66,8 @@ export interface MenuCallbacks {
   onCodex?(open: boolean): void;
   /** Called whenever a dynamic Campaign or Hearth Forge menu page is shown so it can render live state. */
   onRenderPage?(page: MenuPage, container: HTMLElement): void;
+  /** Opens the Hearth Forge page directly on a specific sub-tab (e.g. 'forge' or 'chronicle'). */
+  onOpenForge?(subTab?: 'forge' | 'talents' | 'chronicle'): void;
 }
 
 /** How the Play page offers the guided first match: a banner to someone new, a small link to anyone else. */

@@ -100,6 +100,11 @@ const formatRelicDiffHtml = (candidate: RelicItem, equipped: RelicItem): string 
 };
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
+
+/** Switches the Hearth Forge sub-tab programmatically (e.g. jumping straight to Chronicle Trophy claims). */
+export const setForgeSubTab = (tab: 'forge' | 'talents' | 'chronicle'): void => {
+  activeSubTab = tab;
+};
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
 let vaultOrderFilter: RelicSetId | null = null;
 let vaultSearchQuery = '';

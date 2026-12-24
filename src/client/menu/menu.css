@@ -1047,16 +1047,15 @@
 .m-page.tight .blade-btn { padding: 0.36em 0.7em; }
 .m-page.tighter .blade-btn span { display: none; }
 
-/* Heroes Page: Live Chronicles Campaign Hero Mastery & Active Sacred Order Strip */
+/* Heroes Page: Live Chronicles Campaign Hero Mastery, Signature Order & Quick-Forge Strip */
 .h-cmp-strip {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5em 0.7em;
+  flex-direction: column;
+  gap: 0.36em;
   margin: 0.25em 0 0.55em;
-  padding: 0.4em 0.72em;
+  padding: 0.44em 0.76em;
   border-radius: 4px;
-  background: linear-gradient(90deg, rgba(46, 30, 18, 0.86), rgba(16, 12, 20, 0.9));
+  background: linear-gradient(90deg, rgba(46, 30, 18, 0.88), rgba(16, 12, 20, 0.92));
   border: 1px solid rgba(217, 180, 90, 0.34);
   border-left: 2.5px solid #f2b632;
   font: 600 0.78em var(--body);
@@ -1064,6 +1063,84 @@
   font-variant-numeric: tabular-nums;
 }
 .h-cmp-strip.hidden { display: none; }
+.h-cmp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45em 0.68em;
+}
+.h-cmp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.42em 0.65em;
+  padding-top: 0.34em;
+  border-top: 1px solid rgba(217, 180, 90, 0.16);
+  font-size: 0.94em;
+}
+.h-cmp-rec {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34em;
+  color: rgba(235, 224, 204, 0.78);
+}
+.h-cmp-rec b { color: #fff6e0; font-weight: 700; }
+.h-cmp-dot {
+  display: inline-block;
+  width: 0.52em;
+  height: 0.52em;
+  border-radius: 50%;
+  box-shadow: 0 0 6px currentColor;
+}
+.h-cmp-match {
+  padding: 0.08em 0.42em;
+  border-radius: 99px;
+  background: rgba(88, 214, 124, 0.14);
+  border: 1px solid rgba(88, 214, 124, 0.48);
+  color: #9bf2b2;
+  font-size: 0.88em;
+  font-weight: 700;
+}
+.h-cmp-hint {
+  color: rgba(217, 180, 90, 0.72);
+  font-size: 0.88em;
+  font-weight: 600;
+}
+.h-cmp-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42em;
+}
+.h-cmp-cta,
+.h-cmp-claim {
+  appearance: none;
+  cursor: pointer;
+  padding: 0.2em 0.62em;
+  border-radius: 3px;
+  font: 700 0.88em var(--display);
+  letter-spacing: 0.06em;
+  transition: filter 0.14s, border-color 0.14s, transform 0.14s;
+}
+.h-cmp-cta {
+  color: #ffe6a3;
+  background: rgba(54, 34, 18, 0.78);
+  border: 1px solid rgba(217, 180, 90, 0.52);
+}
+.h-cmp-cta:hover {
+  filter: brightness(1.18);
+  border-color: #ffe08a;
+}
+.h-cmp-claim {
+  color: #1a1006;
+  background: linear-gradient(180deg, #ffe294, #e59b32);
+  border: 1px solid #fff2c4;
+  box-shadow: 0 0 10px rgba(255, 188, 66, 0.42);
+}
+.h-cmp-claim:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+}
 .h-cmp-rk b { color: #ffe6a3; margin-left: 0.28em; }
 .h-cmp-bar {
   width: 5.5em;

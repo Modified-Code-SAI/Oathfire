@@ -71,6 +71,20 @@ const movesHtml = (keys: Keys): string => {
   return `${steps} move &nbsp; ${keysHtml(keys, 'jump')} jump &nbsp; ${keysHtml(keys, 'scores')} scores &nbsp; <kbd>Esc</kbd> menu`;
 };
 
+export interface HeroCampaignSummary {
+  rank: number;
+  title: string;
+  clears: number;
+  fraction: number;
+  bonusLabel: string | null;
+  orderLabel: string | null;
+  orderAccent: string | null;
+  recommendedOrderName: string;
+  recommendedOrderAccent: string;
+  recommendedMatched: boolean;
+  claimableRank: number | null;
+}
+
 /** The pages under the tabs, in the order the tabs show them, for the controller's bumpers. */
 const PAGES: readonly MenuPage[] = ['campaign', 'forge', 'play', 'heroes', 'trials', 'challenges', 'career', 'settings'];
 
@@ -181,17 +195,7 @@ export class Menu {
   private readonly preview: AbilityPreview;
   private readonly masteryCard: MasteryCard;
   private readonly heroCmpStrip: HTMLElement;
-  private heroCampaignProvider:
-    | ((heroId: HeroId) => {
-        rank: number;
-        title: string;
-        clears: number;
-        fraction: number;
-        bonusLabel: string | null;
-        orderLabel: string | null;
-        orderAccent: string | null;
-      })
-    | null = null;
+  private heroCampaignProvider: ((heroId: HeroId) => HeroCampaignSummary) | null = null;
   private careerCampaignProvider: (() => string) | null = null;
   private readonly tips = new TipDeck();
   private tipTimer = 0;
@@ -454,6 +458,13 @@ export class Menu {
     });
     q<HTMLButtonElement>('.m-who').addEventListener('click', () => this.go('heroes'));
     q<HTMLButtonElement>('.m-chal').addEventListener('click', () => this.go('challenges'));
+    this.heroCmpStrip.addEventListener('click', (event) => {
+      const btn = (event.target as Element | null)?.closest<HTMLButtonElement>('[data-hcmp-go]');
+      if (!btn) return;
+      const sub = btn.dataset.hcmpGo === 'chronicle' ? 'chronicle' : 'forge';
+      if (this.callbacks.onOpenForge) this.callbacks.onOpenForge(sub);
+      else this.go('forge');
+    });
     q<HTMLButtonElement>('.m-back').addEventListener('click', () => this.backToPause());
     for (const tab of this.el.querySelectorAll<HTMLButtonElement>('.m-tabs [data-page]')) tab.addEventListener('click', () => this.go(tab.dataset.page as MenuPage));
     q<HTMLButtonElement>('.p-resume').addEventListener('click', () => this.callbacks.onResume());
@@ -960,17 +971,7 @@ export class Menu {
   }
 
   /** Connects Campaign Hero Mastery & Active Sacred Relic Order readout to the Heroes showcase page. */
-  setHeroCampaignProvider(
-    fn: (heroId: HeroId) => {
-      rank: number;
-      title: string;
-      clears: number;
-      fraction: number;
-      bonusLabel: string | null;
-      orderLabel: string | null;
-      orderAccent: string | null;
-    },
-  ): void {
+  setHeroCampaignProvider(fn: (heroId: HeroId) => HeroCampaignSummary): void {
     this.heroCampaignProvider = fn;
     this.refreshHeroCampaign();
   }
@@ -994,7 +995,14 @@ export class Menu {
       ? `<span class="h-cmp-order" style="--hc-c:${esc(info.orderAccent ?? '#f2b632')}">&#9733; ${esc(info.orderLabel)}</span>`
       : '';
     const bonusHtml = info.bonusLabel ? `<em class="h-cmp-bonus">${esc(info.bonusLabel)}</em>` : '';
-    this.heroCmpStrip.innerHTML = `<span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span>${bonusHtml}<em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}`;
+    const matchHtml = info.recommendedMatched
+      ? `<span class="h-cmp-match">&#10003; Active</span>`
+      : `<span class="h-cmp-hint">Best Synergy</span>`;
+    const claimHtml =
+      info.claimableRank !== null
+        ? `<button type="button" class="h-cmp-claim" data-hcmp-go="chronicle">&#9733; Claim Rk ${info.claimableRank} Trophy</button>`
+        : '';
+    this.heroCmpStrip.innerHTML = `<div class="h-cmp-row"><span class="h-cmp-rk">Chronicles Mastery <b>Rk ${info.rank} &middot; ${esc(info.title)}</b></span><span class="h-cmp-bar"><i style="width:${pct}%"></i></span>${bonusHtml}<em class="h-cmp-cl">${info.clears} Clear${info.clears === 1 ? '' : 's'}</em>${orderHtml}</div><div class="h-cmp-foot"><span class="h-cmp-rec">Signature Order: <i class="h-cmp-dot" style="background:${esc(info.recommendedOrderAccent)}"></i><b>${esc(info.recommendedOrderName)}</b> ${matchHtml}</span><span class="h-cmp-actions">${claimHtml}<button type="button" class="h-cmp-cta" data-hcmp-go="forge">Hearth Forge &#8250;</button></span></div>`;
     this.heroCmpStrip.classList.remove('hidden');
   }
 
