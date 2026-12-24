@@ -40,6 +40,7 @@ import {
   settleChapterVictory,
   spentTalentPoints,
   temperRelic,
+  toggleRelicLock,
   totalCampaignStars,
   totalTalentPointsForLevel,
   unsealPendingChest,
@@ -256,6 +257,12 @@ export class CampaignStore {
     return ok;
   }
 
+  toggleLock(uid: string): boolean {
+    const { save, locked } = toggleRelicLock(this.state, uid);
+    if (save !== this.state) this.commit(save);
+    return locked;
+  }
+
   salvage(uid: string): { shards: number; ore: number } {
     const { save, shards, ore } = salvageRelicItem(this.state, uid);
     if (shards > 0 || ore > 0) this.commit(save);
@@ -349,11 +356,13 @@ export class CampaignStore {
     return upgraded;
   }
 
-  /** Melts all unequipped Common (and optionally Uncommon) relics into Ember Shards & Sunfire Ore in one stroke. */
+  /** Melts all unequipped, unlocked Common (and optionally Uncommon) relics into Ember Shards & Sunfire Ore in one stroke. */
   salvageLowRarity(maxRarity: 'common' | 'uncommon' = 'common'): { count: number; shards: number; ore: number } {
     const cap = rarityIndex(maxRarity);
     const equippedIds = new Set(Object.values(this.state.equipped).filter(Boolean));
-    const targets = this.state.inventory.filter((item) => !equippedIds.has(item.uid) && rarityIndex(item.rarity) <= cap);
+    const targets = this.state.inventory.filter(
+      (item) => !equippedIds.has(item.uid) && !item.locked && rarityIndex(item.rarity) <= cap,
+    );
     let cur = this.state;
     let totalShards = 0;
     let totalOre = 0;

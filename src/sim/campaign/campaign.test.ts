@@ -38,6 +38,7 @@ import {
   settleChapterVictory,
   stepPrdProc,
   temperRelic,
+  toggleRelicLock,
   totalCampaignStars,
   unsealPendingChest,
   xpForLevel,
@@ -261,6 +262,17 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     save = crafted.save;
 
     const unequipped = save.inventory.find((i) => save.equipped[i.slot] !== i.uid)!;
+    // Locking a relic protects it from salvage and survives serialization round-trips
+    const lockedRes = toggleRelicLock(save, unequipped.uid);
+    expect(lockedRes.locked).toBe(true);
+    save = lockedRes.save;
+    const blockedSalv = salvageRelicItem(save, unequipped.uid);
+    expect(blockedSalv.shards).toBe(0);
+    expect(cleanCampaignSave(JSON.parse(JSON.stringify(save))).inventory.find((i) => i.uid === unequipped.uid)?.locked).toBe(true);
+    const unlockedRes = toggleRelicLock(save, unequipped.uid);
+    expect(unlockedRes.locked).toBe(false);
+    save = unlockedRes.save;
+
     const salv = salvageRelicItem(save, unequipped.uid);
     expect(salv.shards).toBeGreaterThan(0);
     save = salv.save;

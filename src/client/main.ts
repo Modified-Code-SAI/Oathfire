@@ -4353,6 +4353,14 @@ const start = async (): Promise<void> => {
     const s = campaignStore.get();
     const lv = campaignStore.level();
     const pw = campaignStore.power();
+    // Reflect active 2pc/4pc Sacred Relic Order directly onto the live 3D menu hero stage!
+    const topSet = pw.activeSets.find((st) => st.fourPiece) ?? pw.activeSets[0] ?? null;
+    if (topSet) {
+      const accentHex = Number.parseInt(RELIC_SETS[topSet.setId].accent.replace('#', ''), 16);
+      stage.setRelicOrder(Number.isFinite(accentHex) ? accentHex : null, topSet.fourPiece);
+    } else {
+      stage.setRelicOrder(null, false);
+    }
     const ch = chapterById(s.lastChapterId);
     const stars = totalCampaignStars(s);
     const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);

@@ -57,7 +57,9 @@ const formatRelicStats = (item: RelicItem): string => {
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
 let vaultSlotFilter: 'all' | RelicSlot = 'all';
+let vaultSortMode: 'power' | 'rarity' | 'set' = 'power';
 let justTemperedUid: string | null = null;
+const expandedChronicles = new Set<string>();
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   warlord: 'Siege Warlord',
@@ -87,19 +89,33 @@ export const renderForgePage = (
 
   const sortedVault = [...save.inventory]
     .filter((i) => vaultSlotFilter === 'all' || i.slot === vaultSlotFilter)
-    .sort(
-      (a, b) =>
-        (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0) ||
+    .sort((a, b) => {
+      const eqDiff = (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0);
+      if (eqDiff !== 0) return eqDiff;
+      if (vaultSortMode === 'rarity') {
+        return (
+          rarityIndex(b.rarity) - rarityIndex(a.rarity) ||
+          relicScoreOf(b) - relicScoreOf(a) ||
+          b.upgradeLevel - a.upgradeLevel
+        );
+      }
+      if (vaultSortMode === 'set') {
+        const sa = a.setId ?? 'zzzz';
+        const sb = b.setId ?? 'zzzz';
+        return sa.localeCompare(sb) || relicScoreOf(b) - relicScoreOf(a) || rarityIndex(b.rarity) - rarityIndex(a.rarity);
+      }
+      return (
         relicScoreOf(b) - relicScoreOf(a) ||
         rarityIndex(b.rarity) - rarityIndex(a.rarity) ||
-        b.upgradeLevel - a.upgradeLevel,
-    );
+        b.upgradeLevel - a.upgradeLevel
+      );
+    });
 
   const unequippedCommonCnt = save.inventory.filter(
-    (i) => save.equipped[i.slot] !== i.uid && i.rarity === 'common',
+    (i) => save.equipped[i.slot] !== i.uid && !i.locked && i.rarity === 'common',
   ).length;
   const unequippedUncommonCnt = save.inventory.filter(
-    (i) => save.equipped[i.slot] !== i.uid && (i.rarity === 'common' || i.rarity === 'uncommon'),
+    (i) => save.equipped[i.slot] !== i.uid && !i.locked && (i.rarity === 'common' || i.rarity === 'uncommon'),
   ).length;
   const batchSalvageTier: 'common' | 'uncommon' = unequippedCommonCnt > 0 ? 'common' : 'uncommon';
   const batchSalvageCount = batchSalvageTier === 'common' ? unequippedCommonCnt : unequippedUncommonCnt;
@@ -200,12 +216,20 @@ export const renderForgePage = (
             <button type="button" class="mini-btn ghost" data-salvage-batch="${batchSalvageTier}"${batchSalvageCount === 0 ? ' disabled' : ''} title="Salvage all unequipped ${batchSalvageTier === 'common' ? 'Common' : 'Common & Uncommon'} relics for Shards & Ore">${batchSalvageTier === 'common' ? `Salvage Commons (${batchSalvageCount})` : `Salvage ≤ Uncommon (${batchSalvageCount})`}</button>
           </div>
         </div>
-        <div class="vault-filters" role="tablist" aria-label="Filter Relics by Slot">
-          <button type="button" data-vfilter="all" class="${vaultSlotFilter === 'all' ? 'on' : ''}">All (${save.inventory.length})</button>
-          ${RELIC_SLOTS.map((slot) => {
-            const cnt = save.inventory.filter((i) => i.slot === slot).length;
-            return `<button type="button" data-vfilter="${slot}" class="${vaultSlotFilter === slot ? 'on' : ''}">${SHORT_SLOT[slot]} (${cnt})</button>`;
-          }).join('')}
+        <div class="vault-toolbar">
+          <div class="vault-filters" role="tablist" aria-label="Filter Relics by Slot">
+            <button type="button" data-vfilter="all" class="${vaultSlotFilter === 'all' ? 'on' : ''}">All (${save.inventory.length})</button>
+            ${RELIC_SLOTS.map((slot) => {
+              const cnt = save.inventory.filter((i) => i.slot === slot).length;
+              return `<button type="button" data-vfilter="${slot}" class="${vaultSlotFilter === slot ? 'on' : ''}">${SHORT_SLOT[slot]} (${cnt})</button>`;
+            }).join('')}
+          </div>
+          <div class="vault-sort" role="group" aria-label="Sort Relics">
+            <span>Sort</span>
+            <button type="button" data-vsort="power" class="${vaultSortMode === 'power' ? 'on' : ''}">Power</button>
+            <button type="button" data-vsort="rarity" class="${vaultSortMode === 'rarity' ? 'on' : ''}">Rarity</button>
+            <button type="button" data-vsort="set" class="${vaultSortMode === 'set' ? 'on' : ''}">Order</button>
+          </div>
         </div>
         <div class="vault-list">
           ${
@@ -214,6 +238,7 @@ export const renderForgePage = (
                   .map((item) => {
                     const rSpec = RARITY_SPECS[item.rarity];
                     const isEq = save.equipped[item.slot] === item.uid;
+                    const isLocked = Boolean(item.locked);
                     const y = salvageYield(item);
                     const curInSlot = equipped[item.slot];
                     let deltaHtml = '';
@@ -227,14 +252,15 @@ export const renderForgePage = (
                         else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
                       }
                     }
-                    return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
+                    return `<div class="relic-row${justTemperedUid === item.uid ? ' forge-flash' : ''}${isLocked ? ' locked' : ''}" style="--rar:${rSpec.color}" title="${esc(item.lore)}">
                       <div>
-                        <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''} ${deltaHtml}</div>
-                        <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
+                        <div class="relic-name">${isLocked ? '<span class="lock-mark" title="Protected from Salvage">&#128274;</span> ' : ''}${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}${item.passiveName ? ` <em class="relic-passive">${esc(item.passiveName)}</em>` : ''} ${deltaHtml}</div>
+                        <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : isLocked ? ' &middot; PROTECTED' : ''}</div>
                         <div class="relic-stats">${esc(formatRelicStats(item))}</div>
                       </div>
                       <div class="relic-btns">
-                        ${isEq ? `<span class="cmp-pill">Equipped</span>` : `<button type="button" class="mini-btn" data-equip="${esc(item.uid)}">Equip</button><button type="button" class="mini-btn ghost" data-salvage="${esc(item.uid)}" title="Salvage for +${y.shards} Shards, +${y.ore} Ore">Salvage (+${y.shards}S)</button>`}
+                        <button type="button" class="mini-btn ghost lock-btn${isLocked ? ' on' : ''}" data-lock="${esc(item.uid)}" aria-pressed="${isLocked}" title="${isLocked ? 'Unlock Relic (allow Salvage)' : 'Lock Relic (protect from Salvage)'}">${isLocked ? '&#128274;' : '&#128275;'}</button>
+                        ${isEq ? `<span class="cmp-pill">Equipped</span>` : `<button type="button" class="mini-btn" data-equip="${esc(item.uid)}">Equip</button>${isLocked ? `<span class="cmp-pill locked-pill">Saved</span>` : `<button type="button" class="mini-btn ghost" data-salvage="${esc(item.uid)}" title="Salvage for +${y.shards} Shards, +${y.ore} Ore">Salvage (+${y.shards}S)</button>`}`}
                       </div>
                     </div>`;
                   })
@@ -422,10 +448,24 @@ export const renderForgePage = (
               </div>
               <div class="bd-stars">${starsTxt}</div>
             </div>
-            <p class="bd-quote">“${esc(rec.clears > 0 ? ch.epilogue : ch.boss.entranceLine)}”</p>
+            ${
+              expandedChronicles.has(ch.id)
+                ? `<div class="bd-chronicle">
+                    ${ch.briefing
+                      .map(
+                        (line) =>
+                          `<div><b style="color:${esc(line.accent)}">${esc(line.speaker)}:</b> &ldquo;${esc(line.text)}&rdquo;</div>`,
+                      )
+                      .join('')}
+                    <div><b>Boss Vow:</b> &ldquo;${esc(ch.boss.entranceLine)}&rdquo;</div>
+                    ${rec.clears > 0 ? `<div><b>Final Words:</b> &ldquo;${esc(ch.boss.defeatLine)}&rdquo;</div>` : ''}
+                    <div><b>Epilogue:</b> ${rec.clears > 0 ? esc(ch.epilogue) : '<em>Vanquish this Sovereign Guardian to unseal the chapter epilogue.</em>'}</div>
+                  </div>`
+                : `<p class="bd-quote">“${esc(rec.clears > 0 ? ch.epilogue : ch.boss.entranceLine)}”</p>`
+            }
             <div class="bd-foot">
               <span>Trophy: <b>${esc(trophy?.name ?? 'Relic Trophy')}</b></span>
-              <span style="display:inline-flex;align-items:center;gap:0.45em">${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
+              <span class="bd-actions">${rec.clears > 0 ? `${rec.clears} Clear${rec.clears > 1 ? 's' : ''} · Best ${rec.bestComboRank}${rec.bestTimeSec ? ` · ${rec.bestTimeSec}s` : ''}` : rec.unlocked ? 'Active Hunt' : 'Locked'}${rec.unlocked || rec.clears > 0 ? `<button type="button" class="mini-btn ghost" data-chronicle-toggle="${esc(ch.id)}">${expandedChronicles.has(ch.id) ? 'Hide &#9652;' : 'Lore &#9662;'}</button>` : ''}${rec.clears > 0 && cb.onBossRush ? `<button type="button" class="mini-btn" data-bestiary-rush="${esc(ch.id)}" title="Launch instant Boss Rush rematch against ${esc(ch.boss.name)}">Rematch &#9889;</button>` : ''}</span>
             </div>
           </article>`;
         }).join('')}
@@ -469,6 +509,30 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-vfilter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       vaultSlotFilter = btn.dataset.vfilter as 'all' | RelicSlot;
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-vsort]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      vaultSortMode = btn.dataset.vsort as 'power' | 'rarity' | 'set';
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.toggleLock(btn.dataset.lock!);
+      cb.onForgeSound?.('equip');
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-chronicle-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.chronicleToggle!;
+      if (expandedChronicles.has(id)) expandedChronicles.delete(id);
+      else expandedChronicles.add(id);
       renderForgePage(container, store, cb);
     });
   });

@@ -406,12 +406,27 @@ export const temperRelic = (save: CampaignSave, uid: string): { save: CampaignSa
   return { save: next, ok: true };
 };
 
+export const toggleRelicLock = (save: CampaignSave, uid: string): { save: CampaignSave; locked: boolean } => {
+  const next = cleanCampaignSave(save);
+  const idx = next.inventory.findIndex((i) => i.uid === uid);
+  if (idx < 0) return { save: next, locked: false };
+  const item = next.inventory[idx]!;
+  const locked = !item.locked;
+  if (locked) {
+    next.inventory[idx] = { ...item, locked: true };
+  } else {
+    const { locked: _drop, ...rest } = item;
+    next.inventory[idx] = rest;
+  }
+  return { save: next, locked };
+};
+
 export const salvageRelicItem = (save: CampaignSave, uid: string): { save: CampaignSave; shards: number; ore: number } => {
   const next = cleanCampaignSave(save);
   const idx = next.inventory.findIndex((i) => i.uid === uid);
   if (idx < 0) return { save: next, shards: 0, ore: 0 };
   const item = next.inventory[idx]!;
-  if (next.equipped[item.slot] === item.uid) return { save: next, shards: 0, ore: 0 };
+  if (next.equipped[item.slot] === item.uid || item.locked) return { save: next, shards: 0, ore: 0 };
   const y = salvageYield(item);
   next.inventory.splice(idx, 1);
   next.shards += y.shards;
@@ -576,7 +591,7 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
       seenUid.add(uid);
       const base = instantiateRelic(tpl, rarity, uid, 0.5);
       const upgradeLevel = wholeUpTo(entry.upgradeLevel, 10);
-      cleanItems.push({ ...base, upgradeLevel });
+      cleanItems.push(entry.locked === true ? { ...base, upgradeLevel, locked: true } : { ...base, upgradeLevel });
     }
     if (cleanItems.length > 0) out.inventory = cleanItems;
   }

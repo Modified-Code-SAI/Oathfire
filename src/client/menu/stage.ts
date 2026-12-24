@@ -131,6 +131,25 @@ const makeGlowTexture = (): THREE.Texture | null => {
   return tex;
 };
 
+/** Soft radial bokeh ember spark sprite so Stage THREE.Points particles never render as hard squares. */
+const makeEmberSpriteTexture = (): THREE.Texture | null => {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255, 252, 236, 1)');
+  g.addColorStop(0.35, 'rgba(255, 224, 150, 0.85)');
+  g.addColorStop(0.75, 'rgba(255, 168, 70, 0.25)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+};
+
 const EMBER_COUNT = 28;
 const BASE_RIM = 0.55;
 
@@ -256,6 +275,15 @@ export class Stage {
   /** Unlit emissive radial floor glow under the victory V-lineup (zero dynamic lights!). */
   private readonly victoryGlow: THREE.Mesh;
   private readonly victoryGlowMat: THREE.MeshBasicMaterial;
+  /** Feathered GLSL Sacred Relic Order pedestal halo beneath the staged hero (zero dynamic lights). */
+  private readonly orderHalo: THREE.Mesh;
+  private readonly orderHaloUniforms: {
+    uTime: { value: number };
+    uColor: { value: THREE.Color };
+    uStrength: { value: number };
+  };
+  private relicOrderHex: number | null = null;
+  private relicOrderAwakened = false;
   private time = 0;
   /** How far over the screen the hero is drawn, gliding to where the menu wants them. */
   private across = 0.6;
@@ -294,9 +322,11 @@ export class Stage {
     for (let i = 0; i < EMBER_COUNT; i++) this.emberPhase[i] = (i / EMBER_COUNT) * Math.PI * 2;
     const emberGeo = new THREE.BufferGeometry();
     emberGeo.setAttribute('position', new THREE.BufferAttribute(this.emberPos, 3));
+    const emberTex = makeEmberSpriteTexture();
     this.emberMat = new THREE.PointsMaterial({
       color: 0xffd27a,
-      size: 0.085,
+      ...(emberTex ? { map: emberTex } : {}),
+      size: 0.145,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -326,7 +356,70 @@ export class Stage {
     this.victoryGlow.renderOrder = 1;
     this.group.add(this.victoryGlow);
 
+    // Feathered GLSL Sacred Relic Order pedestal halo beneath the solo staged hero (2pc / 4pc aura sets).
+    this.orderHaloUniforms = {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(0xf2b632) },
+      uStrength: { value: 0 },
+    };
+    const haloMat = new THREE.ShaderMaterial({
+      uniforms: this.orderHaloUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = vUv * 2.0 - 1.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+          float ang = atan(p.y, p.x);
+          // Feathered outer sacred ring + soft inner aura disc + 12 rotating runic cadence notches
+          float outer = exp(-pow((r - 0.78) * 10.5, 2.0));
+          float inner = exp(-pow((r - 0.52) * 14.0, 2.0)) * 0.55;
+          float coreFill = smoothstep(0.86, 0.05, r) * 0.22;
+          float runes = 0.72 + 0.28 * sin(ang * 12.0 - uTime * 1.4);
+          float pulse = 0.88 + 0.12 * sin(uTime * 2.2 + r * 4.0);
+          float edgeFade = smoothstep(1.0, 0.88, r);
+          float alpha = (outer * runes + inner + coreFill) * pulse * edgeFade * uStrength;
+          vec3 col = mix(uColor, vec3(1.0, 0.96, 0.86), outer * 0.42);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const haloGeo = new THREE.CircleGeometry(1.48, 48);
+    haloGeo.rotateX(-Math.PI / 2);
+    this.orderHalo = new THREE.Mesh(haloGeo, haloMat);
+    this.orderHalo.name = 'stage_order_halo_glsl';
+    this.orderHalo.visible = false;
+    this.orderHalo.renderOrder = 1;
+    this.group.add(this.orderHalo);
+
     scene.add(this.group);
+  }
+
+  /** Lights the staged hero's pedestal halo, armor rim & ambient embers with their active Sacred Relic Order (2pc/4pc). */
+  setRelicOrder(accentHex: number | null, awakened4pc = false): void {
+    this.relicOrderHex = accentHex;
+    this.relicOrderAwakened = accentHex !== null && awakened4pc;
+    if (accentHex !== null) {
+      this.orderHaloUniforms.uColor.value.setHex(accentHex);
+      this.emberMat.color.setHex(accentHex);
+    } else if (this.standing) {
+      this.emberMat.color.set(HERO_COLORS[this.standing.hero][1]);
+    }
   }
 
   /** Stands this hero on the stage. A hero changed to strikes a pose as they arrive; the first one just stands. */
@@ -343,7 +436,11 @@ export class Stage {
       const before = this.standing;
       this.standing = built;
       this.group.add(built.holder);
-      this.emberMat.color.set(HERO_COLORS[hero][1]);
+      if (this.relicOrderHex !== null) {
+        this.emberMat.color.setHex(this.relicOrderHex);
+      } else {
+        this.emberMat.color.set(HERO_COLORS[hero][1]);
+      }
       if (before) {
         this.group.remove(before.holder);
         before.biped.dispose();
@@ -513,7 +610,9 @@ export class Stage {
       holder.visible = !lined;
       holder.position.copy(this.feet);
       holder.rotation.y = spot.from + TURN + this.spin;
-      biped.skin.setRim(HERO_COLORS[hero][1], BASE_RIM + this.rimFlare * this.rimFlare * 0.85);
+      const rimCol = this.relicOrderHex !== null ? this.relicOrderHex : HERO_COLORS[hero][1];
+      const orderBoost = this.relicOrderHex !== null ? (this.relicOrderAwakened ? 0.34 : 0.16) : 0;
+      biped.skin.setRim(rimCol, BASE_RIM + orderBoost + this.rimFlare * this.rimFlare * 0.85);
       // On show: the hero looks about now and then, and at times at whoever is looking at them.
       biped.onShow(true, camera.position);
       // Feet on level ground where the hero stands, so the weight can go from one leg to the other.
@@ -521,19 +620,32 @@ export class Stage {
       if (!lined) biped.update(dt);
     }
 
-    // Update pooled ember swirl around the featured hero (hidden during V-lineup).
-    const showEmbers = !lined && this.standing !== null && this.swirlEnergy > 0.01;
+    // Feathered Sacred Relic Order pedestal halo beneath solo staged hero
+    const showOrderHalo = !lined && this.standing !== null && this.relicOrderHex !== null;
+    this.orderHalo.visible = showOrderHalo;
+    if (showOrderHalo) {
+      this.orderHalo.position.set(this.feet.x, this.feet.y + 0.032, this.feet.z);
+      this.orderHaloUniforms.uTime.value = this.time;
+      this.orderHaloUniforms.uStrength.value = this.relicOrderAwakened ? 0.82 : 0.48;
+      const haloScale = this.relicOrderAwakened ? 1.06 + Math.sin(this.time * 2.0) * 0.03 : 0.92;
+      this.orderHalo.scale.set(haloScale, 1, haloScale);
+    }
+
+    // Update pooled ember swirl around the featured hero (hidden during V-lineup; subtle steady shimmer when Relic Order active).
+    const ambientOrderSwirl = this.relicOrderHex !== null ? (this.relicOrderAwakened ? 0.46 : 0.24) : 0;
+    const effectiveSwirl = Math.max(this.swirlEnergy, ambientOrderSwirl);
+    const showEmbers = !lined && this.standing !== null && effectiveSwirl > 0.01;
     this.embers.visible = showEmbers;
     if (showEmbers) {
       const posAttr = this.embers.geometry.getAttribute('position') as THREE.BufferAttribute;
-      const e = this.swirlEnergy;
+      const e = effectiveSwirl;
       for (let i = 0; i < EMBER_COUNT; i++) {
         const p = this.emberPhase[i]!;
-        const rise = ((1 - e) * 1.35 + (i / EMBER_COUNT)) % 1;
-        const angle = p + this.time * (2.6 + (i % 4) * 0.35) + rise * 2.4;
-        const radius = 0.55 + Math.sin(rise * Math.PI) * 0.45 + (i % 3) * 0.12;
+        const rise = ((this.time * 0.26) + (1 - e) * 0.65 + (i / EMBER_COUNT)) % 1;
+        const angle = p + this.time * (1.5 + (i % 4) * 0.28) + rise * 2.0;
+        const radius = 0.58 + Math.sin(rise * Math.PI) * 0.46 + (i % 3) * 0.12;
         this.emberPos[i * 3] = this.feet.x + Math.cos(angle) * radius;
-        this.emberPos[i * 3 + 1] = this.feet.y + 0.15 + rise * 2.1;
+        this.emberPos[i * 3 + 1] = this.feet.y + 0.12 + rise * 2.15;
         this.emberPos[i * 3 + 2] = this.feet.z + Math.sin(angle) * radius;
       }
       posAttr.needsUpdate = true;

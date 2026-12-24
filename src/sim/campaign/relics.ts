@@ -122,6 +122,7 @@ export interface RelicItem {
   readonly rarity: RelicRarity;
   readonly setId?: RelicSetId;
   readonly upgradeLevel: number;
+  readonly locked?: boolean;
   readonly lore: string;
   readonly passiveName?: string;
   readonly baseStats: RelicBaseStats;
