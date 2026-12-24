@@ -223,6 +223,8 @@ export class DopamineAudio {
     this.tone(ctx, 1174.66, 0.17, 0.62, v * 0.64, 'triangle');
   }
 
+  private lastCritAt = 0;
+
   /** Somber yet resolute abbey bronze-bell toll on Campaign Defeat / Retry Ceremony. */
   playDefeatToll(): void {
     const r = this.ready();
@@ -232,5 +234,39 @@ export class DopamineAudio {
     this.tone(ctx, 146.83, 0, 1.5, v * 0.85, 'sine', 138.59);
     this.tone(ctx, 220.0, 0.02, 1.35, v * 0.48, 'triangle', 207.65);
     this.tone(ctx, 293.66, 0.28, 1.15, v * 0.42, 'sine', 261.63);
+  }
+
+  /** Dramatic slow-motion Boss Execution sub-drop + crystalline crown shatter + heroic fifth. */
+  playBossExecution(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.34;
+    // Cinematic sub-bass time-dilation drop
+    this.tone(ctx, 130.81, 0, 0.92, v * 1.0, 'sine', 36.71);
+    this.tone(ctx, 196.0, 0.02, 0.65, v * 0.52, 'sawtooth', 73.42);
+    // Crystalline crown shatter shimmer
+    this.tone(ctx, 1318.5, 0.01, 0.28, v * 0.38, 'triangle', 659.25);
+    this.tone(ctx, 1760.0, 0.04, 0.34, v * 0.3, 'sine', 880.0);
+    // Resonant victory brass bloom as slow-mo lifts
+    this.tone(ctx, 293.66, 0.22, 0.88, v * 0.56, 'triangle');
+    this.tone(ctx, 440.0, 0.28, 0.84, v * 0.52, 'triangle');
+    this.tone(ctx, 587.33, 0.36, 0.92, v * 0.48, 'sine');
+  }
+
+  /** Crisp, throttled steel-crystal harmonic ping on Campaign/Raid Crit & Weakpoint hits. */
+  playCritPing(weakpoint: boolean): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastCritAt < 75) return;
+    const r = this.ready();
+    if (!r) return;
+    this.lastCritAt = nowMs;
+    const { ctx, vol } = r;
+    const v = vol * (weakpoint ? 0.16 : 0.11);
+    const root = weakpoint ? 1174.66 : 880.0;
+    this.tone(ctx, root, 0, 0.085, v * 0.72, 'triangle', root * 1.18);
+    if (weakpoint) {
+      this.tone(ctx, root * 1.5, 0.018, 0.12, v * 0.5, 'sine');
+    }
   }
 }

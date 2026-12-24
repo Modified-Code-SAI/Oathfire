@@ -94,6 +94,7 @@ export class Menu {
   private readonly soundState: HTMLElement;
   private readonly startButton: HTMLButtonElement;
   private readonly quickButton: HTMLButtonElement;
+  private readonly titleJourney: HTMLElement;
   private readonly loadBar: HTMLElement;
   private readonly loadStepEl: HTMLElement;
   private readonly titleTip: HTMLElement;
@@ -240,6 +241,7 @@ export class Menu {
     this.soundState = q('.sound-state');
     this.startButton = q('.t-start');
     this.quickButton = q('.t-quick');
+    this.titleJourney = q('.t-journey');
     this.loadBar = q('.t-load i');
     this.loadStepEl = q('.t-step');
     this.titleTip = q('.t-tip');
@@ -906,6 +908,19 @@ export class Menu {
   setCampaignBadges(campaignCount: number, forgeCount: number): void {
     this.cmpBadgeEl.textContent = campaignCount > 0 ? String(campaignCount) : '';
     this.forgeBadgeEl.textContent = forgeCount > 0 ? String(forgeCount) : '';
+  }
+
+  /** Updates the Title Screen's dynamic Campaign CTA label and live journey progress ribbon. */
+  setTitleCampaign(startLabel: string, journeyParts: readonly string[] | null): void {
+    if (this.ready_) this.startButton.textContent = startLabel;
+    if (!journeyParts || journeyParts.length === 0) {
+      this.titleJourney.innerHTML = '';
+      this.titleJourney.classList.add('hidden');
+      return;
+    }
+    const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    this.titleJourney.innerHTML = journeyParts.map((p) => `<span>${esc(p)}</span>`).join('<i>&middot;</i>');
+    this.titleJourney.classList.remove('hidden');
   }
 
   /** Takes the menu away: play goes on. */

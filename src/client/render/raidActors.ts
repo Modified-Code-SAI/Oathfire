@@ -216,7 +216,7 @@ class BossActor {
   private readonly magmaRing: THREE.Mesh;
   private readonly magmaRingMat: THREE.ShaderMaterial;
   private readonly eclipseCrownFlames: THREE.Group;
-  private readonly eclipseFlameMat: THREE.MeshBasicMaterial;
+  private readonly eclipseFlameMat: THREE.ShaderMaterial;
   private readonly solarBeamMesh: THREE.Mesh;
   private readonly solarBeamMat: THREE.ShaderMaterial;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
@@ -232,6 +232,7 @@ class BossActor {
   private baseBodyY = 1.85;
   private lastX = 0;
   private lastZ = 0;
+  private groundY = 0;
   private initializedPos = false;
   private activeArchetype: BossVisualArchetype = 'sovereign';
   private activeArmorHex: number | undefined;
@@ -310,28 +311,75 @@ class BossActor {
     this.magmaRing.position.y = 0.06;
     this.group.add(this.magmaRing);
 
-    // Phase 3 Eclipse Crown flame shards orbiting above the sovereign's crown
+    // Phase 3 Eclipse Crown flickering volumetric GLSL flame shards orbiting above the sovereign's crown
     this.eclipseCrownFlames = new THREE.Group();
     this.eclipseCrownFlames.name = 'boss_eclipse_crown_flames';
     this.eclipseCrownFlames.position.set(0, 4.15, 0);
     this.eclipseCrownFlames.visible = false;
-    this.eclipseFlameMat = new THREE.MeshBasicMaterial({
-      color: 0xff5a18,
+    this.eclipseFlameMat = new THREE.ShaderMaterial({
+      name: 'boss_eclipse_flame_glsl',
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uColor: { value: new THREE.Color(0xff4a14) },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          // Gentle flame-tongue sway near tip
+          float tip = smoothstep(0.15, 1.0, uv.y);
+          p.x += sin(uTime * 11.0 + position.y * 7.0) * 0.055 * tip;
+          p.z += cos(uTime * 9.5 + position.y * 6.0) * 0.055 * tip;
+          vec4 mvPos = modelViewMatrix * vec4(p, 1.0);
+          vViewPos = -mvPos.xyz;
+          vNormalV = normalize(normalMatrix * normal);
+          gl_Position = projectionMatrix * mvPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewPos;
+        void main() {
+          if (uOpacity < 0.005) discard;
+          float ndv = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+          float h = vUv.y;
+          float flicker = 0.72 + 0.28 * sin(h * 16.0 - uTime * 18.0 + sin(vUv.x * 12.56) * 2.0);
+          float baseFade = smoothstep(0.0, 0.16, h);
+          float tipFade = 1.0 - smoothstep(0.55, 1.0, h);
+          float edgeFade = pow(clamp(ndv, 0.0, 1.0), 0.7);
+          vec3 whiteHot = vec3(1.0, 0.96, 0.74);
+          vec3 emberTip = vec3(0.75, 0.14, 0.08);
+          vec3 col = mix(whiteHot, uColor, smoothstep(0.12, 0.62, h));
+          col = mix(col, emberTip, smoothstep(0.62, 0.98, h));
+          float alpha = clamp(baseFade * tipFade * edgeFade * flicker * uOpacity, 0.0, 0.95);
+          if (alpha < 0.005) discard;
+          gl_FragColor = vec4(col * (1.2 + (1.0 - h) * 0.6) * alpha, alpha);
+        }
+      `,
       transparent: true,
-      opacity: 0,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
+      toneMapped: false,
     });
     this.ownedMaterials.push(this.eclipseFlameMat);
-    const shardGeo = new THREE.ConeGeometry(0.14, 0.72, 4);
+    const shardGeo = new THREE.ConeGeometry(0.18, 0.88, 10, 5, true);
     this.ownedGeometries.push(shardGeo);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       const shard = new THREE.Mesh(shardGeo, this.eclipseFlameMat);
-      shard.position.set(Math.cos(a) * 0.92, 0.15, Math.sin(a) * 0.92);
-      shard.rotation.z = -Math.cos(a) * 0.25;
-      shard.rotation.x = Math.sin(a) * 0.25;
+      shard.position.set(Math.cos(a) * 0.96, 0.18, Math.sin(a) * 0.96);
+      shard.rotation.z = -Math.cos(a) * 0.24;
+      shard.rotation.x = Math.sin(a) * 0.24;
       this.eclipseCrownFlames.add(shard);
     }
     this.group.add(this.eclipseCrownFlames);
@@ -456,6 +504,16 @@ class BossActor {
     const y = lerp(prev.y, state.pos.y, alpha);
     const z = lerp(prev.z, state.pos.z, alpha);
     this.group.position.set(x, y, z);
+    if (!this.initializedPos || state.attack !== 'craterSlam') {
+      this.groundY = y;
+    }
+    const airborne = Math.max(0, y - this.groundY);
+    this.magmaRing.position.y = 0.06 - airborne;
+    if (this.rig.parts.contactShadow) {
+      this.rig.parts.contactShadow.position.y = 0.03 - airborne;
+      const shScale = 1 / (1 + airborne * 0.22);
+      this.rig.parts.contactShadow.scale.set(shScale, 1, shScale);
+    }
 
     const horizSpeed = this.initializedPos && dt > 1e-4 ? Math.hypot(x - this.lastX, z - this.lastZ) / dt : 0;
     this.lastX = x;
@@ -538,14 +596,16 @@ class BossActor {
       1 + 0.06 * Math.sin(this.clock * 4.5) + (state.attack === 'cataclysmNova' ? 0.55 : 0) + this.staggerBlend * 0.18;
     this.magmaRing.scale.setScalar(auraScale);
 
-    // Phase 3 Eclipse crown flames
+    // Phase 3 Eclipse crown volumetric GLSL flames
     const showEclipse = state.alive && (state.phase === 3 || state.attack === 'cataclysmNova');
     this.eclipseCrownFlames.visible = showEclipse;
     if (showEclipse) {
-      this.eclipseFlameMat.opacity = 0.65 + 0.25 * Math.sin(this.clock * 9);
+      this.eclipseFlameMat.uniforms.uTime!.value = this.clock;
+      this.eclipseFlameMat.uniforms.uOpacity!.value = 0.76 + 0.2 * Math.sin(this.clock * 8);
+      (this.eclipseFlameMat.uniforms.uColor!.value as THREE.Color).setHex(bossStyle ? bossStyle.accentHex : 0xff4612);
       this.eclipseCrownFlames.rotation.y += dt * phaseStyle.crownSpeed;
       this.eclipseCrownFlames.position.y = 4.15 - this.staggerBlend * 0.88 + 0.08 * Math.sin(this.clock * 3);
-      const s = phaseStyle.crownScale + (state.attack === 'cataclysmNova' ? 0.28 : 0);
+      const s = phaseStyle.crownScale + (state.attack === 'cataclysmNova' ? 0.3 : 0);
       this.eclipseCrownFlames.scale.setScalar(s);
     }
 

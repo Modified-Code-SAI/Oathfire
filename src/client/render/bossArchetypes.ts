@@ -85,9 +85,9 @@ const makePalette = (ctx: BossCtx, armorHex: number, accentHex: number, clothHex
   };
   const darkColor = new THREE.Color(armorHex).multiplyScalar(0.58);
   return {
-    armor: make({ color: armorHex, metalness: 0.62, roughness: 0.4, flatShading: true }),
-    dark: make({ color: darkColor, metalness: 0.32, roughness: 0.7, flatShading: true }),
-    trim: make({ color: trimHex, metalness: 0.86, roughness: 0.28, flatShading: true }),
+    armor: make({ color: armorHex, metalness: 0.7, roughness: 0.34, flatShading: false }),
+    dark: make({ color: darkColor, metalness: 0.32, roughness: 0.62, flatShading: false }),
+    trim: make({ color: trimHex, metalness: 0.88, roughness: 0.24, flatShading: false }),
     cloth: make({ color: clothHex, metalness: 0.08, roughness: 0.84 }),
     core: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 2.4, metalness: 0.14, roughness: 0.22 }, true),
     rune: make({ color: accentHex, emissive: accentHex, emissiveIntensity: 1.55, metalness: 0.24, roughness: 0.3 }, true),

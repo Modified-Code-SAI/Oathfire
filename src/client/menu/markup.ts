@@ -36,6 +36,7 @@ export const menuMarkup = (): string => `
             <button type="button" class="t-start" disabled>Loading</button>
             <button type="button" class="t-quick hidden" disabled>Quick Match</button>
           </div>
+          <p class="t-journey hidden" aria-live="polite"></p>
           <div class="t-load"><i></i></div>
           <p class="t-step"></p>
           <p class="t-tip"></p>

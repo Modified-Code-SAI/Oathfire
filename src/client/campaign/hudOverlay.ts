@@ -240,9 +240,14 @@ export class CampaignHudOverlay {
     this.questHeadEl.textContent = info.header;
     this.questPrimaryEl.textContent = `${info.primaryDone ? '✓' : '◆'} ${info.primary}`;
     this.questPrimaryEl.classList.toggle('done', Boolean(info.primaryDone));
-    const cachesDone = info.cachesFound >= info.cachesTotal;
-    this.questCacheEl.textContent = `${cachesDone ? '✓' : '◇'} Oath Caches (${info.cachesFound}/${info.cachesTotal})`;
-    this.questCacheEl.classList.toggle('done', cachesDone);
+    if (info.cachesTotal > 0) {
+      const cachesDone = info.cachesFound >= info.cachesTotal;
+      this.questCacheEl.textContent = `${cachesDone ? '✓' : '◇'} Oath Caches (${info.cachesFound}/${info.cachesTotal})`;
+      this.questCacheEl.classList.toggle('done', cachesDone);
+      this.questCacheEl.classList.remove('hidden');
+    } else {
+      this.questCacheEl.classList.add('hidden');
+    }
     if (info.bountyText) {
       this.questBountyEl.textContent = `${info.bountyReady ? '★' : '◈'} ${info.bountyText}`;
       this.questBountyEl.classList.toggle('ready', Boolean(info.bountyReady));

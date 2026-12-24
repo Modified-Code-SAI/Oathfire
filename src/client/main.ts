@@ -23,6 +23,7 @@ import {
   type RelicRarity,
   campaignLayoutFor,
   chapterById,
+  totalCampaignStars,
 } from '../sim/campaign';
 import { DopamineAudio } from './audio/dopamine';
 import { ReliquaryChestModal } from './campaign/chestModal';
@@ -214,6 +215,7 @@ const start = async (): Promise<void> => {
   played = settings;
   const params = new URLSearchParams(location.search);
   const debug = params.has('debug');
+  const manualStepping = debug && params.has('manual');
   const isTouchDevice = isCoarsePointerEnv();
   const minViewportDim = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
   // For trying it out: how many seconds a connection to the match server is kept before moving to a fresh one.
@@ -305,6 +307,7 @@ const start = async (): Promise<void> => {
   let campaignSealsBroken = 0;
   let campaignCachesFound = 0;
   let campaignPhoenixUsed = false;
+  let bossKillSlowMo = 0;
   const wpProj = new THREE.Vector3();
   let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void = () => {};
   const hud = new Hud(ui, settings);
@@ -1071,6 +1074,10 @@ const start = async (): Promise<void> => {
             campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
           }
         }
+        dopamineAudio.playBossExecution();
+        if (!online && !manualStepping && !settings.reducedMotion) {
+          bossKillSlowMo = 0.78;
+        }
         shake(0.55);
         gfx.shock(0.72);
         burst(0xffd264, 0.56);
@@ -1564,6 +1571,7 @@ const start = async (): Promise<void> => {
     campaignSealsBroken = 0;
     campaignCachesFound = 0;
     campaignPhoenixUsed = false;
+    bossKillSlowMo = 0;
     lastPhaseTarget = 'base';
     phaseMoodBlend = 0;
     lastFogRelief = settings.fogRelief;
@@ -1615,22 +1623,24 @@ const start = async (): Promise<void> => {
       const lv = campaignStore.level();
       campaignHud.setProgress(lv.level, lv.fraction, config.campaign.power.powerScore);
       campaignHud.queueTransmission(ch.transmissions.onStart, true);
-      // Spawn 2 discoverable Hidden Golden Oath Caches on scenic side-flanks of the realm!
-      const layout = campaignLayoutFor(next.map);
-      const cacheSpots = [
-        { x: layout.sealWest.x * 0.72, y: layout.sealWest.y, z: layout.sealWest.z + 7.5 },
-        { x: layout.sealEast.x * 0.72, y: layout.sealEast.y, z: layout.sealEast.z - 7.5 },
-      ];
-      cacheSpots.forEach((spot, idx) => {
-        const yGround = groundAt(spot.x, spot.z, spot.y + 1.5);
-        lootDrops.spawn({
-          kind: 'chest',
-          rarity: idx === 0 ? 'rare' : 'epic',
-          label: idx === 0 ? 'Hidden Oath Cache! +75 Shards' : 'Ancient Reliquary Cache! +110 Shards',
-          amount: idx === 0 ? 75 : 110,
-          pos: { x: spot.x, y: Number.isFinite(yGround) ? yGround : spot.y, z: spot.z },
+      // Spawn 2 discoverable Hidden Golden Oath Caches on scenic side-flanks of the realm (omitted in Boss Rush)!
+      if (!config.campaign.bossRush) {
+        const layout = campaignLayoutFor(next.map);
+        const cacheSpots = [
+          { x: layout.sealWest.x * 0.72, y: layout.sealWest.y, z: layout.sealWest.z + 7.5 },
+          { x: layout.sealEast.x * 0.72, y: layout.sealEast.y, z: layout.sealEast.z - 7.5 },
+        ];
+        cacheSpots.forEach((spot, idx) => {
+          const yGround = groundAt(spot.x, spot.z, spot.y + 1.5);
+          lootDrops.spawn({
+            kind: 'chest',
+            rarity: idx === 0 ? 'rare' : 'epic',
+            label: idx === 0 ? 'Hidden Oath Cache! +75 Shards' : 'Ancient Reliquary Cache! +110 Shards',
+            amount: idx === 0 ? 75 : 110,
+            pos: { x: spot.x, y: Number.isFinite(yGround) ? yGround : spot.y, z: spot.z },
+          });
         });
-      });
+      }
     }
     sim = session.world;
     hero = session.me.unit;
@@ -3106,7 +3116,12 @@ const start = async (): Promise<void> => {
             }
           }
         }
-        if (ev.crit || ev.weakpoint) burst(0xffd268, 0.14);
+        if (ev.crit || ev.weakpoint) {
+          burst(0xffd268, 0.14);
+          if (session.config.campaign || session.raidView()) {
+            dopamineAudio.playCritPing(Boolean(ev.weakpoint));
+          }
+        }
       } else if (ev.target === hero.id && ev.amount > 80) {
         combo.onDamaged(ev.killed);
       }
@@ -3354,13 +3369,21 @@ const start = async (): Promise<void> => {
       menu.padFrame(dt, pad);
     }
 
-    const alpha = stepRules(dt, rawDt);
+    let simScale = 1;
+    if (bossKillSlowMo > 0) {
+      bossKillSlowMo = Math.max(0, bossKillSlowMo - dt);
+      if (!online && !manualStepping && !settings.reducedMotion && running) {
+        simScale = bossKillSlowMo > 0.25 ? 0.26 : 1 - (bossKillSlowMo / 0.25) * 0.74;
+      }
+    }
+    const simDt = dt * simScale;
+    const alpha = stepRules(simDt, rawDt);
     drawnAlpha = alpha;
     rumbleFrame();
     moveEye(dt, alpha);
     moveHands(dt);
     tellWhatHappened(dt);
-    const worldDt = hearAndMoveWorld(dt, alpha);
+    const worldDt = hearAndMoveWorld(simDt, alpha);
     showDisplay(dt, worldDt, alpha);
     drawPicture(dt);
     watchFrameRate(rawDt);
@@ -3931,7 +3954,7 @@ const start = async (): Promise<void> => {
           primary,
           primaryDone,
           cachesFound: campaignCachesFound,
-          cachesTotal: 2,
+          cachesTotal: cmp.bossRush ? 0 : 2,
           bountyText: bTpl
             ? bReady
               ? `${bTpl.title} · READY!`
@@ -4240,14 +4263,39 @@ const start = async (): Promise<void> => {
   const syncCampaignBadges = (): void => {
     const counts = campaignStore.badgeCounts();
     menu.setCampaignBadges(counts.campaign, counts.forge);
+    const s = campaignStore.get();
+    const lv = campaignStore.level();
+    const pw = campaignStore.power();
+    const ch = chapterById(s.lastChapterId);
+    const stars = totalCampaignStars(s);
+    const hasProg = s.xp > 0 || stars > 0 || Object.values(s.chapters).some((c) => c.clears > 0);
+    const cta = hasProg ? `Continue Ch ${ch.index} · Lv ${lv.level}` : 'Enter Chronicles Campaign';
+    if (hasProg) {
+      const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'] as const;
+      const actRoman = ROMAN[Math.max(0, Math.min(5, ch.act - 1))] ?? String(ch.act);
+      const parts = [
+        `Act ${actRoman} · ${ch.realmName}`,
+        `Lv ${lv.level}`,
+        `Power ${pw.powerScore}`,
+        `${stars}/36 ★`,
+      ];
+      if (s.unopenedChests.length > 0) {
+        parts.push(`${s.unopenedChests.length} Reliquar${s.unopenedChests.length === 1 ? 'y' : 'ies'} Ready`);
+      } else if (s.mythicKeyUnlocked > 0) {
+        parts.push(`Mythic +${s.mythicKeyUnlocked}`);
+      }
+      menu.setTitleCampaign(cta, parts);
+    } else {
+      menu.setTitleCampaign(cta, null);
+    }
   };
   campaignStore.onChange(syncCampaignBadges);
-  syncCampaignBadges();
   const startSave = campaignStore.get();
   const startLv = campaignStore.level();
   const lastCh = chapterById(startSave.lastChapterId);
   const hasProgress = startSave.xp > 0 || Object.values(startSave.chapters).some((c) => c.clears > 0);
   menu.setReady(hasProgress ? `Continue Ch ${lastCh.index} · Lv ${startLv.level}` : 'Enter Chronicles Campaign');
+  syncCampaignBadges();
   hud.setShown(false);
   showAction();
   // The picture held up while the game loaded gives way once the hero stands in the world, two frames on.
