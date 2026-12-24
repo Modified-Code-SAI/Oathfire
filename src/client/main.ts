@@ -29,6 +29,7 @@ import { DopamineAudio } from './audio/dopamine';
 import { ReliquaryChestModal } from './campaign/chestModal';
 import { renderForgePage } from './campaign/forgeView';
 import { CampaignHudOverlay, type CampaignBuffPill, type CampaignWaypointMarker } from './campaign/hudOverlay';
+import { CampaignPausePanel } from './campaign/pausePanel';
 import { CampaignStore } from './campaign/store';
 import { renderWarMapPage } from './campaign/warMap';
 import { LootDropVisuals } from './render/lootDrops';
@@ -308,6 +309,7 @@ const start = async (): Promise<void> => {
   let campaignCachesFound = 0;
   let campaignPhoenixUsed = false;
   let bossKillSlowMo = 0;
+  let campaignVictoryHold = 0;
   const wpProj = new THREE.Vector3();
   let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty, bossRush?: boolean) => void = () => {};
   const hud = new Hud(ui, settings);
@@ -456,6 +458,12 @@ const start = async (): Promise<void> => {
       setYard();
     },
     onReset: () => resetYard(),
+  });
+  const campaignPausePanel = new CampaignPausePanel(menu.pauseRoom, () => {
+    const cmp = session.config.campaign;
+    if (!cmp) return;
+    campaignPausePanel.hide();
+    launchCampaignChapter(cmp.chapterId, cmp.difficulty, Boolean(cmp.bossRush));
   });
   const yardTag = new YardTag(ui);
   // Signing in with Google, so that progress and settings follow the player to any computer. Without
@@ -1075,6 +1083,12 @@ const start = async (): Promise<void> => {
           }
         }
         dopamineAudio.playBossExecution();
+        campaignHud.dismissBossEntrance();
+        campaignHud.showStaggerBreak(
+          `${activeChapter ? activeChapter.boss.name : 'Sovereign'} Vanquished!`,
+          'Claiming Reliquary Hoard',
+          0xffd35c,
+        );
         if (!online && !manualStepping && !settings.reducedMotion) {
           bossKillSlowMo = 0.78;
         }
@@ -1083,7 +1097,8 @@ const start = async (): Promise<void> => {
         burst(0xffd264, 0.56);
         const bp = raid.boss.pos;
         const topRarity: RelicRarity = activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary';
-        // Multi-pillar Golden Boss Loot Fountain climax (arced radially out from slain Boss)!
+        // Towering Golden Ascension Pillar + Multi-pillar Golden Boss Loot Fountain climax!
+        lootDrops.spawnBossAscensionPillar(bp, activeChapter ? activeChapter.boss.accentHex : 0xffcf5c);
         lootDrops.spawn({
           kind: 'chest',
           rarity: topRarity,
@@ -1572,6 +1587,7 @@ const start = async (): Promise<void> => {
     campaignCachesFound = 0;
     campaignPhoenixUsed = false;
     bossKillSlowMo = 0;
+    campaignVictoryHold = 0;
     lastPhaseTarget = 'base';
     phaseMoodBlend = 0;
     lastFogRelief = settings.fogRelief;
@@ -2116,6 +2132,28 @@ const start = async (): Promise<void> => {
   const showYard = (): void => {
     const here = yardHere();
     yardPanel.show(!running && underWay() && here !== null, here?.yard ?? settings.yard, settings.difficulty);
+    const cmp = session.config.campaign;
+    if (!running && underWay() && cmp && here === null) {
+      const rv = session.raidView();
+      const broken = rv ? rv.seals.filter((s) => s.completed || s.progress >= 1).length : campaignSealsBroken;
+      const total = rv ? Math.max(1, rv.seals.length) : 2;
+      campaignPausePanel.show({
+        chapterId: cmp.chapterId,
+        difficulty: cmp.difficulty,
+        mythicKey: cmp.mythicKey ?? 0,
+        bossRush: Boolean(cmp.bossRush),
+        elapsedSec: matchPlayed,
+        kills: campaignKills,
+        sealsBroken: broken,
+        sealsTotal: total,
+        peakComboRank: combo.snapshot().peakRank,
+        phoenixUsed: campaignPhoenixUsed,
+        power: cmp.power,
+        save: campaignStore.get(),
+      });
+    } else {
+      campaignPausePanel.hide();
+    }
   };
   /** The yard played as the controls now are, and the bots' strength the sparring partner plays at. */
   setYard = () => {
@@ -2702,6 +2740,12 @@ const start = async (): Promise<void> => {
     closing = true;
     say(session.winner === -1 ? 'draw' : session.winner === session.me.team ? 'victory' : 'defeat');
     const mine = session.me.team;
+    // In Campaign Victory, hold 2.05s in-world so players savor Boss Execution Slow-Mo, the 26m Golden
+    // Ascension Pillar, and the 4-pillar Reliquary Loot Fountain before the 3-Star Victory Ceremony opens!
+    if (!online && !manualStepping && session.config.campaign && session.winner === mine) {
+      campaignVictoryHold = 2.05;
+      return;
+    }
     const shown = replays.matchOver(() => {
       closing = false;
       // Online, the room may have moved on to its next match while the moment was shown.
@@ -3369,6 +3413,13 @@ const start = async (): Promise<void> => {
       menu.padFrame(dt, pad);
     }
 
+    if (campaignVictoryHold > 0) {
+      campaignVictoryHold = Math.max(0, campaignVictoryHold - dt);
+      if (campaignVictoryHold === 0 && closing && !resultShown && session.over) {
+        closing = false;
+        finish();
+      }
+    }
     let simScale = 1;
     if (bossKillSlowMo > 0) {
       bossKillSlowMo = Math.max(0, bossKillSlowMo - dt);

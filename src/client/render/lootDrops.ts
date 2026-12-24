@@ -125,9 +125,20 @@ export interface LootPickupEvent {
   readonly drop: LootDropKind;
 }
 
+interface AscensionPillar {
+  readonly group: THREE.Group;
+  readonly beam: THREE.Mesh;
+  readonly ring: THREE.Mesh;
+  readonly beamMat: THREE.ShaderMaterial;
+  readonly ringMat: THREE.ShaderMaterial;
+  age: number;
+  readonly duration: number;
+}
+
 export class LootDropVisuals {
   readonly group = new THREE.Group();
   private readonly drops: ActiveDrop[] = [];
+  private readonly pillars: AscensionPillar[] = [];
   private nextId = 1;
   private clock = 0;
 
@@ -311,6 +322,62 @@ export class LootDropVisuals {
   }
 
   /**
+   * Erupts a towering 26 m volumetric Golden Ascension Pillar & expanding runic shockwave ring
+   * at a slain Story Boss's throne (dissolves smoothly over 2.8s with clean GPU disposal).
+   */
+  spawnBossAscensionPillar(pos: V3, accentHex = 0xffcf5c): void {
+    const col = new THREE.Color(accentHex).lerp(new THREE.Color(0xffdf7a), 0.45);
+    const g = new THREE.Group();
+    g.name = 'boss_ascension_pillar';
+    g.position.set(pos.x, pos.y + 0.04, pos.z);
+
+    const beamMat = new THREE.ShaderMaterial({
+      name: 'boss_ascension_beam_glsl',
+      vertexShader: BEAM_VERT,
+      fragmentShader: BEAM_FRAG,
+      uniforms: {
+        uColor: { value: col.clone() },
+        uTime: { value: this.clock },
+        uAlpha: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+    const beam = new THREE.Mesh(this.beamGeo, beamMat);
+    beam.scale.set(4.4, 26, 4.4);
+    beam.renderOrder = 6;
+
+    const ringMat = new THREE.ShaderMaterial({
+      name: 'boss_ascension_ring_glsl',
+      vertexShader: POOL_VERT,
+      fragmentShader: LOOT_RING_FRAG,
+      uniforms: {
+        uColor: { value: col.clone() },
+        uTime: { value: this.clock },
+        uAlpha: { value: 0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(this.ringGeo, ringMat);
+    ring.position.y = 0.06;
+    ring.renderOrder = 5;
+
+    g.add(beam, ring);
+    this.group.add(g);
+    this.pillars.push({ group: g, beam, ring, beamMat, ringMat, age: 0, duration: 2.8 });
+  }
+
+  /**
    * Advances drop bobbing, parabolic fountain arc, rarity pillar shimmer, magnetic vacuum toward the player,
    * and pickup burst shockwaves. Returns all drops collected this frame.
    */
@@ -378,16 +445,46 @@ export class LootDropVisuals {
         }
       }
     }
+
+    // Advance Boss Ascension Pillar climaxes
+    for (let i = this.pillars.length - 1; i >= 0; i--) {
+      const p = this.pillars[i]!;
+      p.age += safeDt;
+      const u = Math.min(1, p.age / p.duration);
+      const swell = Math.min(1, p.age / 0.28);
+      const fade = u < 0.2 ? swell : Math.pow(Math.max(0, 1 - (u - 0.2) / 0.8), 1.4);
+      p.beamMat.uniforms.uTime!.value = this.clock * 1.8;
+      p.beamMat.uniforms.uAlpha!.value = fade * 0.92;
+      const width = 4.6 * (0.4 + 0.6 * swell) * (1 - u * 0.32);
+      p.beam.scale.set(width, 26 * (0.35 + 0.65 * swell), width);
+      p.ringMat.uniforms.uTime!.value = this.clock * 2.2;
+      p.ringMat.uniforms.uAlpha!.value = fade * 0.95;
+      p.ring.scale.setScalar(1.4 + u * 8.5);
+      p.ring.rotation.y = this.clock * 1.4;
+      if (u >= 1) {
+        p.beamMat.dispose();
+        p.ringMat.dispose();
+        p.group.removeFromParent();
+        this.pillars.splice(i, 1);
+      }
+    }
+
     return collected;
   }
 
   get count(): number {
-    return this.drops.length;
+    return this.drops.length + this.pillars.length;
   }
 
   clear(): void {
     for (const d of this.drops) this.removeDrop(d);
     this.drops.length = 0;
+    for (const p of this.pillars) {
+      p.beamMat.dispose();
+      p.ringMat.dispose();
+      p.group.removeFromParent();
+    }
+    this.pillars.length = 0;
   }
 
   dispose(): void {

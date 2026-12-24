@@ -368,6 +368,12 @@ export class CampaignHudOverlay {
     this.bossIntroTimer = 3.4;
   }
 
+  /** Immediately clears any active Boss Entrance Title Card (e.g. on swift Boss defeat). */
+  dismissBossEntrance(): void {
+    this.bossIntroTimer = 0;
+    this.bossIntroEl.classList.remove('on');
+  }
+
   /** Visceral golden shockwave impact callout when breaking a Boss's Stagger posture or Oath Aegis! */
   showStaggerBreak(
     headline = 'GUARD SHATTERED!',
