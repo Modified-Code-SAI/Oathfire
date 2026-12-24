@@ -2,6 +2,7 @@
 
 import {
   BOUNTY_BY_ID,
+  type BossRushSummary,
   type BountyMetric,
   CAMPAIGN_CHAPTERS,
   type CampaignDifficulty,
@@ -23,6 +24,7 @@ import {
   applyBuildLoadout,
   ascendRelicRarity,
   bestRelicInSlot,
+  bossRushSummaryOf,
   claimHeroMasteryMilestone,
   claimOathBounty,
   claimOathDeed,
@@ -364,6 +366,10 @@ export class CampaignStore {
 
   weeklyVault(): WeeklyVaultView {
     return weeklyVaultOf(this.state);
+  }
+
+  bossRushSummary(): BossRushSummary {
+    return bossRushSummaryOf(this.state);
   }
 
   claimWeeklyVault(sealIndex: number): boolean {

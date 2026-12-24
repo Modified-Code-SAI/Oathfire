@@ -19,6 +19,7 @@ import {
   ascendRelicCost,
   ascendRelicRarity,
   awardCampaignXp,
+  bossRushSummaryOf,
   campaignLayoutFor,
   canInvestTalent,
   claimHeroMasteryMilestone,
@@ -621,5 +622,16 @@ describe('Combo & Style Rank Engine + Star Evaluator', () => {
     const nextWkView = weeklyVaultOf(rtVault, wk + 1);
     expect(nextWkView.runs).toBe(0);
     expect(nextWkView.readyCount).toBe(0);
+
+    // Aggregate All-12 Boss Rush Speedrun Split summary
+    let rushSave = defaultCampaignSave();
+    expect(bossRushSummaryOf(rushSave)).toEqual({ rushedCount: 0, totalChapters: 12, totalSec: 0, allComplete: false });
+    for (let i = 0; i < CAMPAIGN_CHAPTERS.length; i++) {
+      rushSave.chapters[CAMPAIGN_CHAPTERS[i]!.id]!.bestBossRushSec = 35 + i;
+    }
+    const rushSum = bossRushSummaryOf(rushSave);
+    expect(rushSum.rushedCount).toBe(12);
+    expect(rushSum.allComplete).toBe(true);
+    expect(rushSum.totalSec).toBe(12 * 35 + (11 * 12) / 2);
   });
 });

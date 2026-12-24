@@ -537,5 +537,30 @@ describe('The Ashen Crucible RealWorld & RaidOverlay integration', () => {
       else (globalThis as Record<string, unknown>).document = prevDoc;
     }
   });
+
+  it('enforces GLSL ES 3.00 AS-26 ascending smoothstep(lo, hi, x) safety across all render shaders', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const renderDir = path.resolve(process.cwd(), 'src/client/render');
+    const offenders: string[] = [];
+    const scanDir = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) scanDir(full);
+        else if ((entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts')) || entry.name.endsWith('.glsl')) {
+          const lines = fs.readFileSync(full, 'utf8').split('\n');
+          lines.forEach((line, idx) => {
+            for (const m of line.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)) {
+              if (parseFloat(m[1]!) >= parseFloat(m[2]!)) {
+                offenders.push(`${entry.name}:${idx + 1} ${m[0]}`);
+              }
+            }
+          });
+        }
+      }
+    };
+    scanDir(renderDir);
+    expect(offenders).toEqual([]);
+  });
 });
 

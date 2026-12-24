@@ -173,7 +173,7 @@ void main() {
 		gl_FragColor = vec4( colour, 1.0 );
 		#include <fog_fragment>
 		// Lying under the flame, the bed is drawn whole toward its middle: it is coals, not light.
-		cover = smoothstep( 1.0, 0.8, r ) * flameBed;
+		cover = ( 1.0 - smoothstep( 0.8, 1.0, r ) ) * flameBed;
 		gl_FragColor = vec4( gl_FragColor.rgb * cover, cover );
 		return;
 	}

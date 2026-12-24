@@ -2777,6 +2777,16 @@ const start = async (): Promise<void> => {
         {
           onOpenChest: () => chestModal.show(),
           onNextChapter: (nextId) => launchCampaignChapter(nextId, cmp.difficulty),
+          onBossRushChain: (nextId) => launchCampaignChapter(nextId, cmp.difficulty, true),
+          onReplayBossRush: (chId) => launchCampaignChapter(chId, cmp.difficulty, true),
+          onPushMythicKey: (chId, nextKey) => {
+            campaignStore.selectChapter(chId, 'mythic', nextKey);
+            launchCampaignChapter(chId, 'mythic', Boolean(cmp.bossRush));
+          },
+          onHearthForge: () => {
+            campaignHud.hideVictory();
+            menu.go('forge');
+          },
           onWarTable: () => {
             campaignHud.hideVictory();
             menu.go('campaign');
@@ -4622,6 +4632,8 @@ const start = async (): Promise<void> => {
     const pw = campaignStore.power();
     const saga = campaignStore.saga();
     const mr = campaignStore.mythicRating();
+    const rush = campaignStore.bossRushSummary();
+    const rushTimeStr = rush.rushedCount > 0 ? `${Math.floor(rush.totalSec / 60)}:${String(rush.totalSec % 60).padStart(2, '0')}` : null;
     const stars = campaignStore.stars();
     const cleared = saga.chaptersCleared;
     const deedsDone = saga.deedsCompleted;
@@ -4638,7 +4650,7 @@ const start = async (): Promise<void> => {
       <div class="cr-cmp-grid">
         <div class="cr-tile"><b>${lv.ascensionRank > 0 ? `Lv ${lv.level} · ★${lv.ascensionRank}` : `Lv ${lv.level}`}</b><span>${lv.ascensionRank > 0 ? 'Sovereign Ascension' : 'Campaign Level'}</span><i>Power ${pw.powerScore}</i></div>
         <div class="cr-tile"><b>${cleared}/12</b><span>Chapters Cleared</span><i>${stars}/36 ★ · ${goldPars} Gold Par</i></div>
-        <div class="cr-tile"><b>${s.bossesSlain}</b><span>Bosses Slain</span><i>${s.totalKills.toLocaleString()} Vanguard</i></div>
+        <div class="cr-tile"><b>${s.bossesSlain}</b><span>Bosses Slain</span><i>${rush.rushedCount > 0 ? `⚡ ${rush.rushedCount}/12 Rush (${rushTimeStr})` : `${s.totalKills.toLocaleString()} Vanguard`}</i></div>
         <div class="cr-tile"><b>${s.highestCombo}</b><span>Peak Style Hits</span><i>${deedsDone}/${OATH_DEEDS.length} Deeds</i></div>
         <div class="cr-tile"><b>${mr.rating > 0 ? mr.rating.toLocaleString() : s.mythicKeyUnlocked > 0 ? `+${s.mythicKeyUnlocked}` : '—'}</b><span>${mr.rating > 0 ? mr.title : 'Mythic+ Key'}</span><i>${mr.rating > 0 ? `Best M+${mr.bestKey} · ${s.bountiesCompleted} Bounties` : `${s.bountiesCompleted} Bounties`}</i></div>
       </div>

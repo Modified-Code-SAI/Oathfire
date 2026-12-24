@@ -619,8 +619,14 @@ export const renderForgePage = (
           if (bestiaryFilter === 'mythic20') return rec.bestMythicKey < 20;
           return true;
         });
+        const rush = store.bossRushSummary();
+        const rushFmt = `${Math.floor(rush.totalSec / 60)}:${String(rush.totalSec % 60).padStart(2, '0')}`;
+        const rushBadge =
+          rush.rushedCount > 0
+            ? `<em class="rush-pb-chip" title="Aggregate Boss Rush Speedrun Split across ${rush.rushedCount} of 12 Story Bosses">${rush.allComplete ? '&#9733; ALL-12 RUSH' : `&#9889; RUSH ${rush.rushedCount}/12`} &middot; ${rushFmt}</em>`
+            : '';
         return `<div class="chronicle-sec-row" style="margin-top:0.85em">
-        <h3 class="chronicle-sec-title" style="margin:0">Story Boss Bestiary (${filteredChapters.length}/12 Encounters)</h3>
+        <div style="display:flex;align-items:center;gap:0.55em;flex-wrap:wrap"><h3 class="chronicle-sec-title" style="margin:0">Story Boss Bestiary (${filteredChapters.length}/12 Encounters)</h3>${rushBadge}</div>
         <div class="vault-filters" role="tablist" aria-label="Filter Bestiary by Mastery Goal">
           <button type="button" data-bfilter="all" class="${bestiaryFilter === 'all' ? 'on' : ''}">All (12)</button>
           <button type="button" data-bfilter="stars" class="${bestiaryFilter === 'stars' ? 'on' : ''}">Needs 3★ (${needStars})</button>

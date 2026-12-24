@@ -1251,7 +1251,7 @@ class SealActor {
           // Live clockwise progress sweep arc + blazing leading head
           float arcMask = step(normAng, max(uProgress, 0.0001)) * (1.0 - uBroken);
           float arcBand = exp(-pow((r - 0.82) / 0.048, 2.0)) * arcMask;
-          float innerFill = smoothstep(0.86, 0.35, r) * 0.22 * uProgress * (1.0 - uBroken);
+          float innerFill = (1.0 - smoothstep(0.35, 0.86, r)) * 0.22 * uProgress * (1.0 - uBroken);
           float headDist = abs(normAng - uProgress);
           headDist = min(headDist, 1.0 - headDist);
           float leadSpark = exp(-pow(headDist / 0.025, 2.0)) * exp(-pow((r - 0.84) / 0.07, 2.0)) * step(0.01, uProgress) * (1.0 - uBroken);

@@ -48,7 +48,7 @@ void main() {
 	// Razor-hot white-blue HDR electric core + wide glowing storm corona.
 	float core = exp( - across * across * 26.0 );
 	float corona = exp( - across * across * 3.4 );
-	float endFade = smoothstep( 0.0, 0.04, vUv.x ) * smoothstep( 1.0, 0.94, vUv.x );
+	float endFade = smoothstep( 0.0, 0.04, vUv.x ) * ( 1.0 - smoothstep( 0.94, 1.0, vUv.x ) );
 	vec3 coreCol = vec3( 1.85, 1.95, 2.2 );
 	vec3 col = vCol.rgb * corona * 1.45 + coreCol * core * 1.55;
 	float a = vCol.a * flicker * endFade;

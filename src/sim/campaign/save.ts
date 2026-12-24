@@ -695,6 +695,32 @@ export const mythicRatingOf = (save: CampaignSave): MythicRatingView => {
   return { rating, title, chaptersTimed, bestKey };
 };
 
+export interface BossRushSummary {
+  readonly rushedCount: number;
+  readonly totalChapters: number;
+  readonly totalSec: number;
+  readonly allComplete: boolean;
+}
+
+/** Aggregates per-chapter Boss Rush Speedrun Personal Best splits across all 12 Story Bosses. */
+export const bossRushSummaryOf = (save: CampaignSave): BossRushSummary => {
+  let rushedCount = 0;
+  let totalSec = 0;
+  for (const ch of CAMPAIGN_CHAPTERS) {
+    const sec = save.chapters[ch.id]?.bestBossRushSec;
+    if (typeof sec === 'number' && Number.isFinite(sec) && sec > 0) {
+      rushedCount++;
+      totalSec += Math.round(sec);
+    }
+  }
+  return {
+    rushedCount,
+    totalChapters: CAMPAIGN_CHAPTERS.length,
+    totalSec,
+    allComplete: rushedCount === CAMPAIGN_CHAPTERS.length,
+  };
+};
+
 export const toggleRelicLock = (save: CampaignSave, uid: string): { save: CampaignSave; locked: boolean } => {
   const next = cleanCampaignSave(save);
   const idx = next.inventory.findIndex((i) => i.uid === uid);

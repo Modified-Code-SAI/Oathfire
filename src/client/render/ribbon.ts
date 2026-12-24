@@ -49,7 +49,7 @@ void main() {
 	float turb = n.r * 0.55 + n.g * 0.45;
 	float softEdge = 1.0 - smoothstep( 0.12, 1.0, across + ( 1.0 - vUv.x ) * ( 0.45 - turb * 0.45 ) );
 	float core = exp( - across * across * 9.0 ) * smoothstep( 0.1, 0.95, vUv.x );
-	float tail = smoothstep( 0.0, 0.25, vUv.x ) * smoothstep( 1.0, 0.94, vUv.x );
+	float tail = smoothstep( 0.0, 0.25, vUv.x ) * ( 1.0 - smoothstep( 0.94, 1.0, vUv.x ) );
 	float a = clamp( softEdge * tail * vCol.a * vNear, 0.0, 1.0 );
 	if ( a < 0.004 ) discard;
 	vec3 col = mix( vCol.rgb, vCol.rgb * 1.6 + vec3( 0.5, 0.48, 0.42 ), clamp( core * 0.85, 0.0, 0.95 ) );

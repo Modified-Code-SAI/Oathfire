@@ -540,9 +540,9 @@ export const buildCrucibleHazards = (): {
         vec2 warp = vec2(fbm(q + vec2(1.7, 9.2)), fbm(q + vec2(8.3, 2.8)));
         float n1 = abs(fbm(q + warp * 1.45) - 0.5);
         float n2 = abs(fbm(q * 2.15 - warp * 0.85) - 0.5);
-        float crack = smoothstep(0.055, 0.008, n1) + 0.55 * smoothstep(0.042, 0.006, n2);
+        float crack = (1.0 - smoothstep(0.008, 0.055, n1)) + 0.55 * (1.0 - smoothstep(0.006, 0.042, n2));
         // Inner molten caldera ring + smooth radial outer fade
-        float radialFade = smoothstep(1.0, 0.42, r) * smoothstep(0.08, 0.24, r);
+        float radialFade = (1.0 - smoothstep(0.42, 1.0, r)) * smoothstep(0.08, 0.24, r);
         float pulse = 0.78 + 0.22 * sin(uTime * 2.1 + r * 5.0 + warp.x * 4.0);
         float intensity = clamp(crack * radialFade * pulse, 0.0, 1.25);
         if (intensity < 0.02) discard;

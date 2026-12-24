@@ -29,6 +29,10 @@ const RADIO_SHOW_SEC = 5.4;
 export interface CampaignVictoryActions {
   onOpenChest: () => void;
   onNextChapter: (chapterId: string) => void;
+  onBossRushChain?: (chapterId: string) => void;
+  onReplayBossRush?: (chapterId: string) => void;
+  onPushMythicKey?: (chapterId: string, nextKey: number) => void;
+  onHearthForge?: () => void;
   onWarTable: () => void;
 }
 
@@ -647,17 +651,45 @@ export class CampaignHudOverlay {
         </div>
         <div class="cmp-victory-actions">
           <button type="button" class="cmp-chest-cta" data-v-chest="true">Unseal ${esc(outcome.chestAwarded.label)}</button>
-          ${nextCh ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.5em;font-size:1.05em" data-v-next="${esc(nextCh.id)}">Next: Ch ${nextCh.index} &rsaquo;</button>` : ''}
+          ${
+            report?.mythicKeyUnlockedAfter && actions.onPushMythicKey
+              ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-push-key="${report.mythicKeyUnlockedAfter}">&#9889; Push Mythic +${report.mythicKeyUnlockedAfter}</button>`
+              : report?.bossRush && nextCh && actions.onBossRushChain
+                ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.4em;font-size:1.02em" data-v-rush-next="${esc(nextCh.id)}">&#9889; Boss Rush Ch ${nextCh.index} &rsaquo;</button>`
+                : nextCh
+                  ? `<button type="button" class="war-launch" style="width:auto;padding:0.52em 1.5em;font-size:1.05em" data-v-next="${esc(nextCh.id)}">Next: Ch ${nextCh.index} &rsaquo;</button>`
+                  : ''
+          }
+          ${report?.bossRush && actions.onReplayBossRush ? `<button type="button" class="mini-btn" data-v-rush-retry="true" title="Immediately rerun this Boss Rush for a faster speedrun PB">&#9889; Retry PB</button>` : ''}
+          ${actions.onHearthForge ? `<button type="button" class="mini-btn" data-v-forge="true">Hearth Forge</button>` : ''}
           <button type="button" class="mini-btn ghost" data-v-map="true">War Table</button>
         </div>
       </div>`;
 
     this.victoryEl.classList.remove('hidden');
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-chest]')?.addEventListener('click', () => actions.onOpenChest());
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-push-key]')?.addEventListener('click', (e) => {
+      const k = Number((e.currentTarget as HTMLButtonElement).dataset.vPushKey);
+      this.hideVictory();
+      actions.onPushMythicKey?.(ch.id, k);
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-rush-next]')?.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLButtonElement).dataset.vRushNext!;
+      this.hideVictory();
+      actions.onBossRushChain?.(id);
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-rush-retry]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onReplayBossRush?.(ch.id);
+    });
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-next]')?.addEventListener('click', (e) => {
       const id = (e.currentTarget as HTMLButtonElement).dataset.vNext!;
       this.hideVictory();
       actions.onNextChapter(id);
+    });
+    this.victoryEl.querySelector<HTMLButtonElement>('[data-v-forge]')?.addEventListener('click', () => {
+      this.hideVictory();
+      actions.onHearthForge?.();
     });
     this.victoryEl.querySelector<HTMLButtonElement>('[data-v-map]')?.addEventListener('click', () => {
       this.hideVictory();
