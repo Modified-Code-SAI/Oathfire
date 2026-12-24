@@ -46,12 +46,57 @@ const fmtSec = (sec: number): string => {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
+let warKeyState: { container: HTMLElement; store: CampaignStore; cb: WarMapCallbacks } | null = null;
+let warKeyBound = false;
+
+const ensureWarKeyListener = (): void => {
+  if (warKeyBound || typeof window === 'undefined') return;
+  warKeyBound = true;
+  window.addEventListener('keydown', (e) => {
+    const st = warKeyState;
+    if (!st) return;
+    if (!st.container.classList.contains('on')) return;
+    const menuEl = st.container.closest('.menu');
+    if (menuEl && menuEl.getAttribute('data-view') !== 'pages') return;
+    if (document.querySelector('.chest-modal:not(.hidden), .cmp-victory:not(.hidden), .codex.open')) return;
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const save = st.store.get();
+    const unlockedChs = CAMPAIGN_CHAPTERS.filter((c) => save.chapters[c.id]?.unlocked);
+    if (unlockedChs.length === 0) return;
+    const curIdx = Math.max(0, unlockedChs.findIndex((c) => c.id === save.lastChapterId));
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      const step = e.key === 'ArrowRight' ? 1 : -1;
+      const next = unlockedChs[(curIdx + step + unlockedChs.length) % unlockedChs.length]!;
+      if (next.id !== save.lastChapterId) {
+        e.preventDefault();
+        st.store.selectChapter(next.id);
+        st.cb.onWarSound?.('select');
+        renderWarMapPage(st.container, st.store, st.cb);
+      }
+    } else if (e.key === '1' || e.key === '2' || e.key === '3') {
+      const diff: CampaignDifficulty = e.key === '1' ? 'story' : e.key === '2' ? 'heroic' : 'mythic';
+      if (diff !== save.lastDifficulty) {
+        e.preventDefault();
+        st.store.selectChapter(save.lastChapterId, diff);
+        st.cb.onWarSound?.('select');
+        renderWarMapPage(st.container, st.store, st.cb);
+      }
+    }
+  });
+};
+
 export const renderWarMapPage = (
   container: HTMLElement,
   store: CampaignStore,
   cb: WarMapCallbacks,
 ): void => {
+  warKeyState = { container, store, cb };
+  ensureWarKeyListener();
   const save = store.get();
+  const clearedChapters = CAMPAIGN_CHAPTERS.filter((c) => (save.chapters[c.id]?.clears ?? 0) > 0).length;
+  const completedDeeds = store.deeds().filter((d) => d.completed).length;
   const lv = store.level();
   const power = store.power();
   const stars = store.stars();
@@ -120,7 +165,7 @@ export const renderWarMapPage = (
       <div class="war-map-card">
         <div class="war-map-title">
           <h2>Chronicles of the Ashen Crown</h2>
-          <span>6 Realms &middot; 12 Chapters &middot; 6 Story Bosses</span>
+          <span>${clearedChapters}/12 Chapters Cleared &middot; ${completedDeeds}/12 Deeds &middot; Keys: &larr;/&rarr; Ch &middot; 1/2/3 Diff</span>
         </div>
         <div class="war-acts" aria-label="Campaign Act Progress">
           ${ACTS.map(

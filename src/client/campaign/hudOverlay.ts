@@ -316,7 +316,7 @@ export class CampaignHudOverlay {
     else this.styleGlowEl.removeAttribute('data-tier');
     this.comboEl.style.setProperty('--cr', snap.spec.color);
     this.comboRankEl.textContent = snap.rank;
-    this.comboSubEl.textContent = `${snap.count} HITS · ×${snap.rewardMult.toFixed(2)}`;
+    this.comboSubEl.textContent = `${snap.count} ${snap.count === 1 ? 'HIT' : 'HITS'} · ×${snap.rewardMult.toFixed(2)}`;
     const pct = Math.max(0, Math.min(100, (snap.timerSec / snap.maxTimerSec) * 100));
     this.comboBarEl.style.width = `${pct.toFixed(1)}%`;
     if (snap.rank !== this.lastRank) {
@@ -380,6 +380,7 @@ export class CampaignHudOverlay {
     subline = '1.65× BURST WINDOW · UNLEASH EVERYTHING',
     accentHex = 0xffcf54,
   ): void {
+    this.dismissBossEntrance();
     this.staggerEl.style.setProperty('--sb-accent', `#${accentHex.toString(16).padStart(6, '0')}`);
     this.staggerTitleEl.textContent = headline.toUpperCase();
     this.staggerSubEl.textContent = subline.toUpperCase();

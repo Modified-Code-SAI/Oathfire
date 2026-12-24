@@ -1026,7 +1026,16 @@ const start = async (): Promise<void> => {
         });
       } else if (ev.type === 'bossPhaseChange') {
         audio.playBossCue('phaseShift', raid?.boss.pos ?? null);
+        dopamineAudio.playBossEntranceHorn();
         combo.record('bossPhase');
+        shake(0.36);
+        gfx.shock(0.5);
+        burst(ev.phase === 3 ? 0xff3b18 : 0xff8a2b, 0.38);
+        campaignHud.showStaggerBreak(
+          ev.phase === 3 ? 'Phase III · Ember Eclipse!' : 'Phase II · Shattered Furnace!',
+          activeChapter ? activeChapter.boss.phaseTwoLine : 'The Ashen Sovereign ignites!',
+          ev.phase === 3 ? 0xff4620 : 0xff9a34,
+        );
         if (activeChapter && ev.phase === 2) {
           campaignHud.queueTransmission(activeChapter.transmissions.onBossPhase, true);
         }
