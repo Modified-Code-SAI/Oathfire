@@ -25,6 +25,37 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
     southHold.z * 0.62,
   );
 
+  // Check if a candidate XZ position at ground `y` is clear of solid pedestals/pillars/shrine bowls (radius 1.75 m).
+  const isClearOfObstacles = (x: number, y: number, z: number): boolean => {
+    const pad = 1.75;
+    for (const p of map.pieces) {
+      if (p.shape === 'box') {
+        const minY = p.pos.y - p.half.y;
+        const maxY = p.pos.y + p.half.y;
+        if (maxY <= y + 0.35 || minY >= y + 4.2) continue;
+        if (Math.abs(x - p.pos.x) < p.half.x + pad && Math.abs(z - p.pos.z) < p.half.z + pad) return false;
+      } else if (p.shape === 'cylinder') {
+        const minY = p.pos.y - p.halfHeight;
+        const maxY = p.pos.y + p.halfHeight;
+        if (maxY <= y + 0.35 || minY >= y + 4.2) continue;
+        if (Math.hypot(x - p.pos.x, z - p.pos.z) < p.radius + pad) return false;
+      }
+    }
+    return true;
+  };
+
+  // Valley realms place a tall central stone fire-bowl right on `center` ([0, y, 0]).
+  // Anchor the Story Boss Throne in an open sightline clear of the shrine pedestal so the Boss never clips masonry!
+  const throneCandidates = [
+    v3(center.x, center.y, center.z - 6.5),
+    v3(center.x, center.y, center.z + 6.5),
+    v3(center.x + 6.5, center.y, center.z),
+    v3(center.x - 6.5, center.y, center.z),
+    v3(northHold.x, northHold.y, northHold.z),
+    clone(center),
+  ];
+  const bossThrone = throneCandidates.find((c) => isClearOfObstacles(c.x, c.y, c.z)) ?? v3(center.x, center.y, center.z - 6.5);
+
   // Extract up to 4 real pillar/wall cover blocks near the central arena so Solar Beam LOS works naturally.
   const coverCandidates: CruciblePillarCover[] = [];
   for (const piece of map.pieces) {
@@ -51,7 +82,7 @@ export const campaignLayoutFor = (map: MapDef): CrucibleLayout => {
     sealWest: clone(southHold),
     sealEast: clone(northHold),
     boonDais: daisPos,
-    bossThrone: clone(center),
+    bossThrone,
     updrafts: [
       v3(center.x - 10, center.y, center.z + 10),
       v3(center.x + 10, center.y, center.z + 10),

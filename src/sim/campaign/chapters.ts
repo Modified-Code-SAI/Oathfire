@@ -493,9 +493,9 @@ export const CAMPAIGN_CHAPTERS: readonly CampaignChapter[] = Object.freeze([
       staggerMult: 1.0,
       phases: 2,
       trophyRelicTemplateId: 'relic_fenris_fang_talisman',
-      entranceLine: '*A thunderous howl splits the mist as emerald-ember jaws emerge from the brook!*',
-      phaseTwoLine: '*Fenris calls the pack—every shadow beneath the beech boughs surges forward!*',
-      defeatLine: '*The corrupted crown shatters into silver mist; the brook runs clear once more.*',
+      entranceLine: 'A thunderous howl splits the mist as emerald-ember jaws emerge from the brook!',
+      phaseTwoLine: 'Fenris calls the pack—every shadow beneath the beech boughs surges forward!',
+      defeatLine: 'The corrupted crown shatters into silver mist; the brook runs clear once more.',
     },
     sealWaves: [
       { mobs: [{ kind: 'oathHound', count: 4 }, { kind: 'cinderThrall', count: 3 }] },

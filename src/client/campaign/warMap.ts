@@ -8,6 +8,8 @@ import {
   STAR_MILESTONES,
   chapterById,
 } from '../../sim/campaign';
+import { type Body, HERO_DATA, type HeroId, ROLE_NAMES, heroName } from '../../sim/data';
+import { facePicture } from '../hud/icons';
 import { mapPicture } from '../menu/cards';
 import { esc } from '../text';
 import type { CampaignStore } from './store';
@@ -26,6 +28,12 @@ export interface WarMapCallbacks {
   onOpenChests: () => void;
   onOpenForge: () => void;
   onMilestoneClaimed?: () => void;
+  hero?: {
+    readonly id: HeroId;
+    readonly body: Body;
+    readonly onCycle: (step: -1 | 1) => void;
+    readonly onCustomize: () => void;
+  };
 }
 
 const starsText = (n: number): string => '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
@@ -186,6 +194,24 @@ export const renderWarMapPage = (
             <span class="cmp-pill">Drop <b>${esc(selected.rewards.chestTier.toUpperCase())} Reliquary</b></span>
           </div>
 
+          ${
+            cb.hero
+              ? (() => {
+                  const h = HERO_DATA[cb.hero.id];
+                  return `<div class="war-hero-strip">
+                    <img src="${facePicture(cb.hero.id, cb.hero.body)}" alt="" draggable="false">
+                    <div class="war-hero-info">
+                      <b>${esc(heroName(cb.hero.id, cb.hero.body))}</b>
+                      <span>${esc(h.archetype)} &middot; ${esc(ROLE_NAMES[h.role])}</span>
+                    </div>
+                    <button type="button" class="mini-btn ghost" data-hero-step="-1" title="Previous Hero">&lsaquo;</button>
+                    <button type="button" class="mini-btn ghost" data-hero-step="1" title="Next Hero">&rsaquo;</button>
+                    <button type="button" class="mini-btn" data-hero-custom="true">Heroes</button>
+                  </div>`;
+                })()
+              : ''
+          }
+
           <button type="button" class="war-launch" data-war-launch="true"${!unlocked ? ' disabled' : ''}>
             ${selRec.clears > 0 ? `Replay Chapter ${selected.index} (${diffSpec.label})` : `March to Chapter ${selected.index}`}
           </button>
@@ -235,5 +261,16 @@ export const renderWarMapPage = (
 
   container.querySelector<HTMLButtonElement>('[data-war-forge]')?.addEventListener('click', () => {
     cb.onOpenForge();
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-hero-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      cb.hero?.onCycle(Number(btn.dataset.heroStep) < 0 ? -1 : 1);
+      renderWarMapPage(container, store, cb);
+    });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-hero-custom]')?.addEventListener('click', () => {
+    cb.hero?.onCustomize();
   });
 };

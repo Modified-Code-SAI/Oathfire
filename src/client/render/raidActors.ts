@@ -12,8 +12,10 @@
 // or `warm()` is explicitly called on Raid mode entry — never at title boot.
 
 import * as THREE from 'three';
+import type { BossVisualArchetype } from '../../sim/campaign';
 import { turnGap } from '../num';
 import { TEAM_COLORS } from '../teamColors';
+import { createCampaignBossRig } from './bossArchetypes';
 import {
   type LoadedRaidAsset,
   RAID_ASSET_KINDS,
@@ -111,6 +113,7 @@ export interface RaidSealRenderState {
 }
 
 export interface BossVisualStyle {
+  readonly archetype?: BossVisualArchetype;
   readonly accentHex: number;
   readonly armorHex?: number;
   readonly scale: number;
@@ -230,6 +233,8 @@ class BossActor {
   private lastX = 0;
   private lastZ = 0;
   private initializedPos = false;
+  private activeArchetype: BossVisualArchetype = 'sovereign';
+  private activeArmorHex: number | undefined;
 
   constructor(private readonly onAssetReady: (kind: RaidAssetKind, cb: (asset: LoadedRaidAsset) => void) => void) {
     this.group.name = 'raid_boss_actor';
@@ -311,8 +316,30 @@ class BossActor {
   }
 
   private swapRig(asset: LoadedRaidAsset): void {
+    // Preserve sculpted Campaign Boss archetypes (Warlord, Kiln Herald, Inquisitor, Forgemaster, Blightstalker)
+    // instead of overwriting them with Malrik's Sovereign GLB.
+    if (this.activeArchetype !== 'sovereign') return;
     const prev = this.rig;
     this.rig = asset.createInstance({ rimColor: TEAM_COLORS.foe, rimStrength: 1.15 });
+    this.baseBodyY = this.rig.parts.bodyPivot.position.y;
+    this.activeAction = null;
+    this.group.add(this.rig.root);
+    prev.dispose();
+  }
+
+  private ensureArchetype(style?: BossVisualStyle | null): void {
+    const wantArchetype: BossVisualArchetype = style?.archetype ?? 'sovereign';
+    const wantArmor = style?.armorHex;
+    if (wantArchetype === this.activeArchetype && wantArmor === this.activeArmorHex) return;
+    this.activeArchetype = wantArchetype;
+    this.activeArmorHex = wantArmor;
+    const prev = this.rig;
+    this.rig = createCampaignBossRig(wantArchetype, {
+      rimColor: TEAM_COLORS.foe,
+      rimStrength: 1.15,
+      armorHex: wantArmor,
+      accentHex: style?.accentHex,
+    });
     this.baseBodyY = this.rig.parts.bodyPivot.position.y;
     this.activeAction = null;
     this.group.add(this.rig.root);
@@ -336,6 +363,11 @@ class BossActor {
   }
 
   update(state: RaidBossRenderState, alpha: number, dt: number, bossStyle?: BossVisualStyle | null): void {
+    this.ensureArchetype(bossStyle);
+    // Stay cleanly hidden while dormant before Stage 'boss' summons the Boss (prevents pre-spawn collapse).
+    const dormant = !state.alive && state.hp >= state.maxHp;
+    this.group.visible = !dormant;
+    if (dormant) return;
     this.clock += dt;
     const prev = state.prevPos ?? state.pos;
     const x = lerp(prev.x, state.pos.x, alpha);

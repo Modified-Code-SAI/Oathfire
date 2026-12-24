@@ -46,10 +46,15 @@ export class CampaignHudOverlay {
   private readonly levelupEl: HTMLElement;
   private readonly levelupTitleEl: HTMLElement;
   private readonly levelupSubEl: HTMLElement;
+  private readonly bossIntroEl: HTMLElement;
+  private readonly bossIntroNameEl: HTMLElement;
+  private readonly bossIntroTitleEl: HTMLElement;
+  private readonly bossIntroLineEl: HTMLElement;
 
   private lastRank: ComboRank = 'D';
   private popTimer = 0;
   private levelupTimer = 0;
+  private bossIntroTimer = 0;
   private readonly radioQueue: StoryDialogueLine[] = [];
   private radioActiveSec = 0;
   private radioCooldownSec = 0;
@@ -77,6 +82,13 @@ export class CampaignHudOverlay {
       <div class="cmp-levelup" aria-live="polite">
         <b>LEVEL UP!</b>
         <span>+1 OATH TALENT POINT</span>
+      </div>
+      <div class="cmp-boss-intro" aria-live="polite">
+        <div class="cbi-rule"></div>
+        <span class="cbi-title"></span>
+        <b class="cbi-name"></b>
+        <em class="cbi-line"></em>
+        <div class="cbi-rule"></div>
       </div>`;
     root.appendChild(this.el);
 
@@ -99,6 +111,10 @@ export class CampaignHudOverlay {
     this.levelupEl = this.el.querySelector('.cmp-levelup')!;
     this.levelupTitleEl = this.levelupEl.querySelector('b')!;
     this.levelupSubEl = this.levelupEl.querySelector('span')!;
+    this.bossIntroEl = this.el.querySelector('.cmp-boss-intro')!;
+    this.bossIntroNameEl = this.bossIntroEl.querySelector('.cbi-name')!;
+    this.bossIntroTitleEl = this.bossIntroEl.querySelector('.cbi-title')!;
+    this.bossIntroLineEl = this.bossIntroEl.querySelector('.cbi-line')!;
   }
 
   setVisible(on: boolean): void {
@@ -109,12 +125,14 @@ export class CampaignHudOverlay {
     this.lastRank = 'D';
     this.popTimer = 0;
     this.levelupTimer = 0;
+    this.bossIntroTimer = 0;
     this.radioQueue.length = 0;
     this.radioActiveSec = 0;
     this.radioCooldownSec = 0;
     this.comboEl.classList.remove('on', 'pop');
     this.radioEl.classList.remove('on');
     this.levelupEl.classList.remove('on');
+    this.bossIntroEl.classList.remove('on');
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
     this.hideVictory();
@@ -174,6 +192,16 @@ export class CampaignHudOverlay {
     this.levelupTimer = 3.4;
   }
 
+  /** Dramatic non-blocking Souls/Hades-style Boss Entrance Title Card on Boss arrival. */
+  showBossEntrance(name: string, title: string, entranceLine: string, accentHex = 0xff7b28): void {
+    this.bossIntroEl.style.setProperty('--bi-accent', `#${accentHex.toString(16).padStart(6, '0')}`);
+    this.bossIntroTitleEl.textContent = title.toUpperCase();
+    this.bossIntroNameEl.textContent = name.toUpperCase();
+    this.bossIntroLineEl.textContent = `“${entranceLine}”`;
+    this.bossIntroEl.classList.add('on');
+    this.bossIntroTimer = 3.4;
+  }
+
   update(dt: number): void {
     const safeDt = Math.max(0, Math.min(0.1, dt));
     if (this.popTimer > 0) {
@@ -183,6 +211,10 @@ export class CampaignHudOverlay {
     if (this.levelupTimer > 0) {
       this.levelupTimer -= safeDt;
       if (this.levelupTimer <= 0) this.levelupEl.classList.remove('on');
+    }
+    if (this.bossIntroTimer > 0) {
+      this.bossIntroTimer -= safeDt;
+      if (this.bossIntroTimer <= 0) this.bossIntroEl.classList.remove('on');
     }
     if (this.radioActiveSec > 0) {
       this.radioActiveSec -= safeDt;

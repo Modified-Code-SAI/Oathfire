@@ -375,6 +375,9 @@
 .floaters, .tags { position: absolute; inset: 0; }
 .dmg { position: absolute; left: 0; top: 0; font: 700 24px var(--display); color: #fff6e0; white-space: nowrap; will-change: transform, opacity; }
 .dmg.big { color: var(--fire-hot); }
+.dmg.crit { color: #ffe36e; text-shadow: 0 2px 0 #140e0a, 0 0 14px rgba(255, 198, 62, 0.85); }
+.dmg.weakpoint { color: #ff9a36; text-shadow: 0 2px 0 #140e0a, 0 0 18px rgba(255, 112, 34, 0.95); }
+.dmg.crit small, .dmg.weakpoint small { margin-left: 0.24em; font-size: 0.46em; letter-spacing: 0.14em; vertical-align: super; opacity: 0.95; }
 .dmg.kill { color: #ff6a55; }
 .dmg.heal { color: #7dff8f; }
 .dmg.ward { color: #a8dcff; }

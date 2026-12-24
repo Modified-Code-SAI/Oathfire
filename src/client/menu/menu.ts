@@ -1700,10 +1700,10 @@ export class Menu {
   // ------------------------------------------------------------- the button
 
   /** The game has loaded: the title can be clicked through, and the big button pressed. */
-  setReady(): void {
+  setReady(startLabel?: string): void {
     this.ready_ = true;
     this.startButton.disabled = false;
-    this.startButton.textContent = 'Click or press any key';
+    this.startButton.textContent = startLabel || 'Click or press any key';
     this.quickButton.disabled = false;
     this.quickButton.classList.remove('hidden');
     this.el.classList.add('ready');

@@ -1087,13 +1087,13 @@
   animation: loot-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Mid-battle Level-Up Celebration Banner */
+/* Mid-battle Level-Up Celebration Banner (top-mid, strictly clear of Boss Intro Banner) */
 .cmp-levelup {
   position: absolute;
   left: 50%;
-  top: 22%;
+  top: 12.5%;
   transform: translate(-50%, -10px) scale(0.92);
-  padding: 12px 30px;
+  padding: 10px 28px;
   border-radius: 4px;
   background: linear-gradient(180deg, rgba(64, 38, 18, 0.94), rgba(18, 12, 16, 0.96));
   border: 1.5px solid #ffe6a3;
@@ -1121,6 +1121,88 @@
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: #ffbe5c;
+}
+
+/* Dramatic Non-Blocking Story Boss Entrance Banner */
+.cmp-boss-intro {
+  position: absolute;
+  left: 50%;
+  top: 33%;
+  width: min(680px, 90vw);
+  transform: translate(-50%, -12px) scale(0.95);
+  padding: 20px 44px;
+  text-align: center;
+  background: linear-gradient(180deg, transparent, rgba(16, 10, 14, 0.88) 22%, rgba(16, 10, 14, 0.88) 78%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease-out, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cmp-boss-intro.on {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+.cmp-boss-intro .cbi-rule {
+  height: 1.5px;
+  margin: 6px auto;
+  width: 78%;
+  background: linear-gradient(90deg, transparent, var(--bi-accent, #ff8838), #ffe6a3, var(--bi-accent, #ff8838), transparent);
+}
+.cmp-boss-intro .cbi-title {
+  display: block;
+  font: 800 11px/1.2 var(--body);
+  letter-spacing: 0.28em;
+  color: var(--bi-accent, #ff9c4a);
+  text-shadow: 0 2px 6px #0d0a12;
+}
+.cmp-boss-intro .cbi-name {
+  display: block;
+  margin: 4px 0;
+  font: 700 34px/1.05 var(--display);
+  letter-spacing: 0.14em;
+  color: #fff6e0;
+  text-shadow: 0 3px 0 #0d0a12, 0 0 24px color-mix(in srgb, var(--bi-accent, #ff7b28) 80%, transparent);
+}
+.cmp-boss-intro .cbi-line {
+  display: block;
+  font: italic 600 13.5px/1.35 var(--body);
+  color: #e6dac8;
+  text-shadow: 0 1px 6px #0d0a12;
+}
+
+/* Inline War Table Hero Switcher Strip */
+.war-hero-strip {
+  display: flex;
+  align-items: center;
+  gap: 0.7em;
+  padding: 0.45em 0.65em;
+  border-radius: 4px;
+  background: rgba(16, 12, 20, 0.88);
+  border: 1px solid rgba(217, 180, 90, 0.36);
+}
+.war-hero-strip img {
+  width: 2.7em;
+  height: 2.7em;
+  border-radius: 3px;
+  object-fit: cover;
+  object-position: 50% 20%;
+  border: 1px solid #f2c160;
+}
+.war-hero-info {
+  flex: 1;
+  min-width: 0;
+}
+.war-hero-info b {
+  display: block;
+  font: 700 0.94em var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fff6df;
+}
+.war-hero-info span {
+  font: 600 0.78em var(--body);
+  color: var(--cmp-muted);
 }
 
 /* Chapter Victory Celebration Overlay */

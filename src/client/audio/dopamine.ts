@@ -156,4 +156,29 @@ export class DopamineAudio {
     this.tone(ctx, 293.66, 0, 0.22, v * 0.6, 'sine');
     this.tone(ctx, 440.0, 0.09, 0.28, v * 0.45, 'triangle');
   }
+
+  /** Deep ominous bronze war-horn + anvil shockwave heralding a Story Boss entrance. */
+  playBossEntranceHorn(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.28;
+    // Deep sub-brass fifth (D2 + A2) + metallic clang
+    this.tone(ctx, 73.42, 0, 1.45, v * 0.92, 'sawtooth', 68.0);
+    this.tone(ctx, 110.0, 0.05, 1.38, v * 0.62, 'triangle', 104.0);
+    this.tone(ctx, 146.83, 0.14, 1.25, v * 0.54, 'sawtooth');
+    this.tone(ctx, 520, 0, 0.28, v * 0.45, 'triangle', 240);
+  }
+
+  /** Shimmering golden harp-arpeggio when cracking open a hidden Oath Cache mid-mission! */
+  playCacheFound(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, vol } = r;
+    const v = vol * 0.22;
+    [587.33, 739.99, 880.0, 1174.66, 1479.98].forEach((hz, i) => {
+      this.tone(ctx, hz, i * 0.055, 0.46, v * 0.6, 'sine');
+      this.tone(ctx, hz * 0.5, i * 0.055, 0.35, v * 0.32, 'triangle');
+    });
+  }
 }

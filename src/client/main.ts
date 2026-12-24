@@ -13,12 +13,13 @@
 
 import './fonts.css';
 import * as THREE from 'three';
-import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
+import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
 import { BOONS, type BoonId } from '../sim/boons';
 import {
   type CampaignDifficulty,
   ComboTracker,
   type RelicRarity,
+  campaignLayoutFor,
   chapterById,
 } from '../sim/campaign';
 import { DopamineAudio } from './audio/dopamine';
@@ -396,6 +397,21 @@ const start = async (): Promise<void> => {
             audio.start();
             dopamineAudio.playLevelUp();
             audio.uiSound('unlock');
+          },
+          hero: {
+            get id() { return settings.hero; },
+            get body() { return settings.body; },
+            onCycle: (step) => {
+              const idx = HERO_IDS.indexOf(settings.hero);
+              const nextHero = HERO_IDS[(idx + step + HERO_IDS.length) % HERO_IDS.length]!;
+              settings.hero = nextHero;
+              settings.body = HERO_DEFAULT_BODY[nextHero];
+              saveSettings(settings);
+              showAction();
+              audio.start();
+              audio.uiSound('hero-select');
+            },
+            onCustomize: () => menu.go('heroes'),
           },
         });
       } else if (page === 'forge') {
@@ -987,7 +1003,26 @@ const start = async (): Promise<void> => {
         shake(0.35);
       } else if (ev.type === 'stageChange' && ev.to === 'boss') {
         audio.playBossCue('roar', raid?.boss.pos ?? null);
-        if (activeChapter) campaignHud.queueTransmission(activeChapter.transmissions.onBossSpawn, true);
+        dopamineAudio.playBossEntranceHorn();
+        shake(0.32);
+        if (activeChapter) {
+          campaignHud.showBossEntrance(
+            activeChapter.boss.name,
+            activeChapter.boss.title,
+            activeChapter.boss.entranceLine,
+            activeChapter.boss.accentHex,
+          );
+          burst(activeChapter.boss.accentHex, 0.36);
+          campaignHud.queueTransmission(activeChapter.transmissions.onBossSpawn, true);
+        } else {
+          campaignHud.showBossEntrance(
+            'Malrik, The Ashen Sovereign',
+            'Lord of the Crucible',
+            'The seals fall. Kneel before the Sovereign of Ash!',
+            0xff5a18,
+          );
+          burst(0xff5a18, 0.36);
+        }
       } else if (ev.type === 'bossAegisBroken') {
         raidHud.showCue('shatterWard');
         combo.record('detonation');
@@ -1503,6 +1538,22 @@ const start = async (): Promise<void> => {
       const lv = campaignStore.level();
       campaignHud.setProgress(lv.level, lv.fraction, config.campaign.power.powerScore);
       campaignHud.queueTransmission(ch.transmissions.onStart, true);
+      // Spawn 2 discoverable Hidden Golden Oath Caches on scenic side-flanks of the realm!
+      const layout = campaignLayoutFor(next.map);
+      const cacheSpots = [
+        { x: layout.sealWest.x * 0.72, y: layout.sealWest.y, z: layout.sealWest.z + 7.5 },
+        { x: layout.sealEast.x * 0.72, y: layout.sealEast.y, z: layout.sealEast.z - 7.5 },
+      ];
+      cacheSpots.forEach((spot, idx) => {
+        const yGround = groundAt(spot.x, spot.z, spot.y + 1.5);
+        lootDrops.spawn({
+          kind: 'chest',
+          rarity: idx === 0 ? 'rare' : 'epic',
+          label: idx === 0 ? 'Hidden Oath Cache! +75 Shards' : 'Ancient Reliquary Cache! +110 Shards',
+          amount: idx === 0 ? 75 : 110,
+          pos: { x: spot.x, y: Number.isFinite(yGround) ? yGround : spot.y, z: spot.z },
+        });
+      });
     }
     sim = session.world;
     hero = session.me.unit;
@@ -2691,10 +2742,18 @@ const start = async (): Promise<void> => {
       return;
     }
     if (session instanceof Session && session.game !== null && isRaidGame(session.game)) {
-      hud.herald(
-        GAME_CARDS[session.game].name,
-        session.game === 'raidPvPvE' ? 'Race Seals · Contest Malrik · Hold Extraction' : 'Break Two Seals · Topple the Ashen Sovereign',
-      );
+      const cmp = session.config.campaign ? chapterById(session.config.campaign.chapterId) : null;
+      if (cmp) {
+        hud.herald(
+          `Chapter ${cmp.index} · ${cmp.title}`,
+          `Shatter ${cmp.sealCount === 1 ? 'the Seal' : 'Both Seals'} · Confront ${cmp.boss.name}`,
+        );
+      } else {
+        hud.herald(
+          GAME_CARDS[session.game].name,
+          session.game === 'raidPvPvE' ? 'Race Seals · Contest Malrik · Hold Extraction' : 'Break Two Seals · Topple the Ashen Sovereign',
+        );
+      }
       audio.playBossCue('roar', null);
       return;
     }
@@ -3551,7 +3610,9 @@ const start = async (): Promise<void> => {
       const cmpBoss = session.config.campaign ? chapterById(session.config.campaign.chapterId).boss : null;
       (world as RealWorldVisuals).syncRaidVisuals?.({
         raid: raidView,
-        bossStyle: cmpBoss ? { accentHex: cmpBoss.accentHex, armorHex: cmpBoss.armorHex, scale: cmpBoss.scale } : null,
+        bossStyle: cmpBoss
+          ? { archetype: cmpBoss.archetype, accentHex: cmpBoss.accentHex, armorHex: cmpBoss.armorHex, scale: cmpBoss.scale }
+          : null,
         shrines: hazards && hazards.shrine.status === 'open' ? [hazards.shrine] : undefined,
         telegraphs,
         detonations: pendingDetonations.length > 0 ? pendingDetonations.splice(0) : undefined,
@@ -3575,12 +3636,18 @@ const start = async (): Promise<void> => {
       for (const { drop } of picked) {
         const addShards = drop.kind === 'ore' ? Math.round(drop.amount * 0.6) : drop.amount;
         const addOre = drop.kind === 'ore' ? Math.max(8, Math.round(drop.amount * 0.4)) : drop.kind === 'chest' ? 35 : 0;
-        const xpGain = Math.round(drop.amount * 0.45);
+        const xpGain = Math.round(drop.amount * (drop.kind === 'chest' ? 0.85 : 0.45));
         const res = campaignStore.awardFieldDrop(addShards, addOre, xpGain);
         const lv = campaignStore.level();
         campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
         campaignHud.showLootToast(drop.label, drop.rarity);
-        dopamineAudio.playLootPickup(drop.rarity);
+        if (drop.kind === 'chest') {
+          dopamineAudio.playCacheFound();
+          combo.record('sealBroken');
+          burst(0xffcf5c, 0.24);
+        } else {
+          dopamineAudio.playLootPickup(drop.rarity);
+        }
         if (res.leveledUp) {
           campaignHud.showLevelUp(res.newLevel, 1);
           burst(0xffcf5c, 0.55);
@@ -3919,7 +3986,11 @@ const start = async (): Promise<void> => {
   await gfx.prepare().catch((error: unknown) => console.warn('Could not build the shaders ahead:', error));
 
   menu.loadStep('Ready', 1);
-  menu.setReady();
+  const startSave = campaignStore.get();
+  const startLv = campaignStore.level();
+  const lastCh = chapterById(startSave.lastChapterId);
+  const hasProgress = startSave.xp > 0 || Object.values(startSave.chapters).some((c) => c.clears > 0);
+  menu.setReady(hasProgress ? `Continue Ch ${lastCh.index} · Lv ${startLv.level}` : 'Enter Chronicles Campaign');
   hud.setShown(false);
   showAction();
   // The picture held up while the game loaded gives way once the hero stands in the world, two frames on.
@@ -3948,7 +4019,7 @@ const start = async (): Promise<void> => {
       trialCard,
       intro,
       replays,
-      gfx, input, pad, hud, raidHud, boonDraft, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
+      gfx, input, pad, hud, raidHud, boonDraft, campaignHud, campaignStore, touch, menu, stage, fx, decals, feel, kit, audio, music, settings, builds, challenges, subtitles, account, THREE, view, props, guideCard,
       oaths, medal,
       lens(degrees: number) { lens = degrees; },
       /** Stands a hero body in the world, for pictures. */

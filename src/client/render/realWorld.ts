@@ -72,10 +72,16 @@ const CRUCIBLE_SITE: Site = {
     [-4.5, 86, Math.PI, 1, 6.2, 0],
     [4.5, 86, Math.PI, 1, 6.2, 0],
     [10, 86, Math.PI, 1, 6.2, 0],
+    // Inner south gatehouse courtyard banners framing the exit arches
+    [-6.2, 86.6, 0, 0, 5.4, 0],
+    [6.2, 86.6, 0, 0, 5.4, 0],
     [-10, -86, 0, 0, 6.2, 1],
     [-4.5, -86, 0, 0, 6.2, 1],
     [4.5, -86, 0, 0, 6.2, 1],
     [10, -86, 0, 0, 6.2, 1],
+    // Inner north gatehouse courtyard banners
+    [-6.2, -86.6, Math.PI, 1, 5.4, 1],
+    [6.2, -86.6, Math.PI, 1, 5.4, 1],
   ],
   houses: [],
   trees: [],
@@ -478,6 +484,77 @@ export const buildCrucibleHazards = (): {
   lavaMesh.position.set(0, CRUCIBLE_MOAT_LAVA_Y, 0);
   lavaMesh.receiveShadow = false;
   group.add(lavaMesh);
+
+  // Organic jagged molten basalt fissure cracks pulsing beneath the Sanctum Throne floor.
+  const fissureMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv * 2.0 - 1.0;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      float hash21(vec2 p) {
+        p = fract(p * vec2(234.34, 435.345));
+        p += dot(p, p + 34.23);
+        return fract(p.x * p.y);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * vnoise(p);
+          p = mat2(1.6, 1.2, -1.2, 1.6) * p;
+          a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        float r = length(vUv);
+        if (r > 1.0) discard;
+        // Domain-warped jagged ridge veins (organic basalt fractures, zero straight geometric spokes)
+        vec2 q = vUv * 4.2;
+        vec2 warp = vec2(fbm(q + vec2(1.7, 9.2)), fbm(q + vec2(8.3, 2.8)));
+        float n1 = abs(fbm(q + warp * 1.45) - 0.5);
+        float n2 = abs(fbm(q * 2.15 - warp * 0.85) - 0.5);
+        float crack = smoothstep(0.055, 0.008, n1) + 0.55 * smoothstep(0.042, 0.006, n2);
+        // Inner molten caldera ring + smooth radial outer fade
+        float radialFade = smoothstep(1.0, 0.42, r) * smoothstep(0.08, 0.24, r);
+        float pulse = 0.78 + 0.22 * sin(uTime * 2.1 + r * 5.0 + warp.x * 4.0);
+        float intensity = clamp(crack * radialFade * pulse, 0.0, 1.25);
+        if (intensity < 0.02) discard;
+        vec3 col = mix(vec3(0.95, 0.24, 0.04), vec3(1.0, 0.78, 0.28), smoothstep(0.35, 1.0, intensity));
+        gl_FragColor = vec4(col * 0.9, clamp(intensity * 0.72, 0.0, 0.78));
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const fissureGeo = new THREE.PlaneGeometry(25.5, 25.5, 1, 1).rotateX(-Math.PI / 2);
+  ownedGeos.push(fissureGeo);
+  ownedMats.push(fissureMat);
+  const fissureMesh = new THREE.Mesh(fissureGeo, fissureMat);
+  fissureMesh.name = 'crucible_magma_fissures';
+  fissureMesh.position.set(0, CRUCIBLE_LAYOUT.throneY + 0.036, 0);
+  fissureMesh.renderOrder = 3;
+  group.add(fissureMesh);
+  updraftMats.push(fissureMat);
 
   const addAnchorRing = (
     name: string,
