@@ -9,6 +9,7 @@ import {
   type ChapterClearOutcome,
   type ChestOpenResult,
   type ChestTier,
+  type HeroMasteryView,
   type LevelProgress,
   MAX_MYTHIC_KEY,
   type PendingChest,
@@ -22,6 +23,7 @@ import {
   craftChestAtForge,
   defaultCampaignSave,
   equipRelic,
+  heroMasteryOf,
   investTalent,
   levelFromXp,
   powerProfileOf,
@@ -122,6 +124,10 @@ export class CampaignStore {
     return totalCampaignStars(this.state);
   }
 
+  heroMastery(heroId: string): HeroMasteryView {
+    return heroMasteryOf(this.state, heroId);
+  }
+
   hasProgress(): boolean {
     return this.state.xp > 0 || this.state.bossesSlain > 0 || this.stars() > 0;
   }
@@ -157,6 +163,7 @@ export class CampaignStore {
     peakComboRank: ComboRank;
     peakComboCount: number;
     seed?: number;
+    heroId?: string;
   }): ChapterClearOutcome {
     const seed = opts.seed ?? ((Date.now() ^ (this.state.nextUid * 7919)) >>> 0);
     const { save, outcome } = settleChapterVictory(this.state, { ...opts, seed });

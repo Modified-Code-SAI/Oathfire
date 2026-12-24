@@ -53,6 +53,12 @@ export class CampaignHudOverlay {
   private readonly staggerEl: HTMLElement;
   private readonly staggerTitleEl: HTMLElement;
   private readonly staggerSubEl: HTMLElement;
+  private readonly questEl: HTMLElement;
+  private readonly questHeadEl: HTMLElement;
+  private readonly questPrimaryEl: HTMLElement;
+  private readonly questCacheEl: HTMLElement;
+  private readonly questBountyEl: HTMLElement;
+  private lastQuestKey = '';
 
   private lastRank: ComboRank = 'D';
   private popTimer = 0;
@@ -97,7 +103,13 @@ export class CampaignHudOverlay {
       <div class="cmp-stagger-break" aria-live="assertive">
         <b>GUARD SHATTERED!</b>
         <span>1.65&times; BURST WINDOW &middot; UNLEASH EVERYTHING</span>
-      </div>`;
+      </div>
+      <aside class="cmp-quest hidden" aria-label="Campaign Objective Tracker">
+        <div class="cq-head"></div>
+        <div class="cq-line cq-main"></div>
+        <div class="cq-line cq-cache"></div>
+        <div class="cq-line cq-bounty"></div>
+      </aside>`;
     root.appendChild(this.el);
 
     this.victoryEl = document.createElement('div');
@@ -126,6 +138,11 @@ export class CampaignHudOverlay {
     this.staggerEl = this.el.querySelector('.cmp-stagger-break')!;
     this.staggerTitleEl = this.staggerEl.querySelector('b')!;
     this.staggerSubEl = this.staggerEl.querySelector('span')!;
+    this.questEl = this.el.querySelector('.cmp-quest')!;
+    this.questHeadEl = this.questEl.querySelector('.cq-head')!;
+    this.questPrimaryEl = this.questEl.querySelector('.cq-main')!;
+    this.questCacheEl = this.questEl.querySelector('.cq-cache')!;
+    this.questBountyEl = this.questEl.querySelector('.cq-bounty')!;
   }
 
   setVisible(on: boolean): void {
@@ -146,6 +163,8 @@ export class CampaignHudOverlay {
     this.levelupEl.classList.remove('on');
     this.bossIntroEl.classList.remove('on');
     this.staggerEl.classList.remove('on');
+    this.questEl.classList.add('hidden');
+    this.lastQuestKey = '';
     for (const t of this.toasts) t.el.remove();
     this.toasts.length = 0;
     this.hideVictory();
@@ -155,6 +174,44 @@ export class CampaignHudOverlay {
     this.xpLevelEl.textContent = `LV ${level}`;
     this.xpPowerEl.textContent = `PWR ${powerScore}`;
     this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;
+  }
+
+  /** Updates the compact top-right diegetic Campaign Objective, Hidden Cache & Bounty Tracker. */
+  setObjective(
+    info: {
+      header: string;
+      primary: string;
+      primaryDone?: boolean;
+      cachesFound: number;
+      cachesTotal: number;
+      bountyText?: string;
+      bountyReady?: boolean;
+    } | null,
+  ): void {
+    if (!info) {
+      if (this.lastQuestKey !== '') {
+        this.questEl.classList.add('hidden');
+        this.lastQuestKey = '';
+      }
+      return;
+    }
+    const key = `${info.header}|${info.primary}|${info.primaryDone ? 1 : 0}|${info.cachesFound}/${info.cachesTotal}|${info.bountyText ?? ''}|${info.bountyReady ? 1 : 0}`;
+    if (key === this.lastQuestKey) return;
+    this.lastQuestKey = key;
+    this.questEl.classList.remove('hidden');
+    this.questHeadEl.textContent = info.header;
+    this.questPrimaryEl.textContent = `${info.primaryDone ? '✓' : '◆'} ${info.primary}`;
+    this.questPrimaryEl.classList.toggle('done', Boolean(info.primaryDone));
+    const cachesDone = info.cachesFound >= info.cachesTotal;
+    this.questCacheEl.textContent = `${cachesDone ? '✓' : '◇'} Oath Caches (${info.cachesFound}/${info.cachesTotal})`;
+    this.questCacheEl.classList.toggle('done', cachesDone);
+    if (info.bountyText) {
+      this.questBountyEl.textContent = `${info.bountyReady ? '★' : '◈'} ${info.bountyText}`;
+      this.questBountyEl.classList.toggle('ready', Boolean(info.bountyReady));
+      this.questBountyEl.classList.remove('hidden');
+    } else {
+      this.questBountyEl.classList.add('hidden');
+    }
   }
 
   setCombo(snap: ComboSnapshot): void {

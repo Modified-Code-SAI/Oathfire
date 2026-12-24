@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { ABILITY_SLOTS, type AbilitySlot, BODY, type Body, DT, HERO_DATA, HERO_DEFAULT_BODY, HERO_IDS, type HeroId, PYROMANCER, TICK_RATE, abilityText, formOf, formsOf, heroName, given, ticks } from '../sim/data';
 import { BOONS, type BoonId } from '../sim/boons';
 import {
+  BOUNTY_BY_ID,
   type CampaignDifficulty,
   ComboTracker,
   RELIC_SETS,
@@ -302,6 +303,7 @@ const start = async (): Promise<void> => {
   const lootDrops = new LootDropVisuals();
   let campaignKills = 0;
   let campaignSealsBroken = 0;
+  let campaignCachesFound = 0;
   let launchCampaignChapter: (chapterId: string, difficulty: CampaignDifficulty) => void = () => {};
   const hud = new Hud(ui, settings);
   const hudRoot = ui.querySelector<HTMLElement>(':scope > .hud')!;
@@ -1061,12 +1063,39 @@ const start = async (): Promise<void> => {
             campaignHud.showLootToast(`Bounty Ready: ${done}!`, 'legendary');
           }
         }
+        shake(0.55);
+        gfx.shock(0.72);
+        burst(0xffd264, 0.56);
+        const bp = raid.boss.pos;
+        const topRarity: RelicRarity = activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary';
+        // Multi-pillar Golden Boss Loot Fountain climax!
         lootDrops.spawn({
           kind: 'chest',
-          rarity: activeChapter && activeChapter.act >= 5 ? 'mythic' : 'legendary',
-          label: 'Boss Reliquary!',
-          amount: 120,
-          pos: raid.boss.pos,
+          rarity: topRarity,
+          label: `${activeChapter ? activeChapter.boss.name : 'Sovereign'} Reliquary!`,
+          amount: 140,
+          pos: { x: bp.x, y: bp.y, z: bp.z },
+        });
+        lootDrops.spawn({
+          kind: 'ore',
+          rarity: 'epic',
+          label: '+45 Sunfire Ore Cache',
+          amount: 45,
+          pos: { x: bp.x + 2.2, y: bp.y, z: bp.z - 1.4 },
+        });
+        lootDrops.spawn({
+          kind: 'shard',
+          rarity: 'epic',
+          label: '+95 Ember Shard Hoard',
+          amount: 95,
+          pos: { x: bp.x - 2.2, y: bp.y, z: bp.z - 1.4 },
+        });
+        lootDrops.spawn({
+          kind: 'shard',
+          rarity: 'rare',
+          label: '+60 Sovereign Embers',
+          amount: 60,
+          pos: { x: bp.x, y: bp.y, z: bp.z + 2.4 },
         });
       } else if (ev.type === 'raidEnded' && ev.outcome === 'victory') {
         if (activeChapter) campaignHud.queueTransmission(activeChapter.transmissions.onVictory, true);
@@ -1521,6 +1550,7 @@ const start = async (): Promise<void> => {
     lootDrops.clear();
     campaignKills = 0;
     campaignSealsBroken = 0;
+    campaignCachesFound = 0;
     lastPhaseTarget = 'base';
     phaseMoodBlend = 0;
     lastFogRelief = settings.fogRelief;
@@ -2563,6 +2593,7 @@ const start = async (): Promise<void> => {
         kills: campaignKills + me.defeats,
         peakComboRank: snap.peakRank,
         peakComboCount: snap.peakCount,
+        heroId: session.me.hero,
       });
       if (settled.xpAward.levelsGained > 0) {
         dopamineAudio.playVictoryFanfare();
@@ -3713,6 +3744,7 @@ const start = async (): Promise<void> => {
         campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
         campaignHud.showLootToast(drop.label, drop.rarity);
         if (drop.kind === 'chest') {
+          if (drop.label.includes('Cache')) campaignCachesFound = Math.min(2, campaignCachesFound + 1);
           dopamineAudio.playCacheFound();
           combo.record('sealBroken');
           burst(0xffcf5c, 0.24);
@@ -3821,6 +3853,49 @@ const start = async (): Promise<void> => {
       campaignHud.setCombo(combo.snapshot());
       const lv = campaignStore.level();
       campaignHud.setProgress(lv.level, lv.fraction, campaignStore.power().powerScore);
+      if (session.config.campaign && raidView) {
+        const cmp = session.config.campaign;
+        const ch = chapterById(cmp.chapterId);
+        const diffLbl =
+          cmp.difficulty === 'mythic' && (cmp.mythicKey ?? 0) > 0
+            ? `MYTHIC +${cmp.mythicKey}`
+            : cmp.difficulty.toUpperCase();
+        const brokenSeals = raidView.seals.filter((s) => s.completed || s.progress >= 1).length;
+        const totalSeals = Math.max(1, raidView.seals.length);
+        let primary = `Shatter Oath Seals (${brokenSeals}/${totalSeals})`;
+        let primaryDone = false;
+        if (raidView.stage === 'victory') {
+          primary = `${ch.boss.name} Vanquished`;
+          primaryDone = true;
+        } else if (raidView.stage === 'boss' || raidView.stage === 'extraction') {
+          const ph = raidView.boss.phase;
+          const roman = ph === 3 ? 'III' : ph === 2 ? 'II' : 'I';
+          primary = `Slay ${ch.boss.name} (Ph ${roman})`;
+        }
+        const saveNow = campaignStore.get();
+        const focusBounty =
+          saveNow.bounties.find((b) => {
+            const tpl = BOUNTY_BY_ID[b.templateId];
+            return tpl !== undefined && !b.claimed && b.progress >= tpl.target;
+          }) ?? saveNow.bounties[0];
+        const bTpl = focusBounty ? BOUNTY_BY_ID[focusBounty.templateId] : undefined;
+        const bReady = Boolean(focusBounty && bTpl && focusBounty.progress >= bTpl.target);
+        campaignHud.setObjective({
+          header: `CH ${ch.index} · ${diffLbl}`,
+          primary,
+          primaryDone,
+          cachesFound: campaignCachesFound,
+          cachesTotal: 2,
+          bountyText: bTpl
+            ? bReady
+              ? `${bTpl.title} · READY!`
+              : `${bTpl.title} (${focusBounty!.progress}/${bTpl.target})`
+            : undefined,
+          bountyReady: bReady,
+        });
+      } else {
+        campaignHud.setObjective(null);
+      }
       campaignHud.update(worldDt);
     }
 

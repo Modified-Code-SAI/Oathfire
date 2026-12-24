@@ -1277,6 +1277,127 @@
   box-shadow: 0 0 18px rgba(255, 186, 62, 0.45);
 }
 
+/* Vault Slot Filter Strip & Direct Relic Comparison Delta Badges */
+.vault-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32em;
+}
+.vault-filters button {
+  padding: 0.24em 0.62em;
+  border-radius: 3px;
+  cursor: pointer;
+  background: rgba(18, 13, 22, 0.85);
+  border: 1px solid rgba(217, 180, 90, 0.25);
+  font: 700 0.72em var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--cmp-muted);
+  transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+.vault-filters button.on {
+  background: linear-gradient(180deg, rgba(112, 62, 24, 0.92), rgba(44, 22, 16, 0.96));
+  border-color: #ffcf6e;
+  color: #fff6df;
+}
+.cmp-delta {
+  display: inline-block;
+  margin-left: 0.45em;
+  padding: 0.08em 0.44em;
+  border-radius: 3px;
+  font: 800 0.66em/1.25 var(--body);
+  letter-spacing: 0.08em;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+.cmp-delta.up {
+  background: rgba(34, 118, 62, 0.34);
+  border: 1px solid rgba(110, 232, 140, 0.65);
+  color: #9dffb4;
+}
+.cmp-delta.new {
+  background: rgba(154, 98, 22, 0.38);
+  border: 1px solid rgba(255, 210, 96, 0.75);
+  color: #ffe696;
+}
+.cmp-delta.down {
+  background: rgba(120, 38, 34, 0.28);
+  border: 1px solid rgba(232, 112, 98, 0.48);
+  color: #f4a498;
+}
+.cmp-delta.eq {
+  background: rgba(84, 74, 66, 0.32);
+  border: 1px solid rgba(217, 180, 90, 0.34);
+  color: var(--cmp-muted);
+}
+
+/* Per-Hero Campaign Mastery Rank Pill inside War Table Hero Strip */
+.hero-mastery-tag {
+  display: inline-block;
+  margin-left: 0.45em;
+  padding: 0.1em 0.48em;
+  border-radius: 3px;
+  font: 800 0.7em/1.2 var(--body);
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: rgba(124, 72, 26, 0.42);
+  border: 1px solid rgba(255, 206, 98, 0.52);
+  color: #ffdd82;
+  vertical-align: middle;
+}
+
+/* Top-Right Compact Diegetic Campaign Mission Objective, Hidden Cache & Bounty Tracker */
+.cmp-quest {
+  position: absolute;
+  right: 22px;
+  top: 22px;
+  width: min(264px, calc(100vw - 44px));
+  padding: 9px 13px;
+  border-radius: 4px;
+  background: linear-gradient(165deg, rgba(22, 16, 22, 0.88), rgba(11, 8, 16, 0.92));
+  border: 1px solid rgba(217, 180, 90, 0.42);
+  border-right: 3px solid #f2b632;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.56);
+  display: grid;
+  gap: 4px;
+  text-align: right;
+}
+.cmp-quest.hidden {
+  display: none;
+}
+.cq-head {
+  font: 700 10.5px/1.15 var(--display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffbe5c;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(217, 180, 90, 0.22);
+}
+.cq-line {
+  font: 600 12px/1.28 var(--body);
+  color: #f3ece0;
+  font-variant-numeric: tabular-nums;
+}
+.cq-line.cq-main {
+  font-weight: 700;
+  color: #fff8e6;
+}
+.cq-line.done {
+  color: #9dffb4;
+}
+.cq-line.cq-bounty {
+  font-size: 11px;
+  color: var(--cmp-muted);
+}
+.cq-line.cq-bounty.ready {
+  color: #ffd86e;
+  font-weight: 700;
+}
+.cq-line.hidden {
+  display: none;
+}
+
 /* Inline War Table Hero Switcher Strip */
 .war-hero-strip {
   display: flex;

@@ -280,11 +280,12 @@ export const renderWarMapPage = (
             cb.hero
               ? (() => {
                   const h = HERO_DATA[cb.hero.id];
+                  const m = store.heroMastery(cb.hero.id);
                   return `<div class="war-hero-strip">
                     <img src="${facePicture(cb.hero.id, cb.hero.body)}" alt="" draggable="false">
                     <div class="war-hero-info">
-                      <b>${esc(heroName(cb.hero.id, cb.hero.body))}</b>
-                      <span>${esc(h.archetype)} &middot; ${esc(ROLE_NAMES[h.role])}</span>
+                      <b>${esc(heroName(cb.hero.id, cb.hero.body))} <em class="hero-mastery-tag">Rk ${m.rank} ${esc(m.title)}</em></b>
+                      <span>${esc(h.archetype)} &middot; ${esc(ROLE_NAMES[h.role])}${m.clears > 0 ? ` &middot; ${m.clears} Clear${m.clears > 1 ? 's' : ''}` : ''}</span>
                     </div>
                     <button type="button" class="mini-btn ghost" data-hero-step="-1" title="Previous Hero">&lsaquo;</button>
                     <button type="button" class="mini-btn ghost" data-hero-step="1" title="Next Hero">&rsaquo;</button>

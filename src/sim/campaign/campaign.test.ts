@@ -22,11 +22,13 @@ import {
   equipRelic,
   evaluateMissionStars,
   forgeUpgradeCost,
+  heroMasteryOf,
   instantiateRelic,
   investTalent,
   levelFromXp,
   openReliquaryChest,
   powerProfileOf,
+  relicScoreOf,
   respecTalents,
   salvageRelicItem,
   settleChapterVictory,
@@ -188,6 +190,7 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
         peakComboRank: 'S',
         peakComboCount: 35,
         seed: 700 + i * 19,
+        heroId: 'pyromancer',
       });
       save = settled.save;
       expect(settled.outcome.stars).toBe(3);
@@ -196,6 +199,11 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
 
     expect(totalCampaignStars(save)).toBe(36);
     expect(levelFromXp(save.xp).level).toBeGreaterThanOrEqual(10);
+    const pyroMastery = heroMasteryOf(save, 'pyromancer');
+    expect(pyroMastery.clears).toBe(12);
+    expect(pyroMastery.rank).toBeGreaterThanOrEqual(5);
+    expect(heroMasteryOf(save, 'templar').rank).toBe(1);
+    expect(relicScoreOf(save.inventory[0]!)).toBeGreaterThan(0);
 
     // Claim Star Milestones
     for (const ms of STAR_MILESTONES) {

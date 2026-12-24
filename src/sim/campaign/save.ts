@@ -43,6 +43,7 @@ import {
   instantiateRelic,
   openReliquaryChest,
   rarityIndex,
+  relicStatsAtLevel,
   salvageYield,
 } from './relics';
 
@@ -66,6 +67,22 @@ export interface PendingChest {
   readonly guaranteedTemplateId?: string;
 }
 
+export interface HeroMasteryRecord {
+  xp: number;
+  clears: number;
+}
+
+export interface HeroMasteryView {
+  readonly rank: number;
+  readonly title: string;
+  readonly xp: number;
+  readonly clears: number;
+  readonly intoRank: number;
+  readonly neededForNext: number;
+  readonly fraction: number;
+  readonly maxRank: boolean;
+}
+
 export interface CampaignSave {
   version: number;
   xp: number;
@@ -83,6 +100,7 @@ export interface CampaignSave {
   bountiesCompleted: number;
   mythicKeyUnlocked: number;
   selectedMythicKey: number;
+  heroMastery: Record<string, HeroMasteryRecord>;
   totalKills: number;
   bossesSlain: number;
   highestCombo: number;
@@ -144,6 +162,7 @@ export const defaultCampaignSave = (): CampaignSave => {
     bountiesCompleted: 0,
     mythicKeyUnlocked: 1,
     selectedMythicKey: 0,
+    heroMastery: {},
     totalKills: 0,
     bossesSlain: 0,
     highestCombo: 0,
@@ -200,6 +219,7 @@ export const settleChapterVictory = (
     peakComboRank: ComboRank;
     peakComboCount: number;
     seed: number;
+    heroId?: string;
   },
 ): { save: CampaignSave; outcome: ChapterClearOutcome } => {
   const next = cleanCampaignSave(save);
@@ -254,6 +274,13 @@ export const settleChapterVictory = (
   next.seals += sealsGained;
   next.totalKills += Math.max(0, Math.floor(opts.kills));
   next.bossesSlain += 1;
+  if (opts.heroId && opts.heroId.length > 0 && opts.heroId.length < 32) {
+    const prev = next.heroMastery[opts.heroId] ?? { xp: 0, clears: 0 };
+    next.heroMastery[opts.heroId] = {
+      xp: Math.min(1e8, prev.xp + xpGained),
+      clears: Math.min(1e6, prev.clears + 1),
+    };
+  }
   if (opts.peakComboCount > next.highestCombo) next.highestCombo = opts.peakComboCount;
   next.lastChapterId = unlockedNextChapterId ?? ch.id;
   next.lastDifficulty = opts.difficulty;
@@ -604,12 +631,81 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
     out.bounties = validB;
   }
 
+  if (isObject(raw.heroMastery)) {
+    const entries = Object.entries(raw.heroMastery).slice(0, 24);
+    for (const [hid, val] of entries) {
+      if (hid.length === 0 || hid.length >= 32 || !isObject(val)) continue;
+      const xp = wholeUpTo(val.xp, 1e8);
+      const clears = wholeUpTo(val.clears, 1e6);
+      if (xp > 0 || clears > 0) out.heroMastery[hid] = { xp, clears };
+    }
+  }
+
   return out;
+};
+
+const MASTERY_TITLES: readonly string[] = [
+  'Novice',
+  'Initiate',
+  'Sworn',
+  'Vanguard',
+  'Veteran',
+  'Warden',
+  'Champion',
+  'Paragon',
+  'Ascendant',
+  'Oathbound',
+];
+
+const MASTERY_STEP_XP = [0, 300, 750, 1400, 2300, 3500, 5100, 7200, 9800, 13000] as const;
+
+/** Computes a hero's Campaign Mastery Rank (1..10) and title from their accumulated campaign victories. */
+export const heroMasteryOf = (save: CampaignSave, heroId: string): HeroMasteryView => {
+  const rec = save.heroMastery[heroId] ?? { xp: 0, clears: 0 };
+  let rank = 1;
+  for (let i = 1; i < MASTERY_STEP_XP.length; i++) {
+    if (rec.xp >= MASTERY_STEP_XP[i]!) rank = i + 1;
+    else break;
+  }
+  const maxRank = rank >= MASTERY_STEP_XP.length;
+  const floorXp = MASTERY_STEP_XP[rank - 1]!;
+  const nextXp = maxRank ? floorXp : MASTERY_STEP_XP[rank]!;
+  const needed = Math.max(1, nextXp - floorXp);
+  const into = Math.max(0, rec.xp - floorXp);
+  return {
+    rank,
+    title: MASTERY_TITLES[rank - 1] ?? 'Oathbound',
+    xp: rec.xp,
+    clears: rec.clears,
+    intoRank: maxRank ? needed : into,
+    neededForNext: needed,
+    fraction: maxRank ? 1 : Math.min(1, into / needed),
+    maxRank,
+  };
+};
+
+/** Canonical combat Power Score contribution of a single Relic (used for Hearth Forge comparison badges & Auto-Equip). */
+export const relicScoreOf = (item: RelicItem): number => {
+  const s = relicStatsAtLevel(item);
+  return Math.round(
+    s.power * 420 +
+      s.maxHp * 0.28 +
+      s.armor * 2.6 +
+      s.stagger * 180 +
+      s.critChance * 320 +
+      s.critMult * 150 +
+      s.cooldownRate * 240 +
+      s.moveSpeed * 120 +
+      s.lifesteal * 260 +
+      s.shardBonus * 60 +
+      rarityIndex(item.rarity) * 14 +
+      item.upgradeLevel * 6,
+  );
 };
 
 export const bestRelicInSlot = (save: CampaignSave, slot: RelicSlot): RelicItem | null => {
   const candidates = save.inventory.filter((i) => i.slot === slot);
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => rarityIndex(b.rarity) - rarityIndex(a.rarity) || b.upgradeLevel - a.upgradeLevel);
+  candidates.sort((a, b) => relicScoreOf(b) - relicScoreOf(a) || rarityIndex(b.rarity) - rarityIndex(a.rarity) || b.upgradeLevel - a.upgradeLevel);
   return candidates[0] ?? null;
 };

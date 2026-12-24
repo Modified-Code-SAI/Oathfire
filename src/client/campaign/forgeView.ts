@@ -13,6 +13,7 @@ import {
   RELIC_SLOT_LABELS,
   RELIC_TEMPLATE_BY_ID,
   type RelicItem,
+  type RelicSlot,
   TALENT_LIST,
   type TalentId,
   type TalentPath,
@@ -20,6 +21,7 @@ import {
   equippedRelicMap,
   forgeUpgradeCost,
   rarityIndex,
+  relicScoreOf,
   relicStatsAtLevel,
   salvageYield,
   spentTalentPoints,
@@ -51,6 +53,7 @@ const formatRelicStats = (item: RelicItem): string => {
 };
 
 let activeSubTab: 'forge' | 'talents' | 'chronicle' = 'forge';
+let vaultSlotFilter: 'all' | RelicSlot = 'all';
 
 const ARCHETYPE_LABELS: Record<string, string> = {
   warlord: 'Siege Warlord',
@@ -75,12 +78,23 @@ export const renderForgePage = (
   const availPts = Math.max(0, totalPts - spentPts);
   const chests = save.unopenedChests.length;
 
-  const sortedVault = [...save.inventory].sort(
-    (a, b) =>
-      (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0) ||
-      rarityIndex(b.rarity) - rarityIndex(a.rarity) ||
-      b.upgradeLevel - a.upgradeLevel,
-  );
+  const sortedVault = [...save.inventory]
+    .filter((i) => vaultSlotFilter === 'all' || i.slot === vaultSlotFilter)
+    .sort(
+      (a, b) =>
+        (save.equipped[b.slot] === b.uid ? 1 : 0) - (save.equipped[a.slot] === a.uid ? 1 : 0) ||
+        relicScoreOf(b) - relicScoreOf(a) ||
+        rarityIndex(b.rarity) - rarityIndex(a.rarity) ||
+        b.upgradeLevel - a.upgradeLevel,
+    );
+
+  const SHORT_SLOT: Record<RelicSlot, string> = {
+    weapon: 'Weapon',
+    mantle: 'Mantle',
+    signet: 'Signet',
+    talisman: 'Talisman',
+    crown: 'Crown',
+  };
 
   const renderForgeTab = (): string => `
     <div class="forge-layout">
@@ -149,24 +163,47 @@ export const renderForgePage = (
             <button type="button" class="mini-btn ghost" data-salvage-commons="true" title="Salvage all unequipped Common relics for Shards & Ore">Salvage Commons</button>
           </div>
         </div>
+        <div class="vault-filters" role="tablist" aria-label="Filter Relics by Slot">
+          <button type="button" data-vfilter="all" class="${vaultSlotFilter === 'all' ? 'on' : ''}">All (${save.inventory.length})</button>
+          ${RELIC_SLOTS.map((slot) => {
+            const cnt = save.inventory.filter((i) => i.slot === slot).length;
+            return `<button type="button" data-vfilter="${slot}" class="${vaultSlotFilter === slot ? 'on' : ''}">${SHORT_SLOT[slot]} (${cnt})</button>`;
+          }).join('')}
+        </div>
         <div class="vault-list">
-          ${sortedVault
-            .map((item) => {
-              const rSpec = RARITY_SPECS[item.rarity];
-              const isEq = save.equipped[item.slot] === item.uid;
-              const y = salvageYield(item);
-              return `<div class="relic-row" style="--rar:${rSpec.color}">
-                <div>
-                  <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}</div>
-                  <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
-                  <div class="relic-stats">${esc(formatRelicStats(item))}</div>
-                </div>
-                <div class="relic-btns">
-                  ${isEq ? `<span class="cmp-pill">Equipped</span>` : `<button type="button" class="mini-btn" data-equip="${esc(item.uid)}">Equip</button><button type="button" class="mini-btn ghost" data-salvage="${esc(item.uid)}" title="Salvage for +${y.shards} Shards, +${y.ore} Ore">Salvage (+${y.shards}S)</button>`}
-                </div>
-              </div>`;
-            })
-            .join('')}
+          ${
+            sortedVault.length > 0
+              ? sortedVault
+                  .map((item) => {
+                    const rSpec = RARITY_SPECS[item.rarity];
+                    const isEq = save.equipped[item.slot] === item.uid;
+                    const y = salvageYield(item);
+                    const curInSlot = equipped[item.slot];
+                    let deltaHtml = '';
+                    if (!isEq) {
+                      if (!curInSlot) {
+                        deltaHtml = `<span class="cmp-delta new">NEW SLOT &#9650;</span>`;
+                      } else {
+                        const diff = relicScoreOf(item) - relicScoreOf(curInSlot);
+                        if (diff > 0) deltaHtml = `<span class="cmp-delta up">+${diff} PWR &#9650;</span>`;
+                        else if (diff < 0) deltaHtml = `<span class="cmp-delta down">${diff} PWR &#9660;</span>`;
+                        else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
+                      }
+                    }
+                    return `<div class="relic-row" style="--rar:${rSpec.color}">
+                      <div>
+                        <div class="relic-name">${esc(item.name)}${item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''} ${deltaHtml}</div>
+                        <div class="relic-meta">${esc(RELIC_SLOT_LABELS[item.slot])} &middot; ${esc(rSpec.label)}${item.setId ? ` &middot; ${esc(RELIC_SETS[item.setId].name)}` : ''}${isEq ? ' &middot; EQUIPPED' : ''}</div>
+                        <div class="relic-stats">${esc(formatRelicStats(item))}</div>
+                      </div>
+                      <div class="relic-btns">
+                        ${isEq ? `<span class="cmp-pill">Equipped</span>` : `<button type="button" class="mini-btn" data-equip="${esc(item.uid)}">Equip</button><button type="button" class="mini-btn ghost" data-salvage="${esc(item.uid)}" title="Salvage for +${y.shards} Shards, +${y.ore} Ore">Salvage (+${y.shards}S)</button>`}
+                      </div>
+                    </div>`;
+                  })
+                  .join('')
+              : `<p class="relic-meta" style="margin:0.4em 0">No Relics in this slot yet — unseal Reliquaries or forge chests below!</p>`
+          }
         </div>
 
         <h3>Forge Reliquary Chests</h3>
@@ -312,6 +349,13 @@ export const renderForgePage = (
   container.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeSubTab = btn.dataset.subtab as 'forge' | 'talents' | 'chronicle';
+      renderForgePage(container, store, cb);
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-vfilter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      vaultSlotFilter = btn.dataset.vfilter as 'all' | RelicSlot;
       renderForgePage(container, store, cb);
     });
   });
