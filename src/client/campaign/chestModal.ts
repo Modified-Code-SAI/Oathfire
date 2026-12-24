@@ -296,7 +296,23 @@ export class ReliquaryChestModal {
                   else deltaHtml = `<span class="cmp-delta eq">= EVEN</span>`;
                 }
               }
-              return `<div class="loot-card" style="--rar:${rSpec.color};animation-delay:${idx * 90}ms">
+              const setSynergyHtml = (() => {
+                if (!item.setId) return '';
+                const sdef = RELIC_SETS[item.setId];
+                const eqCount = Object.entries(eqMap).filter(
+                  ([sl, eq]) => sl !== item.slot && eq?.setId === item.setId,
+                ).length;
+                const proj = eqCount + 1;
+                const tag =
+                  proj >= 4
+                    ? ' · Completes 4/4 AWAKENED!'
+                    : proj === 2
+                      ? ' · Activates 2/4!'
+                      : ` (${proj}/4)`;
+                return `<div class="relic-meta" style="color:${sdef.accent}">Order: ${esc(sdef.name)}<b>${tag}</b></div>`;
+              })();
+              const isLocked = Boolean(item.locked);
+              return `<div class="loot-card${isLocked ? ' locked' : ''}" style="--rar:${rSpec.color};animation-delay:${idx * 90}ms">
                 <div class="loot-head">
                   <div class="loot-emblem">${renderSlotEmblemSvg(item.slot, rSpec.color)}</div>
                   <div>
@@ -304,19 +320,20 @@ export class ReliquaryChestModal {
                     <h3 class="loot-title">${esc(item.name)}</h3>
                   </div>
                 </div>
-                ${item.setId ? `<div class="relic-meta" style="color:${RELIC_SETS[item.setId].accent}">Set: ${esc(RELIC_SETS[item.setId].name)}</div>` : ''}
+                ${setSynergyHtml}
                 ${item.passiveName ? `<div class="relic-meta" style="color:#ffe6a3">Passive: ${esc(item.passiveName)}</div>` : ''}
                 <div class="relic-stats">${esc(statLine(item))}</div>
                 ${!isHaul && !equipped && curInSlot ? lootDiffHtml(item, curInSlot) : ''}
                 <p class="loot-lore">${esc(item.lore)}</p>
                 <div class="relic-btns" style="margin-top:0.35em">
+                  <button type="button" class="mini-btn ghost lock-btn${isLocked ? ' on' : ''}" data-loot-lock="${esc(item.uid)}" aria-pressed="${isLocked}" title="${isLocked ? 'Unlock Relic' : 'Favorite-Lock Relic (protects from Salvage)'}">${isLocked ? '&#128274;' : '&#128275;'}</button>
                   <button type="button" class="mini-btn" data-loot-equip="${esc(item.uid)}"${equipped ? ' disabled' : ''}>${equipped ? 'Equipped' : 'Equip Now'}</button>
                   ${
                     equipped
                       ? ''
                       : (() => {
                           const y = salvageYield(item);
-                          return `<button type="button" class="mini-btn ghost" data-loot-salvage="${esc(item.uid)}" title="Salvage into ${y.shards} Shards & ${y.ore} Ore">Salvage (+${y.shards}S/+${y.ore}O)</button>`;
+                          return `<button type="button" class="mini-btn ghost" data-loot-salvage="${esc(item.uid)}"${isLocked ? ' disabled' : ''} title="Salvage into ${y.shards} Shards & ${y.ore} Ore">Salvage (+${y.shards}S/+${y.ore}O)</button>`;
                         })()
                   }
                 </div>
@@ -333,6 +350,20 @@ export class ReliquaryChestModal {
           <button type="button" class="mini-btn ghost" data-close="true">${more > 0 ? 'Keep for Later' : 'Claim & Continue'}</button>
         </div>
       </div>`;
+
+    this.el.querySelectorAll<HTMLButtonElement>('[data-loot-lock]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.lootLock!;
+        const locked = this.store.toggleLock(uid);
+        this.cb.onSound?.('equip');
+        btn.classList.toggle('on', locked);
+        btn.setAttribute('aria-pressed', String(locked));
+        btn.innerHTML = locked ? '&#128274;' : '&#128275;';
+        btn.closest('.loot-card')?.classList.toggle('locked', locked);
+        const sal = this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`);
+        if (sal) sal.disabled = locked;
+      });
+    });
 
     this.el.querySelectorAll<HTMLButtonElement>('[data-loot-equip]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -371,9 +402,11 @@ export class ReliquaryChestModal {
       b.textContent = 'Upgrades Equipped';
       const nowEq = this.store.get().equipped;
       this.el.querySelectorAll<HTMLButtonElement>('[data-loot-equip]').forEach((eb) => {
-        if (Object.values(nowEq).includes(eb.dataset.lootEquip!)) {
+        const uid = eb.dataset.lootEquip!;
+        if (Object.values(nowEq).includes(uid)) {
           eb.disabled = true;
           eb.textContent = 'Equipped';
+          this.el.querySelector<HTMLButtonElement>(`[data-loot-salvage="${CSS.escape(uid)}"]`)?.remove();
         }
       });
     });

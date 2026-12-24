@@ -3180,6 +3180,49 @@
 .ascend-btn:hover:not(:disabled) {
   box-shadow: 0 0 16px color-mix(in srgb, var(--asc-c, #ffb844) 60%, transparent);
 }
+.cq-pace {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45em;
+  padding: 0.14em 0 0.24em;
+  border-bottom: 1px solid rgba(217, 180, 90, 0.16);
+  font-variant-numeric: tabular-nums;
+}
+.cq-pace.hidden {
+  display: none;
+}
+.cqp-clock {
+  font: 700 11.5px/1.1 var(--body);
+  color: #f6ead4;
+  letter-spacing: 0.04em;
+}
+.cqp-clock small {
+  color: #bfb29d;
+  font-weight: 600;
+}
+.cqp-split {
+  font: 800 9.5px/1.15 var(--body);
+  font-style: normal;
+  letter-spacing: 0.06em;
+  padding: 0.16em 0.48em;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.cqp-split.ahead {
+  background: rgba(54, 178, 114, 0.28);
+  border: 1px solid rgba(114, 240, 172, 0.72);
+  color: #aefcd2;
+}
+.cqp-split.behind {
+  background: rgba(180, 82, 56, 0.24);
+  border: 1px solid rgba(255, 146, 112, 0.52);
+  color: #ffcab8;
+}
+.cq-pace .par-medal {
+  font-size: 9.5px;
+  padding: 0.14em 0.46em;
+}
 
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {

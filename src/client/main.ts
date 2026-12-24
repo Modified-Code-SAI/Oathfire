@@ -4176,6 +4176,8 @@ const start = async (): Promise<void> => {
           cmp.difficulty === 'mythic' && (cmp.mythicKey ?? 0) > 0
             ? mythicEscalationFor(cmp.mythicKey ?? 0, ch.index).affixes.map((a) => ({ name: a.name, accent: a.accent }))
             : undefined;
+        const chRec = saveNow.chapters[ch.id];
+        const effectiveParSec = cmp.bossRush ? Math.max(45, Math.round(ch.starParSec * 0.35)) : ch.starParSec;
         campaignHud.setObjective({
           header: `CH ${ch.index} · ${diffLbl}${cmp.bossRush ? ' · BOSS RUSH' : ''}`,
           primary,
@@ -4189,6 +4191,10 @@ const start = async (): Promise<void> => {
             : undefined,
           bountyReady: bReady,
           affixes: activeAffixes,
+          elapsedSec: matchPlayed,
+          parSec: effectiveParSec,
+          pbSec: cmp.bossRush ? (chRec?.bestBossRushSec ?? null) : (chRec?.bestTimeSec ?? null),
+          bossRush: Boolean(cmp.bossRush),
         });
 
         // Active Campaign RPG Buff Strip above bottom-left Hero Bar (Phoenix Vow, Sacred Order Sets, Mythic+ tier)

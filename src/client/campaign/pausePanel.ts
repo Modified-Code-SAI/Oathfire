@@ -67,7 +67,9 @@ export class CampaignPausePanel {
     const ch = chapterById(snap.chapterId);
     const equipped = equippedRelicMap(snap.save);
     const mythic = snap.difficulty === 'mythic' ? mythicEscalationFor(snap.mythicKey, ch.index) : null;
-    const parPace = evaluateParMedal(Math.max(1, snap.elapsedSec), ch.starParSec);
+    const effectiveParSec = snap.bossRush ? Math.max(45, Math.round(ch.starParSec * 0.35)) : ch.starParSec;
+    const parPace = evaluateParMedal(Math.max(1, snap.elapsedSec), effectiveParSec);
+    const rushPb = snap.save.chapters[ch.id]?.bestBossRushSec ?? null;
     const diffLabel =
       snap.difficulty === 'mythic' && snap.mythicKey > 0
         ? `Mythic +${snap.mythicKey}`
@@ -121,8 +123,8 @@ export class CampaignPausePanel {
       </div>
       ${affixesHtml}
       <div class="cpp-telemetry">
-        <span>Time <b>${fmtClock(snap.elapsedSec)}</b><small>/${fmtClock(ch.starParSec)}</small>${parPace ? ` <em class="par-medal ${parPace}">&#9733; ${parPace.toUpperCase()}</em>` : ''}</span>
-        <span>Seals <b>${snap.sealsBroken}/${snap.sealsTotal}</b></span>
+        <span>Time <b>${fmtClock(snap.elapsedSec)}</b><small>/${fmtClock(effectiveParSec)}</small>${parPace ? ` <em class="par-medal ${parPace}">&#9733; ${parPace.toUpperCase()}</em>` : ''}</span>
+        ${snap.bossRush && rushPb ? `<span>Rush PB <b>${fmtClock(rushPb)}</b></span>` : `<span>Seals <b>${snap.sealsBroken}/${snap.sealsTotal}</b></span>`}
         <span>Slain <b>${snap.kills}</b></span>
         <span>Peak <b>${esc(snap.peakComboRank)}</b></span>
       </div>

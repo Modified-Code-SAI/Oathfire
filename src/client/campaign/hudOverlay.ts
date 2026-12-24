@@ -84,6 +84,7 @@ export class CampaignHudOverlay {
   private readonly staggerSubEl: HTMLElement;
   private readonly questEl: HTMLElement;
   private readonly questHeadEl: HTMLElement;
+  private readonly questPaceEl: HTMLElement;
   private readonly questPrimaryEl: HTMLElement;
   private readonly questCacheEl: HTMLElement;
   private readonly questBountyEl: HTMLElement;
@@ -150,6 +151,7 @@ export class CampaignHudOverlay {
       </div>
       <aside class="cmp-quest hidden" aria-label="Campaign Objective Tracker">
         <div class="cq-head"></div>
+        <div class="cq-pace hidden"></div>
         <div class="cq-affixes hidden"></div>
         <div class="cq-line cq-main"></div>
         <div class="cq-line cq-cache"></div>
@@ -188,6 +190,7 @@ export class CampaignHudOverlay {
     this.staggerSubEl = this.staggerEl.querySelector('span')!;
     this.questEl = this.el.querySelector('.cmp-quest')!;
     this.questHeadEl = this.questEl.querySelector('.cq-head')!;
+    this.questPaceEl = this.questEl.querySelector('.cq-pace')!;
     this.questPrimaryEl = this.questEl.querySelector('.cq-main')!;
     this.questCacheEl = this.questEl.querySelector('.cq-cache')!;
     this.questBountyEl = this.questEl.querySelector('.cq-bounty')!;
@@ -257,7 +260,7 @@ export class CampaignHudOverlay {
     this.xpBarEl.style.width = `${Math.round(Math.max(0, Math.min(1, xpFraction)) * 100)}%`;
   }
 
-  /** Updates the compact top-right diegetic Campaign Objective, Hidden Cache, Mythic+ Affixes & Bounty Tracker. */
+  /** Updates the compact top-right diegetic Campaign Objective, Live Speedrun Pace, Hidden Cache, Mythic+ Affixes & Bounty Tracker. */
   setObjective(
     info: {
       header: string;
@@ -268,6 +271,10 @@ export class CampaignHudOverlay {
       bountyText?: string;
       bountyReady?: boolean;
       affixes?: ReadonlyArray<{ name: string; accent: string }>;
+      elapsedSec?: number;
+      parSec?: number;
+      pbSec?: number | null;
+      bossRush?: boolean;
     } | null,
   ): void {
     if (!info) {
@@ -277,13 +284,28 @@ export class CampaignHudOverlay {
       }
       return;
     }
+    const secWhole = info.elapsedSec !== undefined ? Math.max(0, Math.floor(info.elapsedSec)) : -1;
     const affixKey = (info.affixes ?? []).map((a) => a.name).join(',');
-    const key = `${info.header}|${info.primary}|${info.primaryDone ? 1 : 0}|${info.cachesFound}/${info.cachesTotal}|${info.bountyText ?? ''}|${info.bountyReady ? 1 : 0}|${affixKey}`;
+    const key = `${info.header}|${secWhole}/${info.parSec ?? 0}/${info.pbSec ?? ''}|${info.primary}|${info.primaryDone ? 1 : 0}|${info.cachesFound}/${info.cachesTotal}|${info.bountyText ?? ''}|${info.bountyReady ? 1 : 0}|${affixKey}`;
     if (key === this.lastQuestKey) return;
     this.lastQuestKey = key;
     this.questEl.classList.remove('hidden');
     this.questEl.classList.toggle('mythic', Boolean(info.affixes && info.affixes.length > 0));
     this.questHeadEl.textContent = info.header;
+    if (secWhole >= 0 && info.parSec && info.parSec > 0) {
+      const fmt = (s: number): string => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      if (info.bossRush && info.pbSec && info.pbSec > 0) {
+        const ahead = secWhole <= info.pbSec;
+        this.questPaceEl.innerHTML = `<span class="cqp-clock">${fmt(secWhole)} <small>/ PB ${fmt(info.pbSec)}</small></span><em class="cqp-split ${ahead ? 'ahead' : 'behind'}">${ahead ? '&#9889; PB PACE' : `+${secWhole - info.pbSec}s`}</em>`;
+      } else {
+        const medal = evaluateParMedal(Math.max(1, secWhole), info.parSec);
+        this.questPaceEl.innerHTML = `<span class="cqp-clock">${fmt(secWhole)} <small>/ ${fmt(info.parSec)}</small></span>${medal ? `<em class="par-medal ${medal}">&#9733; ${medal.toUpperCase()}</em>` : `<em class="cqp-split behind">OVER PAR</em>`}`;
+      }
+      this.questPaceEl.classList.remove('hidden');
+    } else {
+      this.questPaceEl.innerHTML = '';
+      this.questPaceEl.classList.add('hidden');
+    }
     if (info.affixes && info.affixes.length > 0) {
       this.questAffixEl.innerHTML = info.affixes
         .map((a) => `<span class="cq-affix" style="--af-c:${esc(a.accent)}">&#9889; ${esc(a.name)}</span>`)
