@@ -153,6 +153,7 @@ export const renderWarMapPage = (
   const save = store.get();
   const saga = store.saga();
   const mRating = store.mythicRating();
+  const daily = store.dailyContract();
   const clearedChapters = saga.chaptersCleared;
   const completedDeeds = saga.deedsCompleted;
   const lv = store.level();
@@ -299,16 +300,18 @@ export const renderWarMapPage = (
           ${REALM_LABELS.map((r) => `<span class="war-realm-tag" style="left:${r.x}%;top:${r.y}%">${esc(r.name)}</span>`).join('')}
           ${CAMPAIGN_CHAPTERS.map((ch) => {
             const rec = save.chapters[ch.id]!;
+            const isDaily = !daily.completed && daily.chapter.id === ch.id;
             const cls = [
               'war-node',
               ch.id === selected.id ? 'active' : '',
               rec.bestStars > 0 ? 'cleared' : '',
+              isDaily ? 'daily-contract' : '',
               !rec.unlocked ? 'locked' : '',
             ]
               .filter(Boolean)
               .join(' ');
-            return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})${rec.bestMythicKey > 0 ? ` · Best Mythic +${rec.bestMythicKey}` : ''}" ${!rec.unlocked ? 'disabled' : ''}>
-              ${rec.bestMythicKey > 0 ? `<span class="war-node-mkey">+${rec.bestMythicKey}</span>` : ''}
+            return `<button type="button" class="${cls}" data-ch="${esc(ch.id)}" style="left:${ch.mapPos[0]}%;top:${ch.mapPos[1]}%" title="Ch ${ch.index}: ${esc(ch.title)} (${esc(ch.realmName)})${rec.bestMythicKey > 0 ? ` · Best Mythic +${rec.bestMythicKey}` : ''}${isDaily ? ' · DAILY PACT CONTRACT (+40% XP, +50% Shards & Bonus Reliquary!)' : ''}" ${!rec.unlocked ? 'disabled' : ''}>
+              ${rec.bestMythicKey > 0 ? `<span class="war-node-mkey">+${rec.bestMythicKey}</span>` : isDaily ? `<span class="war-node-daily">★2×</span>` : ''}
               ${ch.index}
               ${rec.bestStars > 0 ? `<span class="war-node-stars">${starsText(rec.bestStars)}</span>` : ''}
             </button>`;
@@ -323,6 +326,14 @@ export const renderWarMapPage = (
               <span>${claimed ? 'Claimed' : ready ? 'Claim!' : esc(ms.title.split(' ')[0]!)}</span>
             </button>`;
           }).join('')}
+        </div>
+
+        <div class="daily-contract-bar${daily.completed ? ' done' : ''}" aria-label="Daily Sovereign Pact Contract">
+          <div class="dc-copy">
+            <b>${daily.completed ? '&#10003; Daily Pact Contract Complete' : `&#10022; Daily Pact Contract · Ch ${daily.chapter.index}: ${esc(daily.chapter.title)}`}</b>
+            <span>${daily.completed ? 'Bonus Reliquary claimed — next Pact rotates tomorrow.' : `+40% XP &middot; +50% Shards &middot; Bonus ${daily.contract.bonusChestTier.toUpperCase()} Reliquary`}</span>
+          </div>
+          ${!daily.completed && selected.id !== daily.chapter.id ? `<button type="button" class="mini-btn cmp-claim-all" data-ch="${esc(daily.chapter.id)}">Select Ch ${daily.chapter.index} &rsaquo;</button>` : !daily.completed ? `<span class="cmp-pill mw-pill">Selected &#10003;</span>` : ''}
         </div>
 
         <div class="bounty-strip" aria-label="Active Oath Bounties">

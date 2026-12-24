@@ -3024,6 +3024,62 @@
   padding: 0.14em 0.46em;
 }
 
+/* Daily Rotating Sovereign Pact Contract Banner & Map Beacon */
+.daily-contract-bar {
+  margin-top: 0.65em;
+  padding: 0.46em 0.72em;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6em;
+  background: linear-gradient(96deg, rgba(164, 108, 24, 0.34), rgba(28, 18, 26, 0.92) 64%);
+  border: 1px solid rgba(255, 208, 92, 0.58);
+  box-shadow: 0 0 14px rgba(255, 184, 58, 0.14);
+}
+.daily-contract-bar.done {
+  background: linear-gradient(96deg, rgba(48, 104, 62, 0.24), rgba(20, 16, 24, 0.92) 60%);
+  border-color: rgba(126, 224, 146, 0.42);
+  box-shadow: none;
+}
+.dc-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08em;
+  min-width: 0;
+}
+.dc-copy b {
+  font: 700 0.8em var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffe8a6;
+}
+.daily-contract-bar.done .dc-copy b {
+  color: #9ff0b0;
+}
+.dc-copy span {
+  font: 600 0.74em var(--body);
+  color: #d6c8b4;
+}
+.war-node.daily-contract {
+  box-shadow: 0 0 0 2px #ffe078, 0 0 16px rgba(255, 200, 74, 0.75);
+}
+.war-node-daily {
+  position: absolute;
+  top: -0.95em;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0.05em 0.34em;
+  border-radius: 99px;
+  font: 800 0.54em/1.15 var(--body);
+  background: linear-gradient(180deg, #e09a26, #804810);
+  border: 1px solid #fff0a8;
+  color: #fffaf0;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+
 @media (max-width: 960px) {
   .war-grid, .forge-layout, .talent-grid {
     grid-template-columns: 1fr;

@@ -3,6 +3,7 @@
 import {
   BOUNTY_BY_ID,
   type BountyMetric,
+  CAMPAIGN_CHAPTERS,
   type CampaignDifficulty,
   type CampaignPowerProfile,
   type CampaignSave,
@@ -26,6 +27,7 @@ import {
   cleanCampaignSave,
   clearBuildLoadout,
   craftChestAtForge,
+  dailyPactContractForDay,
   defaultCampaignSave,
   equipRelic,
   evaluateOathDeeds,
@@ -144,6 +146,17 @@ export class CampaignStore {
     return mythicRatingOf(this.state);
   }
 
+  dailyContract(dayIndex = Math.floor(Date.now() / 86_400_000)) {
+    const unlockedCount = Math.max(1, CAMPAIGN_CHAPTERS.filter((c) => this.state.chapters[c.id]?.unlocked).length);
+    const contract = dailyPactContractForDay(dayIndex, unlockedCount);
+    const chapter = CAMPAIGN_CHAPTERS[contract.chapterIndex - 1] ?? CAMPAIGN_CHAPTERS[0]!;
+    return {
+      contract,
+      chapter,
+      completed: this.state.lastContractDay >= dayIndex,
+    };
+  }
+
   heroMastery(heroId: string): HeroMasteryView {
     return heroMasteryOf(this.state, heroId);
   }
@@ -206,7 +219,8 @@ export class CampaignStore {
     heroId?: string;
   }): ChapterClearOutcome {
     const seed = opts.seed ?? ((Date.now() ^ (this.state.nextUid * 7919)) >>> 0);
-    const { save, outcome } = settleChapterVictory(this.state, { ...opts, seed });
+    const dayIndex = Math.floor(Date.now() / 86_400_000);
+    const { save, outcome } = settleChapterVictory(this.state, { ...opts, seed, dayIndex });
     this.commit(save);
     return outcome;
   }

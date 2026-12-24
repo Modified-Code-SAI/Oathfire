@@ -8,6 +8,7 @@ import {
   BOUNTY_BY_ID,
   type BountyMetric,
   MAX_MYTHIC_KEY,
+  dailyPactContractForDay,
   defaultActiveBounties,
   mythicEscalationFor,
   nextReplacementBounty,
@@ -115,6 +116,7 @@ export interface CampaignSave {
   claimedDeeds: string[];
   bounties: ActiveBounty[];
   bountiesCompleted: number;
+  lastContractDay: number;
   mythicKeyUnlocked: number;
   selectedMythicKey: number;
   heroMastery: Record<string, HeroMasteryRecord>;
@@ -181,6 +183,7 @@ export const defaultCampaignSave = (): CampaignSave => {
     claimedDeeds: [],
     bounties: defaultActiveBounties(),
     bountiesCompleted: 0,
+    lastContractDay: 0,
     mythicKeyUnlocked: 1,
     selectedMythicKey: 0,
     heroMastery: {},
@@ -225,6 +228,7 @@ export interface ChapterClearOutcome {
   readonly firstClear: boolean;
   readonly unlockedNextChapterId: string | null;
   readonly newChapterMythicRecord: number | null;
+  readonly dailyContractCompleted: boolean;
   readonly xpAward: ReturnType<typeof awardCampaignXp>;
   readonly shardsGained: number;
   readonly oreGained: number;
@@ -245,12 +249,18 @@ export const settleChapterVictory = (
     peakComboCount: number;
     seed: number;
     heroId?: string;
+    dayIndex?: number;
   },
 ): { save: CampaignSave; outcome: ChapterClearOutcome } => {
   const next = cleanCampaignSave(save);
   const ch = chapterById(opts.chapterId);
   const diff = CAMPAIGN_DIFFICULTIES[opts.difficulty];
   const power = powerProfileOf(next);
+  const unlockedBefore = CAMPAIGN_CHAPTERS.filter((c) => next.chapters[c.id]?.unlocked).length;
+  const contract = opts.dayIndex ? dailyPactContractForDay(opts.dayIndex, unlockedBefore) : null;
+  const dailyContractCompleted = Boolean(
+    contract && opts.dayIndex && opts.dayIndex > next.lastContractDay && contract.chapterIndex === ch.index,
+  );
   const starEval = evaluateMissionStars({
     elapsedSec: opts.elapsedSec,
     parSec: ch.starParSec,
@@ -285,8 +295,12 @@ export const settleChapterVictory = (
     newChapterMythicRecord = mythicKey;
   }
 
-  const xpGained = Math.round(ch.rewards.xp * diff.xpMult * mythicEsc.rewardMult * comboBonus * starBonus * firstBonus);
-  const shardsGained = Math.round(ch.rewards.shards * diff.shardMult * mythicEsc.rewardMult * comboBonus * (1 + power.shardBonus));
+  const xpMultContract = dailyContractCompleted && contract ? contract.xpBonusMult : 1;
+  const shardMultContract = dailyContractCompleted && contract ? contract.shardBonusMult : 1;
+  const xpGained = Math.round(ch.rewards.xp * diff.xpMult * mythicEsc.rewardMult * comboBonus * starBonus * firstBonus * xpMultContract);
+  const shardsGained = Math.round(
+    ch.rewards.shards * diff.shardMult * mythicEsc.rewardMult * comboBonus * (1 + power.shardBonus) * shardMultContract,
+  );
   const oreGained = Math.round(ch.rewards.ore * diff.oreMult * mythicEsc.rewardMult * starBonus);
   const sealsGained =
     (firstClear ? ch.rewards.seals : Math.max(1, Math.floor(ch.rewards.seals / 2))) +
@@ -330,6 +344,15 @@ export const settleChapterVictory = (
     ...(firstClear || opts.difficulty === 'mythic' ? { guaranteedTemplateId: ch.boss.trophyRelicTemplateId } : {}),
   };
   next.unopenedChests.push(chestAwarded);
+  if (dailyContractCompleted && contract && opts.dayIndex) {
+    next.lastContractDay = opts.dayIndex;
+    next.unopenedChests.push({
+      id: `chest_${++next.nextUid}`,
+      tier: contract.bonusChestTier,
+      label: `Daily Pact ${contract.bonusChestTier[0]!.toUpperCase()}${contract.bonusChestTier.slice(1)} Reliquary`,
+      seed: ((opts.seed ^ (opts.dayIndex * 2246822519)) >>> 0) || 37,
+    });
+  }
 
   return {
     save: next,
@@ -341,6 +364,7 @@ export const settleChapterVictory = (
       firstClear,
       unlockedNextChapterId,
       newChapterMythicRecord,
+      dailyContractCompleted,
       xpAward,
       shardsGained,
       oreGained,
@@ -798,6 +822,7 @@ export const cleanCampaignSave = (raw: unknown): CampaignSave => {
   }
 
   out.bountiesCompleted = wholeUpTo(raw.bountiesCompleted, 1e6);
+  out.lastContractDay = wholeUpTo(raw.lastContractDay, 1e7);
   out.mythicKeyUnlocked = Math.max(1, Math.min(MAX_MYTHIC_KEY, wholeUpTo(raw.mythicKeyUnlocked, MAX_MYTHIC_KEY) || 1));
   out.selectedMythicKey = Math.min(out.mythicKeyUnlocked, wholeUpTo(raw.selectedMythicKey, MAX_MYTHIC_KEY));
 

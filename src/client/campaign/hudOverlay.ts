@@ -557,6 +557,9 @@ export class CampaignHudOverlay {
     if (outcome.newChapterMythicRecord) {
       milestones.push(`<span class="v-badge mythic">&#9889; New Chapter Record &middot; Mythic +${outcome.newChapterMythicRecord}!</span>`);
     }
+    if (outcome.dailyContractCompleted) {
+      milestones.push('<span class="v-badge gold">&#10022; Daily Pact Contract Complete &middot; Bonus Reliquary!</span>');
+    }
     if (outcome.firstClear) milestones.push('<span class="v-badge gold">&#9733; First Clear Bonus &middot; Guaranteed Boss Trophy</span>');
     if (outcome.unlockedNextChapterId) {
       const unlockedCh = chapterById(outcome.unlockedNextChapterId);

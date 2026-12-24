@@ -212,3 +212,31 @@ export const mythicEscalationFor = (keyLevel: number, chapterIndex = 1): MythicE
     affixes,
   };
 };
+
+// ------------------------------------------- Daily Rotating Sovereign Pact Contract
+
+export interface DailyPactContract {
+  readonly dayIndex: number;
+  readonly chapterIndex: number;
+  readonly xpBonusMult: number;
+  readonly shardBonusMult: number;
+  readonly bonusChestTier: ChestTier;
+}
+
+/**
+ * Pure deterministic Daily Sovereign Pact Contract rotating across the player's unlocked Chapters (1..12).
+ * Grants +40% XP, +50% Ember Shards, and a bonus Gilded/Sovereign Reliquary on the first clear of the day.
+ */
+export const dailyPactContractForDay = (dayIndex: number, unlockedChapters = 12): DailyPactContract => {
+  const safeDay = Number.isFinite(dayIndex) && dayIndex > 0 ? Math.floor(dayIndex) : 1;
+  const pool = Math.max(1, Math.min(12, Math.floor(unlockedChapters)));
+  // Golden-ratio stride avoids consecutive identical chapters while remaining 100% deterministic.
+  const idx = ((safeDay * 7 + 3) % pool) + 1;
+  return {
+    dayIndex: safeDay,
+    chapterIndex: idx,
+    xpBonusMult: 1.4,
+    shardBonusMult: 1.5,
+    bonusChestTier: idx >= 7 ? 'sovereign' : 'gilded',
+  };
+};

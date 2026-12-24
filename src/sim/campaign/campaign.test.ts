@@ -23,6 +23,7 @@ import {
   clearBuildLoadout,
   computeCampaignPower,
   craftChestAtForge,
+  dailyPactContractForDay,
   defaultCampaignSave,
   equipRelic,
   evaluateMissionStars,
@@ -299,6 +300,39 @@ describe('10,000-Roll Monte Carlo Loot, Soft+Hard Pity & Hearth Forge Economy', 
     expect(mRating.bestKey).toBe(12);
     expect(mRating.title).toBe('Ember Challenger');
     expect(cleanCampaignSave(JSON.parse(JSON.stringify(mythicRun.save))).chapters['ch12_ashen_sovereign']?.bestMythicKey).toBe(12);
+
+    // Daily Rotating Sovereign Pact Contract awards bonus XP/Shards + extra Reliquary once per day
+    const day = 20500;
+    const contract = dailyPactContractForDay(day, 12);
+    const targetCh = CAMPAIGN_CHAPTERS[contract.chapterIndex - 1]!;
+    const chestsBefore = mythicRun.save.unopenedChests.length;
+    const contractRun = settleChapterVictory(mythicRun.save, {
+      chapterId: targetCh.id,
+      difficulty: 'heroic',
+      elapsedSec: 160,
+      falls: 0,
+      kills: 20,
+      peakComboRank: 'S',
+      peakComboCount: 22,
+      seed: 4411,
+      dayIndex: day,
+    });
+    expect(contractRun.outcome.dailyContractCompleted).toBe(true);
+    expect(contractRun.save.lastContractDay).toBe(day);
+    expect(contractRun.save.unopenedChests.length).toBe(chestsBefore + 2);
+    // Second clear same day does not double-claim the Daily Pact Contract
+    const repeatRun = settleChapterVictory(contractRun.save, {
+      chapterId: targetCh.id,
+      difficulty: 'heroic',
+      elapsedSec: 160,
+      falls: 0,
+      kills: 20,
+      peakComboRank: 'S',
+      peakComboCount: 22,
+      seed: 4412,
+      dayIndex: day,
+    });
+    expect(repeatRun.outcome.dailyContractCompleted).toBe(false);
 
     // Sacred Order Attunement (Reforge Relic Set Order) + persistence round-trip
     const origSet = save.inventory.find((i) => i.uid === weaponUid)!.setId;
