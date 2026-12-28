@@ -40,7 +40,7 @@ jobs:
       after: ${{ steps.pick.outputs.after }}
       copies: ${{ steps.pick.outputs.copies }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: pick
@@ -78,14 +78,14 @@ jobs:
       matrix:
         copy: ${{ fromJSON(needs.pick.outputs.copies) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: robot
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.copy == 'before' && needs.pick.outputs.before || needs.pick.outputs.after }}
           path: copy
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -95,7 +95,7 @@ jobs:
       - name: Play the rooms
         working-directory: copy
         run: node --import tsx ../robot/tools/proofs/room-marks.mts . ../rooms-${{ matrix.copy }}.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rooms-${{ matrix.copy }}
           path: rooms-${{ matrix.copy }}.json
@@ -105,8 +105,8 @@ jobs:
     needs: [pick, rooms]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: rooms-*
           merge-multiple: true
@@ -129,14 +129,14 @@ jobs:
       matrix:
         copy: ${{ fromJSON(needs.pick.outputs.copies) }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           path: robot
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.copy == 'before' && needs.pick.outputs.before || needs.pick.outputs.after }}
           path: copy
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -151,7 +151,7 @@ jobs:
           npx playwright install --only-shell chromium
           cp ../robot/tools/proofs/told.cjs proof-told.cjs
           node proof-told.cjs dist --out=../told-${{ matrix.copy }}.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: told-${{ matrix.copy }}
           path: told-${{ matrix.copy }}.json
@@ -161,8 +161,8 @@ jobs:
     needs: [pick, told]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: told-*
           merge-multiple: true
